@@ -1,5 +1,5 @@
 # Plays the same scripted fight twice, alone, with the same random seed, and zips both logs.
-#   powershell -ExecutionPolicy Bypass -File repeat-fight.ps1 [-Encounter "SM_Portier*1,SM_Eveque*1"] [-MaxTurns 30] [-Seed 1234] [-NewSave]
+#   powershell -ExecutionPolicy Bypass -File repeat-fight.ps1 [-Encounter "SM_Portier*1,SM_Eveque*1"] [-MaxTurns 30] [-HeroHP 0] [-Seed 1234] [-NewSave]
 # Any difference in attacks or targets between the two runs is a choice that the shared seed does not control.
 # Compare with: python3 tools/dev/compare-hits.py runA runB
 # The heroes skip their turns and dodge most hits, so each fight lasts MaxTurns turns: only the enemies act.
@@ -8,6 +8,7 @@
 param(
     [string]$Encounter = "SM_Portier*1,SM_Eveque*1",   # comma-separated
     [int]$MaxTurns = 30,
+    [int]$HeroHP = 999999,   # health given to every hero on turn 1 of the test fight; 0 = leave them alone
     [int]$Seed = 1234,
     [int]$Runs = 2,
     [int]$TimeoutSec = 900,
@@ -48,6 +49,10 @@ $sc = [ordered]@{
     launch_args = @("-e33role=host", "-e33transport=steam", "-e33seed=$Seed", "-e33updates=off")
     actions = @(@{ type = "skip" }); defense = @("dodge", "dodge", "dodge", "dodge", "fail")
     expect = @{ battle_end = "any" }
+}
+if ($HeroHP -gt 0) {
+    $sc.setup = [ordered]@{}   # the game's internal hero names (Noah = Gustave)
+    foreach ($h in "Noah", "Gustave", "Lune", "Maelle", "Sciel", "Verso", "Monoco") { $sc.setup[$h] = @{ hp = $HeroHP } }
 }
 # No BOM: the mod's JSON reader gets the raw bytes.
 [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 6))
