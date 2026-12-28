@@ -58,6 +58,29 @@ proto::Defense local_result(const LocalHit& lh, bool parried, bool dodged, bool 
     return proto::Defense::Fail;
 }
 
+// Diagnostic : chaque coup reçu par un héros, quel que soit son propriétaire, avec l'attaque qui le porte. Écrit avant
+// toute attente réseau, donc t_ms est bien le moment du coup ici. Comparé hors jeu par tools/dev/compare-hits.py :
+// autre attaque (IA), mêmes coups sur d'autres héros (ciblage) ou nombre de coups différent (animation).
+// Lecture seule : rien n'est envoyé ni modifié.
+void trace_enemy_hit(HookCtx& ctx, UObject* hero, UObject* attacker_stats, bool jumpable)
+{
+    auto& b = s.battle;
+    if (++b.enemy_hit_logs > 1000) return;
+    const int spot = game::spot(hero);
+    const auto seq = b.hit_seq.find(spot);
+    UObject* attacker = attacker_stats ? ue::component_owner(attacker_stats) : nullptr;
+    // Animation en cours chez l'attaquant : nom de l'attaque, identique sur les deux PC. Vide si l'attaque est portée
+    // par une séquence ; les cadres de script (événements Skill_* / Hit_*) la nomment alors en général.
+    std::string montage;
+    ue::Call c(attacker, STR("GetCurrentMontage"));
+    if (c && c.invoke()) if (UObject* m = c.out_object(STR("ReturnValue"))) montage = ue::short_name(m);
+    log().write("coop_enemy_hit", JsonObj().add("battle", b.id).add("n", b.enemy_hit_logs).add("spot", spot)
+                                      .add("hit", seq == b.hit_seq.end() ? 1 : seq->second + 1).add("jumpable", jumpable)
+                                      .add("attacker", game::char_class(attacker)).add("attacker_spot", attacker ? game::spot(attacker) : -1)
+                                      .add("montage", montage).add("t_ms", static_cast<int64_t>((s.now - b.turn_started_at) * 1000.0))
+                                      .raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 6)), b.turn);
+}
+
 // Point de défense d'un héros (avant le test du jeu) : héros d'ici -> le résultat sera publié après le test ;
 // héros d'un autre joueur -> attendre son résultat (relayé par l'hôte) et l'imposer.
 void defense_point(UObject* stats_comp, UObject* hero, bool jumpable)

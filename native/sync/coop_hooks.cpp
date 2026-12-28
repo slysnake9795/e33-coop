@@ -611,10 +611,11 @@ void subscribe()
     });
 
     // Défenses : TryParryHitFromCharacter (coups parables) ou ReceiveDamageFromObject (coups sautables).
-    bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, UFunction*) {
+    bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, UFunction* f) {
         if (s.role == Role::Solo || !s.battle.active) return;
         UObject* hero = ue::component_owner(ctx.Context);
         if (!hero || !game::is_player(hero)) return;
+        trace_enemy_hit(ctx, hero, ue::read_param_object(ctx, f, STR("AttackingCharacter")), false);
         defense_point(ctx.Context, hero, false);
     });
     // Diagnostic D39 : cible de chaque coup d'un héros sur un ennemi (TryParryHitFromCharacter est appelé sur les stats de
@@ -631,7 +632,9 @@ void subscribe()
         if (s.role == Role::Solo || !s.battle.active) return;
         UObject* hero = ue::component_owner(ctx.Context);
         if (!hero || !game::is_player(hero)) return;
-        if (!game::incoming_attack_jumpable(ue::read_param_object(ctx, f, STR("DamageBuilder")))) return;
+        UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
+        if (!game::incoming_attack_jumpable(builder)) return;
+        trace_enemy_hit(ctx, hero, game::damage_source_character(builder), true);
         defense_point(ctx.Context, hero, true);
     });
     bus.post(fn(game::path::Stats, L"TryDodgeHitFromCharacter"), [](HookCtx& ctx, UFunction* f) {
@@ -767,6 +770,12 @@ void subscribe()
         if (s.role == Role::Solo || !s.battle.active) return;
         bump("unsynced_random_targeting");
         log().write("coop_unsynced_targeting", JsonObj().add("fn", "GetRandomCharacterByBuffCritera"), s.battle.turn);
+    });
+
+    // GetMiddleHero tire au hasard si le héros du milieu est mort, et n'est pas synchronisé : appels journalisés seulement.
+    bus.post(fn(game::path::Targeting, L"GetMiddleHero"), [](HookCtx& ctx, UFunction*) {
+        if (s.role == Role::Solo || !s.battle.active || !on_game_thread()) return;
+        log().write("coop_middle_hero", JsonObj().add("battle", s.battle.id).raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 5)), s.battle.turn);
     });
 
     // Invocations : les nouveaux ennemis entrent dans le cache (leurs tirages d'IA sont de gameplay).

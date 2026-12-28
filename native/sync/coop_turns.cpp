@@ -44,6 +44,13 @@ void begin_turn_common(UObject* actor)
     s.battle.timer_elapsed = 0;
     s.fa_own = FreeAimOwner{};
     s.fa_rep = FreeAimReplay{};
+    // Diagnostic (nombre de coups ennemis différent d'un PC à l'autre) : une ligne par tour, même sans aucun coup.
+    // alive : les cibles au hasard sont tirées parmi les héros vivants d'ici, donc un mort d'un seul côté change la cible.
+    std::string alive;
+    for (UObject* h : game::players()) if (!game::is_dead_fast(h)) alive += (alive.empty() ? "" : ",") + std::to_string(game::spot(h));
+    log().write("coop_turn_begin", JsonObj().add("battle", s.battle.id).add("actor_kind", static_cast<int>(s.battle.turn_actor.kind))
+                                       .add("actor_spot", static_cast<int>(s.battle.turn_actor.spot)).add("actor", game::char_class(actor))
+                                       .raw("alive", "[" + alive + "]"), s.battle.turn);
 }
 
 void host_turn_start(UObject* actor)
