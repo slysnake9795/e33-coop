@@ -157,6 +157,18 @@ std::string buffs_str(const std::vector<proto::BuffState>& v)
 
 } // namespace
 
+namespace {
+bool same_initiative(const proto::UnitState& a, const proto::UnitState& b) { return a.dead || b.dead || std::abs(a.initiative - b.initiative) < 0.05; }
+}
+
+bool initiative_differs(const proto::StateSync& local, const proto::StateSync& host)
+{
+    if (!local.initiative_known || !host.initiative_known) return false;
+    for (auto& hu : host.units)
+        if (const auto* lu = find(local, hu.unit); lu && !same_initiative(*lu, hu)) return true;
+    return false;
+}
+
 bool parts_differ(const proto::StateSync& local, const proto::StateSync& host)
 {
     if (!local.parts_known || !host.parts_known) return false;
@@ -179,6 +191,7 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
     st.battle_id = battle_id;
     st.turn = turn;
     st.parts_known = true;
+    st.initiative_known = true;
     auto add = [&](UObject* c) {
         UObject* s = game::stats(c);
         proto::UnitState u;
@@ -189,6 +202,8 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
         u.shield = static_cast<int32_t>(ue::get_int(s, STR("CurrentShieldPoints")));
         u.break_bar = ue::get_int(s, STR("StunBreakBarCurrent"));
         u.dead = game::is_dead_fast(c);
+        u.initiative = ue::get_double(s, STR("CurrentInitiative"));
+        if (u.unit.kind == proto::ActorKind::Hero) game::note_hero(u.unit.spot, game::hardcoded_name(c));
         for (auto& b : game::buffs(s)) {
             if (game::is_helper_buff(b)) continue;
             u.buffs.push_back({b.cls, b.stacks, b.turns, b.permanent});
@@ -288,6 +303,7 @@ std::string diff(const proto::StateSync& local, const proto::StateSync& host)
         bool buffs_equal = lu->buffs.size() == hu.buffs.size();
         for (size_t i = 0; buffs_equal && i < hu.buffs.size(); ++i) buffs_equal = same_buff(lu->buffs[i], hu.buffs[i]);
         if (!buffs_equal) item(k, "buffs", buffs_str(lu->buffs), buffs_str(hu.buffs));
+        if (local.initiative_known && host.initiative_known && !same_initiative(*lu, hu)) item(k, "initiative", num(lu->initiative), num(hu.initiative));
         if (mech_compared(*lu, hu) && !same_mech(lu->mech, hu.mech)) item(k, "mech", mech_str(lu->mech, hu.mech), mech_str(hu.mech, lu->mech));
         if (local.parts_known && host.parts_known && hu.unit.kind == proto::ActorKind::Enemy && !same_parts(lu->parts, hu.parts))
             item(k, "parts", proto::parts_str(lu->parts), proto::parts_str(hu.parts));
@@ -350,6 +366,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
         }
         if (std::llround(lu->hp) != std::llround(hu.hp)) { ++r.hp; ue::set_double(st, STR("CurrentHP"), hu.hp); }
         if (std::llround(lu->ap) != std::llround(hu.ap)) { ++r.ap; ue::set_double(st, STR("CurrentAP"), hu.ap); }
+        if (local.initiative_known && host.initiative_known && !same_initiative(*lu, hu)) { ++r.initiative; ue::set_double(st, STR("CurrentInitiative"), hu.initiative); }
         if (lu->shield != hu.shield) {
             ++r.shield;
             ue::Call c(st, STR("SetCurrentShieldPoints"));
@@ -418,6 +435,11 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
         ++r.death;
         if (!game::kill_unit(game::find_unit(false, lu.unit.spot))) ++r.failed;
     }
+    // Ordre des tours affiché : recalculé par le jeu depuis les initiatives remises.
+    if (r.initiative || r.party) {
+        ue::Call c(game::battle_manager(), STR("UpdateCharacterNextTurns"));
+        if (c) c.invoke();
+    }
     if (local.gradient_charges != host.gradient_charges || std::llround(local.gradient_progress * 1000) != std::llround(host.gradient_progress * 1000)) {
         ++r.gradient;
         ue::Call c(game::gradient_gauge(), STR("SetCurrentGradientGauge"));
@@ -430,7 +452,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
 std::string repair_json(const RepairStats& r)
 {
     return JsonObj().add("hp", r.hp).add("ap", r.ap).add("shield", r.shield).add("break", r.breakbar).add("death", r.death)
-        .add("buffs", r.buffs).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("party", r.party).add("failed", r.failed).str();
+        .add("buffs", r.buffs).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("party", r.party).add("initiative", r.initiative).add("failed", r.failed).str();
 }
 
 } // namespace e33::sync

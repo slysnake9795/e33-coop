@@ -96,6 +96,7 @@ inline constexpr const wchar_t* kGameOverScreenClass = L"/Game/UI/Widgets/HUD_Ba
 bool kill_unit(UObject* character);
 // Héros expulsé du combat (« effacé » par Renoir) ou réintégré, avec les fonctions du jeu. how : fonction utilisée ou raison de l'échec.
 bool kick_hero(UObject* hero, std::string& how);
+void note_hero(int spot, const std::string& hardcoded_name);   // héros présent à cet emplacement (pour reconnaître un expulsé)
 bool reintegrate_hero(int spot, const std::string& cls, std::string& how);
 std::string function_signature(UObject* o, const std::string& name);   // "Nom(Type Param, out Type Param)"
 // Cibles par défaut d'une action (même règle partout : test runner, hôte pour le faux client).

@@ -272,6 +272,7 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
         const proto::UnitState* c = find(now, h.unit);
         if (!a || !c) continue;
         h.hp += c->hp - a->hp;
+        h.initiative += c->initiative - a->initiative;
         h.ap += c->ap - a->ap;
         h.shield += c->shield - a->shield;
         h.break_bar += c->break_bar - a->break_bar;
@@ -358,6 +359,7 @@ void client_turn_finish(UObject* actor)
     // Les tirages de l'hôte pour le tour précédent sont arrivés avant son TurnStart (lien ordonné).
     if (b.turn > 1) compare_draws(b.turn - 1);
     else if (b.turn == 1) compare_setup_draws();
+    if (!s.enemy_state) b.host_sync[b.turn].initiative_known = false;
     if (!s.enemy_state)   // -e33enemystate=0 : comme avant, l'état propre des ennemis n'est pas suivi
         for (auto& u : b.host_sync[b.turn].units) if (u.unit.kind == proto::ActorKind::Enemy) u.mech.clear();
     const proto::StateSync& host = b.host_sync[b.turn];
@@ -371,7 +373,8 @@ void client_turn_finish(UObject* actor)
     uint64_t h = sync::hash(mine, au);
     const uint64_t host_hash = sync::hash(host, au);
     proto::StateSync hashed = mine;   // état dont h est le hash (journal desync)
-    if (sync::hash(mine, au, wp, we) != sync::hash(host, au, wp, we)) {
+    const bool order_off = sync::initiative_differs(mine, host);   // hors hash : comparée avec une tolérance
+    if (order_off || sync::hash(mine, au, wp, we) != sync::hash(host, au, wp, we)) {
         // La simulation locale a divergé : log détaillé, puis resynchronisation depuis l'état de l'hôte.
         bump("raw_hash_diffs");
         if (mech_differs(mine, host)) bump("raw_mech_diffs");   // écart sur une mécanique propre (roue, taches…, D30)
@@ -385,12 +388,13 @@ void client_turn_finish(UObject* actor)
         s.repairing = false;
         bump("repairs");
         bump("repair_failures", r.failed);
+        if (order_off) bump("raw_initiative_diffs");
         bump("repaired_enemy_fields", r.enemy);   // état propre des ennemis (phase d'un boss…)
         bump("repaired_parts", r.parts);   // zones de visée libre remises (D37)
         const proto::StateSync after = sync::snapshot(b.id, b.turn);
         // Différé : réussi si l'état actuel égale l'état de l'hôte décalé des effets d'ici ; on annonce alors le hash de
         // l'hôte (même début de tour des deux côtés).
-        const bool fixed = sync::hash(after, au, wp, we) == sync::hash(target, au, wp, we);
+        const bool fixed = sync::hash(after, au, wp, we) == sync::hash(target, au, wp, we) && !sync::initiative_differs(after, target);
         h = deferred ? (fixed ? host_hash : sync::hash(after, au)) : sync::hash(after, au);
         hashed = deferred && fixed ? host : after;
         log().write("coop_resync", JsonObj().raw("diff", sync::diff(mine, host)).raw("repaired", sync::repair_json(r)).add("deferred", deferred)

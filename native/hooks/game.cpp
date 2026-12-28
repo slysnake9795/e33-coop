@@ -407,6 +407,8 @@ std::vector<FnParam> fn_params(UObject* o, const std::string& name)
     return out;
 }
 
+std::map<int, std::string> g_hero_names;   // emplacement -> HardcodedName, tenu à jour à chaque tour
+
 bool hero_listed(int s)
 {
     for (UObject* h : players()) if (spot(h) == s) return true;
@@ -452,6 +454,8 @@ bool kick_hero(UObject* hero, std::string& how)
     return false;
 }
 
+void note_hero(int s, const std::string& name) { if (s >= 0 && !name.empty()) g_hero_names[s] = name; }
+
 bool reintegrate_hero(int s, const std::string& cls, std::string& how)
 {
     ModCall mod;
@@ -460,8 +464,8 @@ bool reintegrate_hero(int s, const std::string& cls, std::string& how)
     FProperty *kp = nullptr, *vp = nullptr;
     if (!bm || !reflect::map_pairs(bm, STR("KickedCharacters"), kicked, &kp, &vp)) { how = "no KickedCharacters"; return false; }
     if (kicked.empty()) { how = "KickedCharacters is empty"; return false; }
-    // État gardé du bon héros : sa classe (sans « _C ») ou son emplacement ; un seul expulsé : c'est lui.
-    const std::string base = cls.size() > 2 && cls.ends_with("_C") ? cls.substr(0, cls.size() - 2) : cls;
+    // État gardé du bon héros : son HardcodedName, noté quand il était encore là ; un seul expulsé : c'est lui.
+    const auto known = g_hero_names.find(s);
     void* handle = kicked.size() == 1 ? kicked[0].first : nullptr;
     for (auto& [k, v] : kicked) {
         reflect::Leaves l;
@@ -470,7 +474,7 @@ bool reintegrate_hero(int s, const std::string& cls, std::string& how)
         bool mine = false;
         for (auto& [path, value] : l) {
             if (text.size() < 1500) text += path + "=" + value + " ";
-            if (value.find(base) != std::string::npos || (path.find("Spot") != std::string::npos && value == std::to_string(s))) mine = true;
+            if (known != g_hero_names.end() && path.find("HardcodedName") != std::string::npos && value == known->second) mine = true;
         }
         if (mine) handle = k;
         log().write("coop_kicked_state", JsonObj().add("spot", s).add("cls", cls).add("match", mine).add("state", text));

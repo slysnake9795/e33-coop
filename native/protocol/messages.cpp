@@ -116,6 +116,10 @@ void encode_payload(const Message& m, wire::Writer& w)
                         for (size_t k = 0; k < ns; ++k) w.u8(p.coll[k]);
                     }
                 }
+                if (x.initiative_known) {   // champ final facultatif : initiatives, unité par unité
+                    w.u16(static_cast<uint16_t>(x.units.size()));
+                    for (auto& u : x.units) w.f64(u.initiative);
+                }
             }
         } else if constexpr (std::is_same_v<T, FreeAimEvent>) {
             w.u32(x.battle_id); w.u32(x.turn); w.u8(x.spot); w.u8(static_cast<uint8_t>(x.kind)); w.u16(x.seq); w.u32(x.t_ms);
@@ -329,6 +333,12 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
                     x.units[i].parts.push_back(std::move(p));
                 }
             }
+        }
+        if (r.ok() && !r.at_end()) {   // facultatif (initiatives)
+            x.initiative_known = true;
+            const uint16_t nu = r.count(kMaxUnits);
+            if (nu != x.units.size()) r.fail();
+            for (uint16_t i = 0; i < nu && r.ok(); ++i) x.units[i].initiative = r.f64();
         }
         return finish(x);
     }
@@ -664,6 +674,7 @@ std::string to_json(const Message& m)
                 uo.raw("u", unit_json(u.unit)).add("c", u.cls).add("hp", u.hp).add("ap", u.ap).add("shield", u.shield)
                     .add("break", u.break_bar).add("dead", u.dead).raw("buffs", bs + "]").raw("mech", ms + "}");
                 if (x.parts_known && !u.parts.empty()) uo.add("parts", parts_str(u.parts));
+                if (x.initiative_known) uo.add("initiative", u.initiative);
                 us += uo.str();
             }
             o.add("battle", x.battle_id).add("turn", x.turn).add("reason", static_cast<int>(x.reason)).raw("units", us + "]")

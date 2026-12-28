@@ -174,6 +174,7 @@ struct UnitState {
     std::vector<BuffState> buffs;
     std::vector<MechField> mech;          // mécanique propre (perfection, posture, taches…) : champs entiers du composant
     std::vector<PartState> parts;         // ennemis : zones de visée libre (si StateSync.parts_known)
+    double initiative = 0;                // place dans l'ordre des tours (si StateSync.initiative_known)
 };
 // État complet du combat au début d'un tour (hôte -> clients). Le client ne corrige que ce qui diffère.
 struct StateSync {
@@ -185,6 +186,7 @@ struct StateSync {
     double gradient_progress = 0;
     std::vector<std::pair<std::string, std::string>> class_paths;   // classe de buff -> chemin complet (champ final facultatif, 2026-10-24 : chargement chez un client qui ne l'a pas)
     bool parts_known = false;             // section des zones de visée libre présente (champ final facultatif, 2026-10-25, D37)
+    bool initiative_known = false;        // initiatives présentes (champ final facultatif après les zones, 2026-12-28)
 };
 struct LootEntry { std::string item; int32_t quantity = 0; };
 struct BattleRewards {

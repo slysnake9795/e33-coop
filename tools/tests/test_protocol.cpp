@@ -293,6 +293,19 @@ static void test_state_parts()
         if (x.units.size() == 1 && x.units[0].mech.size() == 3)
             CHECK(x.units[0].mech[0].name == "CurrentPhase" && x.units[0].mech[0].value == 1 && x.units[0].mech[2].value == -1);
     }
+    // Initiatives : section finale après les zones ; sans elles, octets inchangés.
+    {
+        proto::StateSync st = neu; st.initiative_known = true; st.units[0].initiative = 493.98;
+        wire::Writer w; proto::encode(st, w);
+        CHECK(w.size() == wn.size() + 10);
+        wire::Reader r(w.data().data(), w.size()); std::string err;
+        auto m = proto::decode(r, err);
+        CHECK(m.has_value());
+        if (m) { const auto& x = std::get<proto::StateSync>(*m); CHECK(x.initiative_known && x.parts_known && x.units.size() == 1 && x.units[0].initiative == 493.98); }
+        wire::Reader rn(wn.data().data(), wn.size());
+        auto o = proto::decode(rn, err);
+        CHECK(o.has_value() && !std::get<proto::StateSync>(*o).initiative_known);
+    }
     // Tronqué au milieu de la section : refusé.
     for (size_t cut = wo.size() + 1; cut < wn.size(); ++cut) {
         auto b = wn.data(); b.resize(cut);
