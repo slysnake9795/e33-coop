@@ -228,6 +228,7 @@ void defeat_tick()
     // Une fenêtre nouvelle passe avant celle déjà vue, que le jeu peut laisser active derrière.
     UObject* modal = screen ? game::defeat_modal(screen, &visible, d.prompt_modal) : nullptr;
     if (screen && !modal) modal = game::defeat_modal(screen, &visible);
+    if (modal && !visible && d.prompt_modal && modal != d.prompt_modal) modal = nullptr;   // ancienne fenêtre masquée : pas une nouvelle question
     if (modal && modal != d.prompt_modal) {
         // Nouvelle fenêtre de choix : « Réessayer / Abandonner » si PromptBattleRetry est passé, sinon l'équipe de réserve.
         d.prompt_modal = modal;
