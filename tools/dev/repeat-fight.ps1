@@ -1,11 +1,13 @@
 # Plays the same scripted fight twice, alone, with the same random seed, and zips both logs.
-#   powershell -ExecutionPolicy Bypass -File repeat-fight.ps1 [-Encounter "SM_Lancelier*1"] [-Seed 1234] [-NewSave]
+#   powershell -ExecutionPolicy Bypass -File repeat-fight.ps1 [-Encounter "SM_Portier*1,SM_Eveque*1"] [-MaxTurns 30] [-Seed 1234] [-NewSave]
 # Any difference in attacks or targets between the two runs is a choice that the shared seed does not control.
 # Compare with: python3 tools/dev/compare-hits.py runA runB
+# The heroes skip their turns and dodge most hits, so each fight lasts MaxTurns turns: only the enemies act.
 # Works on a COPY of your newest save (SaveGames\e33coop-test\REPEAT.sav), loaded with autosave off.
-# The save must be in a zone that has battle arenas (Spring Meadows for the default fight). Close the game first; Steam open.
+# The save must be in a zone that has battle arenas (Spring Meadows for the default fights). Close the game first; Steam open.
 param(
-    [string]$Encounter = "SM_Lancelier*1",
+    [string]$Encounter = "SM_Portier*1,SM_Eveque*1",   # comma-separated
+    [int]$MaxTurns = 30,
     [int]$Seed = 1234,
     [int]$Runs = 2,
     [int]$TimeoutSec = 900,
@@ -35,34 +37,39 @@ if ($NewSave -or -not (Test-Path $copy)) {
 
 $batch = Join-Path $Work (Get-Date -Format "yyyyMMdd-HHmmss")
 New-Item -ItemType Directory -Force $batch | Out-Null
-$scenario = Join-Path $batch "scenario.json"
+foreach ($enc in $Encounter.Split(",")) {
+$enc = $enc.Trim()
+$dir = Join-Path $batch ($enc -replace '[^A-Za-z0-9_]', '-')
+New-Item -ItemType Directory -Force $dir | Out-Null
+$scenario = Join-Path $dir "scenario.json"
 $sc = [ordered]@{
-    name = "solo_repeat"; save = "e33coop-test/REPEAT"; encounter = $Encounter
-    timeout_s = ($TimeoutSec - 120); action_delay_s = 1.5; combo_auto_success = 0; max_turns = 40
+    name = "solo_repeat"; save = "e33coop-test/REPEAT"; encounter = $enc
+    timeout_s = ($TimeoutSec - 120); action_delay_s = 1.5; combo_auto_success = 0; max_turns = $MaxTurns
     launch_args = @("-e33role=host", "-e33transport=steam", "-e33seed=$Seed", "-e33updates=off")
-    actions = @(@{ type = "attack"; target = 0 }); defense = @("fail", "parry")
+    actions = @(@{ type = "skip" }); defense = @("dodge", "dodge", "dodge", "dodge", "fail")
     expect = @{ battle_end = "any" }
 }
 # No BOM: the mod's JSON reader gets the raw bytes.
 [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 6))
 
 for ($i = 1; $i -le $Runs; $i++) {
-    $run = Join-Path $batch "run$i"
+    $run = Join-Path $dir "run$i"
     New-Item -ItemType Directory -Force $run | Out-Null
-    Write-Host "Run $i of ${Runs}: starting the game. Hands off until it closes by itself."
+    Write-Host "$enc, run $i of ${Runs}: starting the game. Hands off until it closes by itself."
     & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$run"
     $t0 = Get-Date
     $game = $null
     while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; exit 1 }
     while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) { Start-Sleep 2 }
-    if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "Run ${i}: still open after $TimeoutSec s, closing it."; Stop-Process -Name $proc -Force }
+    if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "$enc, run ${i}: still open after $TimeoutSec s, closing it."; Stop-Process -Name $proc -Force }
     $log = Get-ChildItem $run -Filter "e33coop-*.jsonl" | Select-Object -First 1
     $hits = if ($log) { @(Select-String -Path $log.FullName -Pattern '"coop_enemy_hit"' -SimpleMatch).Count } else { 0 }
     $res = Join-Path $run "result.json"
     $why = if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "no result written (crash, freeze or timeout)" }
-    Write-Host "Run ${i}: $hits enemy hits logged. $why"
+    Write-Host "$enc, run ${i}: $hits enemy hits logged. $why"
     Start-Sleep 8   # let Steam notice that the game has closed
+}
 }
 $zip = "$batch.zip"
 Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force
