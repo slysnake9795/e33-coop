@@ -300,10 +300,36 @@ std::string diff(const proto::StateSync& local, const proto::StateSync& host)
     return out + "]";
 }
 
-RepairStats repair(const proto::StateSync& local, const proto::StateSync& host)
+namespace {
+
+// Héros expulsé du combat d'un seul côté (Renoir en « efface » un ; il quitte les listes du jeu sans être mort). Même
+// opération que le jeu ici : expulsion ou réintégration. Avant ce correctif l'écart restait jusqu'à la fin du combat.
+bool repair_party(const proto::StateSync& local, const proto::StateSync& host, RepairStats& r)
+{
+    auto heroes = [](const proto::StateSync& st) { return std::count_if(st.units.begin(), st.units.end(), [](const proto::UnitState& u) { return u.unit.kind == proto::ActorKind::Hero; }); };
+    if (heroes(host) == 0 || heroes(local) == 0) return false;   // combat en train de finir d'un côté
+    bool changed = false;
+    auto apply = [&](const proto::UnitState& u, bool kick) {
+        std::string how;
+        const bool ok = kick ? game::kick_hero(game::find_unit(true, u.unit.spot), how) : game::reintegrate_hero(u.unit.spot, u.cls, how);
+        log().write("coop_repair_party", JsonObj().add("unit", unit_key(u.unit)).add("cls", u.cls).add("what", kick ? "kick" : "reintegrate").add("ok", ok).add("how", how), host.turn);
+        ++r.party;
+        if (kick && !ok) ++r.failed;   // absent ici : compté plus bas
+        changed = true;
+    };
+    // Retours d'abord : le jeu finit le combat s'il ne reste plus personne.
+    for (auto& hu : host.units) if (hu.unit.kind == proto::ActorKind::Hero && !find(local, hu.unit)) apply(hu, false);
+    for (auto& lu : local.units) if (lu.unit.kind == proto::ActorKind::Hero && !find(host, lu.unit)) apply(lu, true);
+    return changed;
+}
+
+}
+
+RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
 {
     for (auto& [c, p] : host.class_paths) game::note_class_path(c, p);   // classes de buff à charger si absentes ici
     RepairStats r;
+    const proto::StateSync local = repair_party(before, host, r) ? snapshot(before.battle_id, before.turn) : before;
     for (auto& hu : host.units) {
         const auto* lu = find(local, hu.unit);
         UObject* ch = game::find_unit(hu.unit.kind == proto::ActorKind::Hero, hu.unit.spot);
@@ -386,7 +412,7 @@ RepairStats repair(const proto::StateSync& local, const proto::StateSync& host)
     }
     // Ennemi vivant ici, absent chez l'hôte : l'hôte l'a tué (le jeu retire les morts de BM.Enemies). Mis à mort ici aussi,
     // sinon le combat continue ici après la victoire de l'hôte (Lancelier, essai à deux PC du 2026-10-22). Réparation
-    // faite au début d'un tour, comme celle des morts de héros (SetDead) ; un héros ne quitte jamais la liste.
+    // faite au début d'un tour, comme celle des morts de héros (SetDead). Héros : voir repair_party.
     for (auto& lu : local.units) {
         if (lu.unit.kind != proto::ActorKind::Enemy || lu.dead || find(host, lu.unit)) continue;
         ++r.death;
@@ -404,7 +430,7 @@ RepairStats repair(const proto::StateSync& local, const proto::StateSync& host)
 std::string repair_json(const RepairStats& r)
 {
     return JsonObj().add("hp", r.hp).add("ap", r.ap).add("shield", r.shield).add("break", r.breakbar).add("death", r.death)
-        .add("buffs", r.buffs).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("failed", r.failed).str();
+        .add("buffs", r.buffs).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("party", r.party).add("failed", r.failed).str();
 }
 
 } // namespace e33::sync

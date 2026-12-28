@@ -92,6 +92,8 @@ struct Scenario {
     bool immortal_heroes = false;         // héros soignés à chaque début de tour : combats longs contre un boss
     std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
     struct EnemySet { int turn = 1; std::vector<std::pair<std::string, int64_t>> fields; std::string buff; };
+    struct Kick { int turn = 1; int spot = 0; bool back = false; bool done = false; };
+    std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
     std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
     json::Value setup;                    // {"<Héros>": {"hp": n, "shield": n, "dead": true}} : appliqué au tour 1, à l'identique sur chaque instance
     bool join = false;                    // client : rejoindre la partie de l'hôte (instantané) au lieu de charger "save"
@@ -255,6 +257,10 @@ bool load_scenario(const std::wstring& path, std::string& err)
         for (size_t k = 0; k < e["fields"].size(); ++k) es.fields.emplace_back(e["fields"][k]["name"].as_string(""), e["fields"][k]["value"].as_int(0));
         es.buff = e["buff"].as_string("");
         s.enemy_set.push_back(std::move(es));
+    }
+    for (size_t i = 0; i < v["kicks"].size(); ++i) {
+        const json::Value& k = v["kicks"][i];
+        s.kicks.push_back({static_cast<int>(k["turn"].as_int(1)), static_cast<int>(k["spot"].as_int(0)), k["back"].as_bool(false), false});
     }
     for (size_t i = 0; i < v["enemy_hp"].size(); ++i)
         s.enemy_hp.push_back({static_cast<int>(v["enemy_hp"][i]["turn"].as_int(1)), v["enemy_hp"][i]["pct"].as_number(100)});
@@ -700,8 +706,18 @@ void tick_tutorial_card()
 }
 
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
-void apply_sustain()
+void apply_sustain(UObject* actor)
 {
+    // Au tour d'un héros : l'écart est corrigé au début du tour suivant ; pendant un tour ennemi, les cibles différeraient déjà.
+    for (auto& k : g.sc.kicks) {
+        if (k.done || g.turn < k.turn || !game::is_player(actor) || game::spot(actor) == k.spot) continue;
+        k.done = true;
+        std::string how, cls;
+        UObject* h = game::find_unit(true, k.spot);
+        const bool ok = k.back ? game::reintegrate_hero(k.spot, cls, how) : game::kick_hero(h, how);
+        log().write("tr_kick", JsonObj().add("spot", k.spot).add("back", k.back).add("ok", ok).add("how", how), g.turn);
+        break;   // un seul par tour
+    }
     if (g.sc.immortal_heroes) {
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
@@ -915,7 +931,7 @@ void subscribe()
         const bool counter = ue::get_bool(bm, STR("HasActiveCounterAttack"));
         ++g.turn;
         if (g.turn == 1) { log().write("tr_inventory", JsonObj().raw("inventory", game::battle_inventory_json())); apply_setup(); }
-        apply_sustain();
+        apply_sustain(ch);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.turn > g.sc.max_turns) { fail("max_turns exceeded"); return; }
         if (g.sc.pause_at_turn > 0 && g.turn == g.sc.pause_at_turn && g.pause_until < 0) {

@@ -13,6 +13,8 @@ param(
     [string]$Encounter = "AS_PotatoBag_Boss",
     [string]$EnemyHP = "4:85,8:70",     # host only: the joining player gets it through the normal sync
     [string]$ClientSet = "6:CurrentPhase=1+IsInShieldMode=1+ShouldEnterPhase1=1,13:CurrentPhase=0+IsInShieldMode=0+ShouldEnterPhase1=0",
+    [string]$HostKick = "",             # host only, turn:spot (hero erased) or turn:spot:back, e.g. "6:2,14:2:back". Acts on another hero's turn
+    [string]$ClientKick = "",           # same, joining player only
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
@@ -46,6 +48,9 @@ if ($Skill) {   # attacks until there is enough AP for the skill
 $rec = Join-Path $batch "host\recording.jsonl"
 # No BOM: the mod's JSON reader gets the raw bytes.
 function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 6)) }
+function Read-Kick([string]$text) {
+    @($text.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; spot = [int]$p[1]; back = ($p.Count -gt 2) } })
+}
 function Read-Set([string]$text) {
     @($text.Split(",") | Where-Object { $_ } | ForEach-Object {
         $p = $_.Split(":")
@@ -68,6 +73,7 @@ foreach ($stage in $Stages.Split(",")) {
         $sc.max_turns = $MaxTurns + 3; $sc.wait_players = 1
         $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=${RemoteHero}:1", "-e33seed=$Seed", "-e33updates=off")
         $sc.enemy_hp = @($EnemyHP.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; pct = [double]$p[1] } })
+        $sc.kicks = @(Read-Kick $HostKick)
         $script = Join-Path $dir "fakeclient.json"
         Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
             actions = $(if ($Skill) { ,@(@{ type = "attack" }) } else { @(@{ type = "attack" }) * 3 + @(@{ type = "skip" }) }); defense = @("dodge") })
@@ -78,6 +84,7 @@ foreach ($stage in $Stages.Split(",")) {
         $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off")
         if ($stage -eq "off") { $sc.launch_args += "-e33enemystate=0" }
         $sc.enemy_set = @(Read-Set $ClientSet)   # @(): a single entry must stay a list
+        $sc.kicks = @(Read-Kick $ClientKick)
         $peerArgs = @("host", "--port", "7777", "--replay", $rec)
     }
     $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))

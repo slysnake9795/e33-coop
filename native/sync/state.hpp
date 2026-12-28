@@ -22,7 +22,7 @@ bool enemy_state_known(const proto::StateSync& st);
 // Différences champ par champ (JSON, pour les logs) ; vide si identiques au sens du hash.
 std::string diff(const proto::StateSync& local, const proto::StateSync& host);
 
-struct RepairStats { int hp = 0, ap = 0, shield = 0, breakbar = 0, death = 0, buffs = 0, mech = 0, enemy = 0, gradient = 0, parts = 0, failed = 0; };
+struct RepairStats { int hp = 0, ap = 0, shield = 0, breakbar = 0, death = 0, buffs = 0, mech = 0, enemy = 0, gradient = 0, parts = 0, party = 0, failed = 0; };
 // Applique l'état de l'hôte là où il diffère. Renvoie ce qui a été corrigé (et les échecs).
 RepairStats repair(const proto::StateSync& local, const proto::StateSync& host);
 std::string repair_json(const RepairStats& r);

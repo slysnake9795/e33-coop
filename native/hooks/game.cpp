@@ -390,6 +390,104 @@ bool kill_unit(UObject* ch)
     return c && c.invoke();
 }
 
+namespace {
+
+struct FnParam { FProperty* prop; std::wstring name; char kind; bool out; };   // kind : o objet, s struct, b booléen, ? autre
+
+std::vector<FnParam> fn_params(UObject* o, const std::string& name)
+{
+    std::vector<FnParam> out;
+    UFunction* f = o ? o->GetFunctionByNameInChain(ue::from_utf8(name).c_str()) : nullptr;
+    if (!f) return out;
+    for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::IncludeDeprecated)) {
+        if (!p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm)) continue;   // variables locales du Blueprint
+        const char kind = CastField<FObjectProperty>(p) ? 'o' : CastField<FStructProperty>(p) ? 's' : CastField<FBoolProperty>(p) ? 'b' : '?';
+        out.push_back({p, p->GetName(), kind, p->HasAnyPropertyFlags(EPropertyFlags::CPF_OutParm)});
+    }
+    return out;
+}
+
+bool hero_listed(int s)
+{
+    for (UObject* h : players()) if (spot(h) == s) return true;
+    return false;
+}
+
+}
+
+std::string function_signature(UObject* o, const std::string& name)
+{
+    std::string out = name + "(";
+    bool first = true;
+    for (const auto& p : fn_params(o, name)) {
+        out += std::string(first ? "" : ", ") + (p.out ? "out " : "") + (p.kind == 'o' ? "object " : p.kind == 's' ? "struct " : p.kind == 'b' ? "bool " : "? ")
+             + ue::to_utf8(p.name) + ":" + std::to_string(p.prop->GetSize());
+        first = false;
+    }
+    return out + ")";
+}
+
+// BM.KickCharacterFromBattle : le héros quitte le combat sans mourir ; son état est gardé dans BM.KickedCharacters.
+bool kick_hero(UObject* hero, std::string& how)
+{
+    ModCall mod;
+    UObject* bm = battle_manager();
+    if (!bm || !hero) { how = "no battle or hero"; return false; }
+    const int s = spot(hero);
+    std::vector<std::string> names = function_names(bm, {"kickcharacterfrombattle"}, 8);
+    std::sort(names.begin(), names.end(), [](const std::string& a, const std::string& b) { return a.size() < b.size(); });   // la fonction publique avant _Internal
+    how = "no kick function";
+    for (const auto& n : names) {
+        const auto params = fn_params(bm, n);
+        const auto target = std::find_if(params.begin(), params.end(), [](const FnParam& p) { return p.kind == 'o'; });
+        if (target == params.end()) { how = "no object parameter: " + function_signature(bm, n); continue; }
+        ue::Call c(bm, ue::from_utf8(n).c_str());
+        if (!c) continue;
+        const bool wants_stats = target->name.find(L"Stat") != std::wstring::npos;
+        c.set_object(target->name.c_str(), wants_stats ? stats(hero) : hero).invoke();
+        how = function_signature(bm, n);
+        if (!hero_listed(s)) return true;
+        how = "still in the battle after " + how;
+    }
+    return false;
+}
+
+bool reintegrate_hero(int s, const std::string& cls, std::string& how)
+{
+    ModCall mod;
+    UObject* bm = battle_manager();
+    std::vector<std::pair<void*, void*>> kicked;
+    FProperty *kp = nullptr, *vp = nullptr;
+    if (!bm || !reflect::map_pairs(bm, STR("KickedCharacters"), kicked, &kp, &vp)) { how = "no KickedCharacters"; return false; }
+    if (kicked.empty()) { how = "KickedCharacters is empty"; return false; }
+    // État gardé du bon héros : sa classe (sans « _C ») ou son emplacement ; un seul expulsé : c'est lui.
+    const std::string base = cls.size() > 2 && cls.ends_with("_C") ? cls.substr(0, cls.size() - 2) : cls;
+    void* handle = kicked.size() == 1 ? kicked[0].first : nullptr;
+    for (auto& [k, v] : kicked) {
+        reflect::Leaves l;
+        reflect::flatten(vp, v, "", l);
+        std::string text;
+        bool mine = false;
+        for (auto& [path, value] : l) {
+            if (text.size() < 1500) text += path + "=" + value + " ";
+            if (value.find(base) != std::string::npos || (path.find("Spot") != std::string::npos && value == std::to_string(s))) mine = true;
+        }
+        if (mine) handle = k;
+        log().write("coop_kicked_state", JsonObj().add("spot", s).add("cls", cls).add("match", mine).add("state", text));
+    }
+    if (!handle) { how = "kicked hero not recognized"; return false; }
+    const auto params = fn_params(bm, "ReintegrateCharacterToBattle");
+    const auto id = std::find_if(params.begin(), params.end(), [](const FnParam& p) { return p.kind == 's' && p.prop->GetSize() == 16; });
+    how = function_signature(bm, "ReintegrateCharacterToBattle");
+    if (id == params.end()) { how = "no handle parameter: " + how; return false; }
+    ue::Call c(bm, STR("ReintegrateCharacterToBattle"));
+    if (!c) return false;
+    c.set_raw(id->name.c_str(), handle).invoke();
+    if (hero_listed(s)) return true;
+    how = "still absent after " + how;
+    return false;
+}
+
 bool skill_info(UObject* hero, const std::wstring& skill, int& targeting, int& ap_cost)
 {
     ue::Call c(stats(hero), STR("FindEquippedSkillByID"));

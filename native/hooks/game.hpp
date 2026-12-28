@@ -94,6 +94,10 @@ inline constexpr const wchar_t* kGameOverScreenClass = L"/Game/UI/Widgets/HUD_Ba
 // Combattant mis à mort (PV à 0, puis Stats.SetDead, comme le réglage « dead » du test runner) : ennemi mort chez
 // l'hôte seulement. false si les stats ou SetDead manquent.
 bool kill_unit(UObject* character);
+// Héros expulsé du combat (« effacé » par Renoir) ou réintégré, avec les fonctions du jeu. how : fonction utilisée ou raison de l'échec.
+bool kick_hero(UObject* hero, std::string& how);
+bool reintegrate_hero(int spot, const std::string& cls, std::string& how);
+std::string function_signature(UObject* o, const std::string& name);   // "Nom(Type Param, out Type Param)"
 // Cibles par défaut d'une action (même règle partout : test runner, hôte pour le faux client).
 std::vector<UObject*> auto_targets(UObject* actor, int action_type, const std::wstring& secondary);
 // Compétence équipée : type de ciblage (E_jRPG_TargetingType) et coût en PA ; false si absente.
