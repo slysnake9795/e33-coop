@@ -651,6 +651,54 @@ void apply_setup()
     }
 }
 
+// Carte de tutoriel (premier effet de statut jamais vu par la save…) : elle attend un appui et bloque le combat du test.
+// Fermée comme par un joueur (touche Espace envoyée à la fenêtre du jeu) ; si elle reste, DeactivateWidget.
+void tick_tutorial_card()
+{
+    static double since = -1, tried_at = -1;
+    static int tries = 0;
+    if (g.frame % 15 != 0) return;
+    UObject* card = nullptr;
+    std::vector<UObject*> all;
+    RC::Unreal::UObjectGlobals::FindAllOf(STR("WBP_TutorialCard_C"), all);
+    for (UObject* w : all) {
+        ue::Call c(w, STR("IsActivated"));
+        if (c && c.invoke() && c.out_bool(STR("ReturnValue"))) { card = w; break; }
+    }
+    if (!card) { since = tried_at = -1; tries = 0; return; }
+    if (since < 0) since = g.t;
+    if (g.t - since < 1.0 || (tried_at >= 0 && g.t - tried_at < 1.5) || tries >= 12) return;
+    tried_at = g.t;
+    ++tries;
+    const char* how = "deactivate";
+    if (tries % 2 == 0) {
+        ue::Call c(card, STR("DeactivateWidget"));
+        if (c) c.invoke();
+    } else {
+        how = "space";
+        HWND win = nullptr;
+        EnumWindows([](HWND h, LPARAM out) -> BOOL {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(h, &pid);
+            wchar_t cls[64]{};
+            GetClassNameW(h, cls, 63);
+            if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || std::wstring(cls) != L"UnrealWindow") return TRUE;
+            *reinterpret_cast<HWND*>(out) = h;
+            return FALSE;
+        }, reinterpret_cast<LPARAM>(&win));
+        if (win) { PostMessageW(win, WM_KEYDOWN, VK_SPACE, 0x00390001); PostMessageW(win, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0390001)); }
+    }
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        std::string names;
+        for (const auto& n : game::function_names(card, {"discard", "close", "confirm", "dismiss", "tutorial", "input", "card"}, 60)) names += (names.empty() ? "" : " ") + n;
+        log().write("tr_tutorial_functions", JsonObj().add("functions", names), g.turn);
+    }
+    ++g.metrics["tutorial_cards_closed"];
+    log().write("tr_tutorial_card", JsonObj().add("how", how).add("try", tries).add("shown_s", g.t - since), g.turn);
+}
+
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
 void apply_sustain()
 {
@@ -1582,6 +1630,7 @@ void tick(float dt)
         break;
     case Phase::Battle:
         tick_free_aim();
+        if (!g.sc.manual) tick_tutorial_card();
         if (g.sc.spam_local_input && coop::active()) tick_spam();
         // Menu pause que le scénario n'a pas demandé (le jeu se met en pause quand sa fenêtre perd le focus, vu le
         // 2026-10-20 sur p3_party_client) : refermé, sinon le combat reste bloqué jusqu'au délai du test.

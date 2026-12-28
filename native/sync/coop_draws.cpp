@@ -324,13 +324,14 @@ std::wstring function_path(UFunction* f)
     return sp == std::string::npos ? std::wstring{} : ue::from_utf8(full.substr(sp + 1));
 }
 
-// Étapes d'un script de compétence où un choix au hasard peut se faire (ThunderFall : OnActionEffect choisit la cible puis
+// Étapes d'un script (compétence de héros ou ennemi) où un choix au hasard peut se faire (ThunderFall : OnActionEffect choisit la cible puis
 // frappe, dans le même appel). Écartés : l'ubergraph (celui de StandardSkill tourne à chaque image pendant la compétence,
 // 368 fois par ThunderFall : le rang de ses graines dépendrait du nombre d'images), ce que l'interface interroge en continu,
 // seulement chez le joueur qui choisit (sauf « Random »), le tick et les signatures de délégués.
-bool skill_step(const std::string& name)
+bool script_step(const std::string& name)
 {
-    if (name.find("DelegateSignature") != std::string::npos || name.rfind("ExecuteUbergraph", 0) == 0 || name == "ReceiveTick" || name == "UserConstructionScript") return false;
+    if (name.find("__") != std::string::npos ||   // chronologies (à chaque image), délégués
+         name.rfind("ExecuteUbergraph", 0) == 0 || name == "ReceiveTick" || name == "UserConstructionScript") return false;
     if (name.find("Random") != std::string::npos) return true;
     for (const char* p : {"Validate", "Get", "Is", "Can", "Has", "Should"}) if (name.rfind(p, 0) == 0) return false;
     return true;
@@ -352,7 +353,7 @@ bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make 
         for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(st, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) fns.emplace_back(ue::short_name(f), f);
         for (const auto& [name, f] : fns) {
             if (names.size() < 6000) names += (names.empty() ? "" : " ") + name;
-            if (!want(name)) continue;
+            if (!want(cls, name)) continue;
             const std::wstring path = function_path(f);
             if (path.empty()) continue;
             changed = true;
@@ -367,8 +368,13 @@ bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make 
 bool watch_enemy(UObject* e)
 {
     if (!e || !s.battle.ai_classes.insert(game::char_class(e)).second) return false;
-    return watch_class(e, {"Character", "Pawn", "Actor"}, [](const std::string& n) { return n == "PerformActionByAI"; }, [](const std::string&) -> HookFn {
-        return [](HookCtx& ctx, UFunction*) { if (const int spot = cached_enemy_spot(ctx.Context); spot >= 0) seed_engine_random("ai", spot); };
+    // Classes de base (BP_jRPG_*) : le choix d'action seulement. Classes propres à l'ennemi : chaque étape, car certains
+    // choisissent leur attaque bien après PerformActionByAI (Gardien des masques : SkillBehavior ≈ 5 s plus tard, après
+    // l'action de son masque ; 8 coups chez l'hôte, 6 chez le client le 2026-12-28).
+    const auto want = [](const std::string& cls, const std::string& n) { return n == "PerformActionByAI" || (cls.rfind("BP_jRPG_", 0) != 0 && script_step(n)); };
+    return watch_class(e, {"Character", "Pawn", "Actor"}, want, [](const std::string& name) -> HookFn {
+        const std::string why = name == "PerformActionByAI" ? "ai" : "enemy:" + name;
+        return [why](HookCtx& ctx, UFunction*) { if (const int spot = cached_enemy_spot(ctx.Context); spot >= 0) seed_engine_random(why, spot); };
     });
 }
 
@@ -376,7 +382,7 @@ bool watch_enemy(UObject* e)
 bool watch_skill(UObject* script)
 {
     if (!script || !s.battle.ai_classes.insert(game::char_class(script)).second) return false;
-    return watch_class(script, {"BP_Battle_SkillScript_C", "Actor"}, skill_step, [](const std::string& name) -> HookFn {
+    return watch_class(script, {"BP_Battle_SkillScript_C", "Actor"}, [](const std::string&, const std::string& n) { return script_step(n); }, [](const std::string& name) -> HookFn {
         const std::string why = "skill:" + name;
         return [why](HookCtx&, UFunction*) { if (!s.enemy_turn) seed_engine_random(why, -1); };
     });
