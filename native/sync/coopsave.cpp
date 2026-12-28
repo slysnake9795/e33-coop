@@ -70,6 +70,7 @@ struct S {
     std::wstring last_slot;                      // dernière partie coop chargée
     double reload_at = -1;                       // RequestLoadGame vu, chargement pas encore commencé
     double reload_diag_at = -1;
+    int reload_dropped_seen = 0;
     UObject* reload_ctrl = nullptr;              // contrôleur de ce moment (comparé seulement, jamais lu)
 } s;
 
@@ -77,14 +78,28 @@ std::string save_manager_state()
 {
     std::string out;
     for (auto& [path, value] : reflect::object_fields(game::save_manager(), {L"Metadata", L"MetaData", L"Backup"}))
-        if (out.size() < 4000 && value.size() < 200) out += path + "=" + value + " ";
+        if (path.rfind("SaveSlots", 0) != 0 && path.rfind("SaveGameObjectClasses", 0) != 0 && path.rfind("CVarName", 0) != 0 && out.size() < 4000 && value.size() < 200)
+            out += path + "=" + value + " ";
     return out;
+}
+
+// Demande de chargement rendue par le jeu sans rien charger : LoadGameRequest vidée, aucun chargement en cours (état vu le
+// 2026-12-28, 5 s après RequestLoadGame, avec le bon SlotName dans la demande).
+bool reload_dropped()
+{
+    UObject* sm = game::save_manager();
+    if (!sm || ue::get_bool(sm, STR("LoadIsInProgress")) || ue::get_bool(sm, STR("SaveIsInProgress"))) return false;
+    const auto request = reflect::field(sm, STR("LoadGameRequest"));
+    for (auto& [path, value] : request)
+        if (path.find("SlotName") != std::string::npos) return value.empty();
+    return false;   // champ introuvable : rien de prouvé, on attend les 10 s
 }
 
 // Abandonner contre un ennemi de la carte : le jeu recharge la dernière partie (RequestLoadGame, PrepareToLoadSaveGame), mais
 // est resté là, écran noir sans fin, dans une partie chargée par load_save_slot (toujours le cas chez un client, et pour une
 // copie coop hébergée ; vu le 2026-12-28, cause exacte pas encore prouvée). Rien n'a commencé après 10 s : la même partie est
-// chargée par le chemin du mod. Parties coop seulement, jamais une partie perso.
+// chargée par le chemin du mod. Bien plus tôt si le jeu a visiblement abandonné la demande (reload_dropped, deux fois de
+// suite). Parties coop seulement, jamais une partie perso.
 void reload_tick()
 {
     if (s.reload_at < 0) return;
@@ -93,8 +108,13 @@ void reload_tick()
         s.reload_diag_at = -1;
         log().write("coop_reload_waiting", JsonObj().add("state", save_manager_state()));
     }
-    if (s.now - s.reload_at < 10.0) return;
+    const double waited = s.now - s.reload_at;
+    s.reload_dropped_seen = !s.last_slot.empty() && reload_dropped() ? s.reload_dropped_seen + 1 : 0;
+    const bool dropped = s.reload_dropped_seen >= 2;
+    if (waited < 10.0 && !dropped) return;
+    if (dropped) log().write("coop_reload_dropped", JsonObj().add("after_s", waited).add("state", save_manager_state()));
     s.reload_at = -1;
+    s.reload_dropped_seen = 0;
     if (s.last_slot.empty()) { log().write("coop_reload_stuck", JsonObj().add("slot", "").add("ok", false)); return; }
     std::string err;
     const std::wstring slot = s.last_slot;
@@ -333,12 +353,22 @@ void subscribe()
         if (slot.rfind("e33coop", 0) != 0) reset_coop_game("load personal save");
     });
     // Diagnostic (D33) : chemin de chargement du jeu (abandon après une défaite : quelle save est rechargée ?).
+    // Étapes suivantes, pour savoir où il s'arrête (journal seulement).
+    for (const wchar_t* fn : {L"ProcessLoadRequest", L"AsyncLoadGameFromSlot", L"LoadGameSaveData", L"OnLoadOperationsDone", L"OnLoadOperationsFailed", L"IsSaveLoadable"}) {
+        bus.pre(std::wstring(kSaveMgr) + fn, [fn](HookCtx& ctx, UFunction* f) {
+            const std::wstring name = fn;
+            if (s.reload_at < 0 && name == L"IsSaveLoadable") return;   // interrogée par les menus
+            const bool has_slot = name == L"AsyncLoadGameFromSlot" || name == L"IsSaveLoadable";
+            log().write("save_trace", JsonObj().add("fn", ue::to_utf8(fn)).add("slot", has_slot ? str_of(str_param(ctx, f, STR("SlotName"))) : std::string()));
+        });
+    }
     for (const wchar_t* fn : {L"RequestLoadGame", L"RetrieveSaveDataFromSlotName", L"LoadGameFromSaveData", L"PrepareToLoadSaveGame"}) {
         bus.pre(std::wstring(kSaveMgr) + fn, [fn](HookCtx& ctx, UFunction* f) {
             const std::wstring name = fn;
             if (name == L"RequestLoadGame") {
                 s.reload_at = s.now;
                 s.reload_diag_at = s.now + 5.0;
+                s.reload_dropped_seen = 0;
                 s.reload_ctrl = game::controller();
                 std::string request;
                 void* locals = ctx.TheStack.Locals();
