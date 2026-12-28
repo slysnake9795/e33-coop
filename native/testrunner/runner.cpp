@@ -166,7 +166,6 @@ struct State {
     // Étape "defeat" (D33) : écran de défaite, fenêtre de choix ouverte ici
     double defeat_seen = -1, defeat_open_since = -1, defeat_next = 0;
     UObject* defeat_answered = nullptr;   // fenêtre déjà répondue (elle peut rester « active » un moment)
-    int defeat_answered_kind = -1;        // à quelle question : le jeu réutilise la même fenêtre pour la suivante (« Réessayer »)
     int defeat_base = 0;
     // Entrées d'ici injectées pendant les tours des héros des autres joueurs
     struct Spam {
@@ -1351,13 +1350,13 @@ void run_explore_step(float dt)
         g.defeat_next = g.step_t + 0.25;   // FindAllOf : pas à chaque image
         UObject* screen = game::defeat_screen();
         bool vis = false;
-        UObject* modal = screen ? game::defeat_modal(screen, &vis) : nullptr;
+        // Fenêtre déjà répondue ignorée : le jeu la laisse active derrière « Réessayer » (test resté bloqué, 2026-12-28).
+        UObject* modal = screen ? game::defeat_modal(screen, &vis, g.defeat_answered) : nullptr;
         if (screen && g.defeat_seen < 0) {
             g.defeat_seen = g.step_t;
             ++g.metrics["defeat_screens"];
             log().write("tr_defeat_screen", JsonObj().add("choice", choice).add("t", g.step_t));
         }
-        if (modal && modal == g.defeat_answered && coop::defeat_prompt_kind() == g.defeat_answered_kind) modal = nullptr;
         if (modal && vis) {
             if (g.defeat_open_since < 0) { g.defeat_open_since = g.step_t; ++g.metrics["defeat_modals_seen"]; log().write("tr_defeat_modal", JsonObj().add("t", g.step_t)); }
             int& mx = g.metrics["defeat_modal_open_ms_max"];
@@ -1372,7 +1371,6 @@ void run_explore_step(float dt)
                 log().write("tr_defeat_reserve", JsonObj().add("yes", yes).add("ok", ok));
                 if (!ok) { fail("defeat: NotifyUserResponse (reserve) failed"); return; }
                 g.defeat_answered = modal;
-                g.defeat_answered_kind = coop::defeat_prompt_kind();
                 g.defeat_open_since = -1;
                 if (yes) next_step("reserve sent");
                 return;
@@ -1386,7 +1384,6 @@ void run_explore_step(float dt)
                 log().write("tr_defeat_choice", JsonObj().add("choice", choice).add("response", resp).add("ok", ok));
                 if (!ok) { fail("defeat: NotifyUserResponse failed"); return; }
                 g.defeat_answered = modal;
-                g.defeat_answered_kind = coop::defeat_prompt_kind();
                 next_step("chosen");
                 return;
             }

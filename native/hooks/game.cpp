@@ -1321,20 +1321,22 @@ UObject* defeat_screen()
     return bm ? ue::get_object(bm, STR("GameOverScreenWidget")) : nullptr;
 }
 
-UObject* defeat_modal(UObject* screen, bool* visible)
+UObject* defeat_modal(UObject* screen, bool* visible, UObject* skip)
 {
     if (visible) *visible = false;
     if (!screen) return nullptr;
+    UObject* hidden = nullptr;
     std::vector<UObject*> all;
     UObjectGlobals::FindAllOf(STR("WBP_ModalPopup_C"), all);
     for (UObject* m : all) {
-        if (!m || ue::get_object(m, STR("ParentActivatableWidget")) != screen || !ue::get_bool(m, STR("bIsActive"))) continue;
+        if (!m || m == skip || ue::get_object(m, STR("ParentActivatableWidget")) != screen || !ue::get_bool(m, STR("bIsActive"))) continue;
         // ESlateVisibility : 1 réduite (Collapsed), 2 masquée (Hidden)
         const int64_t v = ue::get_int(m, STR("Visibility"), 0);
-        if (visible) *visible = v != 1 && v != 2;
-        return m;
+        const bool vis = v != 1 && v != 2;
+        if (vis) { if (visible) *visible = true; return m; }
+        if (!hidden) hidden = m;
     }
-    return nullptr;
+    return hidden;
 }
 
 bool is_game_paused()

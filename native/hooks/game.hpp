@@ -87,7 +87,7 @@ bool force_battle_end(int result, bool direct_flow, std::string& how);
 // « Réessayer / Abandonner » (WBP_ModalPopup_C ouverte par PromptBattleRetry, ParentActivatableWidget = l'écran), nulle
 // si elle n'est pas ouverte. Parcourt les objets (FindAllOf) : pas à chaque image. visible : affichée (ni masquée ni réduite).
 UObject* defeat_screen();
-UObject* defeat_modal(UObject* screen, bool* visible = nullptr);
+UObject* defeat_modal(UObject* screen, bool* visible = nullptr, UObject* skip = nullptr);   // skip : fenêtre déjà répondue ; le jeu la laisse active derrière la suivante
 // Réponses de la fenêtre (EModalUIResponse, déduites des noms internes : à confirmer en jeu, coop_defeat_response).
 enum ModalResponse : int { RespConfirm = 1, RespCancel = 2 };
 inline constexpr const wchar_t* kGameOverScreenClass = L"/Game/UI/Widgets/HUD_Battle/SubWidget/WBP_jRPG_GameOverScreen.WBP_jRPG_GameOverScreen_C";
