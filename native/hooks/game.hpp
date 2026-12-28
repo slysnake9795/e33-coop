@@ -49,6 +49,7 @@ bool in_battle();
 
 std::vector<UObject*> players();   // héros du combat courant, morts compris (PlayerCharacters + DeadPlayerCharacters)
 std::vector<UObject*> enemies();
+std::vector<UObject*> instances_of(const wchar_t* base_class);   // coûteux : quelques fois par combat
 UObject* current_character();
 UObject* stats(UObject* character);
 bool is_player(UObject* character);

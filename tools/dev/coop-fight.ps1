@@ -41,7 +41,7 @@ New-Item -ItemType Directory -Force $batch | Out-Null
 $plan = @(@{ type = "attack"; target = 0 }) * 3 + @(@{ type = "skip" })
 if ($Skill) {   # attacks until there is enough AP for the skill
     $h, $id = $Skill.Split(":")
-    $plan = @(@{ hero = $h; type = "skill"; skill = $id; combo = @("success"); "else" = @{ type = "attack"; target = 0 } }, @{ type = "attack"; target = 0 })
+    $plan = @(@{ hero = $h; type = "skill"; skill = $id; combo = @("success"); "else" = @{ type = "attack"; target = 0 } }, @{ hero = $RemoteHero; type = "attack"; target = 0 })
 }
 $rec = Join-Path $batch "host\recording.jsonl"
 # No BOM: the mod's JSON reader gets the raw bytes.

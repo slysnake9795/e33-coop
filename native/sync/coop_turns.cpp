@@ -36,6 +36,7 @@ void begin_turn_common(UObject* actor)
     }
     if (s.battle.turn == 1) setup_close();   // mise en place finie : tirages des tours à partir d'ici (D30)
     s.battle.draw_rank.clear();
+    s.battle.engine_rank.clear();
     s.battle.hit_seq.clear();
     s.battle.combo_seq.clear();
     s.battle.action_wait_logged = false;

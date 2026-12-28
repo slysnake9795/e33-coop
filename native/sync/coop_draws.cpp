@@ -278,7 +278,7 @@ void seed_engine_random(const std::string& why, int spot)
     auto& b = s.battle;
     if (!s.engine_rand || s.role == Role::Solo || !b.active || b.turn == 0 || s.repairing || !on_game_thread() || !engine_srand()) return;
     const uint32_t key = fnv32("Engine:" + why + "#" + std::to_string(spot));
-    const uint16_t rank = b.draw_rank[key]++;
+    const uint16_t rank = b.engine_rank[key]++;
     const uint64_t h = splitmix64(b.rng_seed ^ splitmix64((static_cast<uint64_t>(b.turn) << 32) | key) ^ splitmix64(0xE5EED000ull + rank));
     engine_srand()(static_cast<unsigned>(h >> 32));
     bump("engine_rand_seeds");
@@ -315,50 +315,105 @@ void probe_engine_random()
 
 } // namespace
 
-// Dès la mise en place du combat (un ennemi qui joue en premier choisit ≈ 0,03 s après son début de tour : accroché au
-// tour 1, c'était trop tard, vu sur Renoir le 2026-12-28), puis à chaque tour (invocations) : accroche PerformActionByAI de chaque classe d'ennemi présente (événement redéfini par
-// presque toutes : accrocher celui de la base ne suffit pas), et journalise une fois les fonctions de la classe.
+namespace {
+
+std::wstring function_path(UFunction* f)
+{
+    const std::string full = ue::full_name(f);   // « Function /Game/…:Nom »
+    const auto sp = full.find(' ');
+    return sp == std::string::npos ? std::wstring{} : ue::from_utf8(full.substr(sp + 1));
+}
+
+// Étapes d'un script de compétence où un choix au hasard peut se faire. Écartés : ce que l'interface interroge en continu,
+// seulement chez le joueur qui choisit (sauf « Random »), le tick et les signatures de délégués.
+bool skill_step(const std::string& name)
+{
+    if (name.find("DelegateSignature") != std::string::npos || name == "ReceiveTick" || name == "UserConstructionScript") return false;
+    if (name.find("Random") != std::string::npos) return true;
+    for (const char* p : {"Validate", "Get", "Is", "Can", "Has", "Should"}) if (name.rfind(p, 0) == 0) return false;
+    return true;
+}
+
+// Accroche les fonctions voulues d'une classe et de ses parentes jusqu'à stop (exclue) ; journalise ses fonctions une fois.
+template <class Want, class Make>
+bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make make)
+{
+    static std::set<std::wstring> watched;
+    static std::set<std::string> logged;
+    bool changed = false;
+    int depth = 0;
+    for (RC::Unreal::UStruct* st = o->GetClassPrivate(); st && depth < 12; st = st->GetSuperStruct(), ++depth) {
+        const std::string cls = ue::short_name(st);
+        if (stop.count(cls)) break;
+        std::string names;
+        std::vector<std::pair<std::string, UFunction*>> fns;
+        for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(st, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) fns.emplace_back(ue::short_name(f), f);
+        // Classe avec un tick : son ubergraph tourne à chaque image, le rang de ses graines dépendrait du nombre d'images.
+        const bool ticks = std::any_of(fns.begin(), fns.end(), [](const auto& x) { return x.first == "ReceiveTick"; });
+        for (const auto& [name, f] : fns) {
+            if (names.size() < 6000) names += (names.empty() ? "" : " ") + name;
+            if (!want(name) || (ticks && name.rfind("ExecuteUbergraph", 0) == 0)) continue;
+            const std::wstring path = function_path(f);
+            if (path.empty()) continue;
+            changed = true;
+            if (watched.insert(path).second) HookBus::get().pre(path, make(name));
+            else HookBus::get().recheck(path);
+        }
+        if (logged.insert(cls).second && cls.rfind("BP_jRPG_", 0) != 0) log().write("coop_random_class", JsonObj().add("class", cls).add("functions", names), s.battle.turn);
+    }
+    return changed;
+}
+
+bool watch_enemy(UObject* e)
+{
+    if (!e || !s.battle.ai_classes.insert(game::char_class(e)).second) return false;
+    return watch_class(e, {"Character", "Pawn", "Actor"}, [](const std::string& n) { return n == "PerformActionByAI"; }, [](const std::string&) -> HookFn {
+        return [](HookCtx& ctx, UFunction*) { if (const int spot = cached_enemy_spot(ctx.Context); spot >= 0) seed_engine_random("ai", spot); };
+    });
+}
+
+// Scripts de compétence des héros (cibles des rebonds de ThunderFall : choisies pendant l'animation, pas au lancement).
+bool watch_skill(UObject* script)
+{
+    if (!script || !s.battle.ai_classes.insert(game::char_class(script)).second) return false;
+    return watch_class(script, {"BP_Battle_SkillScript_C", "Actor"}, skill_step, [](const std::string& name) -> HookFn {
+        const std::string why = "skill:" + name;
+        return [why](HookCtx&, UFunction*) { if (!s.enemy_turn) seed_engine_random(why, -1); };
+    });
+}
+
+} // namespace
+
+// Accroche les fonctions où se font les choix par Array_Random. Dès la mise en place du combat : un ennemi qui joue en
+// premier choisit ≈ 0,03 s après son début de tour (accroché au tour 1 : trop tard, vu sur Renoir le 2026-12-28), et
+// BM.Enemies n'est rempli qu'une image avant ; ses acteurs existent plus d'une seconde avant. Puis à chaque tour
+// (invocations) et après le lancement d'une compétence encore jamais vue.
 void enemy_ai_hooks_tick()
 {
     auto& b = s.battle;
     if (s.role == Role::Solo || !s.engine_rand) return;
+    static double next_scan = 0;
+    bool changed = false, scan_skills = false;
     if (b.active && b.turn > 0) {
-        if (b.ai_hooks_turn == b.turn) return;
-        b.ai_hooks_turn = b.turn;
-        if (b.turn == 1) probe_engine_random();
-    } else if (!setup_window()) return;
-    static std::set<std::wstring> watched;
-    bool changed = false;
-    for (UObject* e : game::enemies()) {
-        if (!e || !b.ai_classes.insert(game::char_class(e)).second) continue;
-        int depth = 0;
-        for (RC::Unreal::UStruct* st = e->GetClassPrivate(); st && depth < 12; st = st->GetSuperStruct(), ++depth) {
-            const std::string cls = ue::short_name(st);
-            if (cls == "Character" || cls == "Pawn" || cls == "Actor") break;
-            const bool base = cls == "BP_jRPG_Enemy_Battle_Base_C" || cls == "BP_jRPG_Character_Battle_Base_C";
-            std::string names;
-            for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(st, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) {
-                const std::string name = ue::short_name(f);
-                if (!base && names.size() < 6000) names += (names.empty() ? "" : " ") + name;
-                if (name != "PerformActionByAI") continue;
-                const std::string full = ue::full_name(f);   // « Function /Game/…:PerformActionByAI »
-                const auto sp = full.find(' ');
-                if (sp == std::string::npos) continue;
-                const std::wstring path = ue::from_utf8(full.substr(sp + 1));
-                changed = true;
-                if (!watched.insert(path).second) { HookBus::get().recheck(path); continue; }
-                HookBus::get().pre(path, [](HookCtx& ctx, UFunction*) {
-                    if (const int spot = cached_enemy_spot(ctx.Context); spot >= 0) seed_engine_random("ai", spot);
-                });
-            }
-            static std::set<std::string> logged;
-            if (!base && logged.insert(cls).second) log().write("coop_enemy_class", JsonObj().add("class", cls).add("functions", names), b.turn);
+        if (b.skill_scan) { b.skill_scan = false; scan_skills = true; }
+        if (b.ai_hooks_turn != b.turn) {
+            b.ai_hooks_turn = b.turn;
+            if (b.turn == 1) { probe_engine_random(); scan_skills = true; }
+            for (UObject* e : game::enemies()) changed |= watch_enemy(e);
+        } else if (!scan_skills) return;
+    } else {
+        if (!setup_window()) return;
+        for (UObject* e : game::enemies()) changed |= watch_enemy(e);
+        if (s.now >= next_scan || next_scan > s.now + 5.0) {
+            next_scan = s.now + 0.4;
+            for (UObject* e : game::instances_of(STR("BP_jRPG_Enemy_Battle_Base_C"))) changed |= watch_enemy(e);
         }
     }
+    if (scan_skills) for (UObject* k : game::instances_of(STR("BP_Battle_SkillScript_C"))) changed |= watch_skill(k);
     if (changed) HookBus::get().try_register();
 }
 
-void record_hit_target(int hero_spot, int enemy_spot)
+void record_hit_target(int hero_spot, int enemy_spot, const std::string& frames)
 {
     auto& b = s.battle;
     if (hero_spot < 0 || hero_spot >= kHitTargetSpots || enemy_spot < 0) return;
@@ -367,10 +422,9 @@ void record_hit_target(int hero_spot, int enemy_spot)
     const uint16_t rank = b.draw_rank[key]++;
     b.stream_names.emplace(key, stream);
     b.local_draws[b.turn][(static_cast<uint64_t>(key) << 16) | rank] = enemy_spot;
-    seed_engine_random("hero_hit", hero_spot);   // rebond suivant d'une compétence (ThunderFall)
     bump("hero_hits_recorded");
     if (++b.hit_target_logs <= 400)
-        log().write("coop_hero_hit", JsonObj().add("hero", hero_spot).add("hit", static_cast<int>(rank)).add("enemy", enemy_spot), b.turn);
+        log().write("coop_hero_hit", JsonObj().add("hero", hero_spot).add("hit", static_cast<int>(rank)).add("enemy", enemy_spot).raw("frames", frames), b.turn);
     if (s.role == Role::Host) broadcast(proto::Draws{b.id, b.turn, {{key, rank, static_cast<double>(enemy_spot)}}});
 }
 

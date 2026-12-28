@@ -177,6 +177,14 @@ std::vector<UObject*> players()
         if (d && std::find(out.begin(), out.end(), d) == out.end()) out.push_back(d);
     return out;
 }
+// Instances vivantes d'une classe ou de ses dérivées. Parcourt tous les objets : quelques fois par combat, jamais à chaque image.
+std::vector<UObject*> instances_of(const wchar_t* base_class)
+{
+    std::vector<UObject*> out;
+    UObjectGlobals::FindAllOf(base_class, out);   // classes dérivées comprises
+    return out;
+}
+
 std::vector<UObject*> enemies() { return ue::get_object_array(battle_manager(), STR("Enemies")); }
 UObject* current_character() { return ue::get_object(battle_manager(), STR("CurrentCharacter")); }
 UObject* stats(UObject* ch) { return ue::get_object(ch, STR("AC_jRPG_CharacterStats")); }

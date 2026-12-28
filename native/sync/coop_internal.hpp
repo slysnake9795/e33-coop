@@ -223,6 +223,8 @@ struct Battle {
     int enemy_hit_logs = 0;                                // diagnostic : coups reçus par les héros journalisés (coop_enemy_hit)
     std::set<std::string> ai_classes;                      // classes d'ennemis dont PerformActionByAI est accroché
     uint32_t ai_hooks_turn = 0;
+    bool skill_scan = false;                               // compétence lancée : son script est peut-être nouveau
+    std::map<uint32_t, uint16_t> engine_rank;              // rang des graines du moteur (remis à zéro à chaque tour et à chaque action)
     int engine_seed_logs = 0;
     std::map<UObject*, std::map<std::string, int64_t>> enemy_seen;   // diagnostic : derniers champs journalisés de chaque ennemi
     std::map<UObject*, int> enemy_spots;                   // ennemi -> emplacement (sans appel au jeu dans les hooks de tirage)
@@ -499,7 +501,7 @@ void replace_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string
 bool draw_allowed(const std::string& stream);
 double natural_value(HookCtx& ctx, RandomKind kind);
 void compare_draws(uint32_t turn);
-void record_hit_target(int hero_spot, int enemy_spot);
+void record_hit_target(int hero_spot, int enemy_spot, const std::string& frames = "[]");
 std::string trace_frames(RC::Unreal::FFrame* f, int max_depth);
 void setup_reset(uint64_t seed, bool seeded, const std::string& source);
 void host_setup_open(bool notice);

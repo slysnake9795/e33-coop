@@ -626,7 +626,7 @@ void subscribe()
         if (es < 0) return;
         UObject* attacker = ue::component_owner(ue::read_param_object(ctx, f, STR("AttackingCharacter")));
         if (!attacker || !game::is_player(attacker)) { bump("hero_hits_unattributed"); return; }
-        record_hit_target(game::spot(attacker), es);
+        record_hit_target(game::spot(attacker), es, trace_frames(ctx.TheStack.PreviousFrame(), 6));
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
         if (s.role == Role::Solo || !s.battle.active) return;
@@ -769,7 +769,11 @@ void subscribe()
     // Array_Random dans ces fonctions : graine du moteur fixée juste avant.
     bus.pre(fn(game::path::Targeting, L"GetRandomCharacterByBuffCritera"), [](HookCtx&, UFunction*) { seed_engine_random("buff_criteria", -1); });
     bus.pre(fn(game::path::Targeting, L"GetMiddleHero"), [](HookCtx&, UFunction*) { seed_engine_random("middle_hero", -1); });
-    bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) { seed_engine_random("hero_action", -1); });
+    bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
+        s.battle.engine_rank.clear();   // l'interface de celui qui choisit a pu appeler le script avant : rangs repartis de zéro partout
+        s.battle.skill_scan = true;
+        seed_engine_random("hero_action", -1);
+    });
     bus.post(fn(game::path::Targeting, L"GetRandomCharacterByBuffCritera"), [](HookCtx&, UFunction*) {
         if (s.role == Role::Solo || !s.battle.active) return;
         bump("unsynced_random_targeting");
