@@ -424,7 +424,7 @@ void check_start_mech(const proto::StateSync& mine, const proto::StateSync& host
     for (const auto& h : host.units) {
         const proto::UnitState* m = nullptr;
         for (const auto& x : mine.units) if (x.unit.kind == h.unit.kind && x.unit.spot == h.unit.spot) { m = &x; break; }
-        if (!m) continue;
+        if (!m || h.unit.kind != proto::ActorKind::Hero) continue;
         for (const auto& hf : h.mech) {
             const proto::MechField* mf = nullptr;
             for (const auto& x : m->mech) if (x.name == hf.name) { mf = &x; break; }
@@ -441,6 +441,7 @@ void check_start_mech(const proto::StateSync& mine, const proto::StateSync& host
 bool mech_differs(const proto::StateSync& mine, const proto::StateSync& host)
 {
     for (const auto& h : host.units) {
+        if (h.unit.kind != proto::ActorKind::Hero) continue;
         for (const auto& m : mine.units) {
             if (m.unit.kind != h.unit.kind || m.unit.spot != h.unit.spot) continue;
             if (m.mech.size() != h.mech.size()) return true;

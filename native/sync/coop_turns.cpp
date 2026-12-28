@@ -309,7 +309,9 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
             const proto::MechField* fc = nullptr;
             for (auto& x : a->mech) if (x.name == f.name) { fa = &x; break; }
             for (auto& x : c->mech) if (x.name == f.name) { fc = &x; break; }
-            if (fa && fc) f.value += fc->value - fa->value;
+            if (!fa || !fc) continue;
+            if (h.unit.kind == proto::ActorKind::Hero) f.value += fc->value - fa->value;
+            else if (fc->value != fa->value) f.value = fc->value;   // phases et bascules : valeur d'ici, pas une somme
         }
         // Zones de visée libre (D37) : zone changée ici pendant l'attente (tir d'ici) -> état d'ici.
         if (a->parts.size() == c->parts.size() && h.parts.size() == c->parts.size())
@@ -355,6 +357,8 @@ void client_turn_finish(UObject* actor)
     // Les tirages de l'hôte pour le tour précédent sont arrivés avant son TurnStart (lien ordonné).
     if (b.turn > 1) compare_draws(b.turn - 1);
     else if (b.turn == 1) compare_setup_draws();
+    if (!s.enemy_state)   // -e33enemystate=0 : comme avant, l'état propre des ennemis n'est pas suivi
+        for (auto& u : b.host_sync[b.turn].units) if (u.unit.kind == proto::ActorKind::Enemy) u.mech.clear();
     const proto::StateSync& host = b.host_sync[b.turn];
     // Comparaison au même instant que l'hôte (début du tour) : photo prise alors si la vérification est différée.
     const proto::StateSync mine = deferred ? b.dep_start : sync::snapshot(b.id, b.turn);
@@ -362,10 +366,11 @@ void client_turn_finish(UObject* actor)
     // Hash annoncé (StateHash) : sans les zones de visée libre, comparable avec tout pair. Contrôle et réparation : avec
     // elles quand les deux états les portent (D37).
     const bool wp = mine.parts_known && host.parts_known;
+    const bool we = sync::enemy_state_known(mine) && sync::enemy_state_known(host);
     uint64_t h = sync::hash(mine, au);
     const uint64_t host_hash = sync::hash(host, au);
     proto::StateSync hashed = mine;   // état dont h est le hash (journal desync)
-    if (sync::hash(mine, au, wp) != sync::hash(host, au, wp)) {
+    if (sync::hash(mine, au, wp, we) != sync::hash(host, au, wp, we)) {
         // La simulation locale a divergé : log détaillé, puis resynchronisation depuis l'état de l'hôte.
         bump("raw_hash_diffs");
         if (mech_differs(mine, host)) bump("raw_mech_diffs");   // écart sur une mécanique propre (roue, taches…, D30)
@@ -379,11 +384,12 @@ void client_turn_finish(UObject* actor)
         s.repairing = false;
         bump("repairs");
         bump("repair_failures", r.failed);
+        bump("repaired_enemy_fields", r.enemy);   // état propre des ennemis (phase d'un boss…)
         bump("repaired_parts", r.parts);   // zones de visée libre remises (D37)
         const proto::StateSync after = sync::snapshot(b.id, b.turn);
         // Différé : réussi si l'état actuel égale l'état de l'hôte décalé des effets d'ici ; on annonce alors le hash de
         // l'hôte (même début de tour des deux côtés).
-        const bool fixed = sync::hash(after, au, wp) == sync::hash(target, au, wp);
+        const bool fixed = sync::hash(after, au, wp, we) == sync::hash(target, au, wp, we);
         h = deferred ? (fixed ? host_hash : sync::hash(after, au)) : sync::hash(after, au);
         hashed = deferred && fixed ? host : after;
         log().write("coop_resync", JsonObj().raw("diff", sync::diff(mine, host)).raw("repaired", sync::repair_json(r)).add("deferred", deferred)

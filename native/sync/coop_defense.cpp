@@ -66,7 +66,7 @@ void trace_enemy_state()
     for (UObject* e : game::enemies()) {
         UObject* st = game::stats(e);
         auto fields = game::enemy_fields(e);
-        for (auto& bf : game::buffs(st)) if (!game::is_helper_buff(bf)) fields.emplace_back("buff:" + bf.cls, bf.stacks);
+        for (auto& bf : game::buffs(st)) if (!game::is_helper_buff(bf)) { fields.emplace_back("buff:" + bf.cls, bf.stacks); fields.emplace_back("turns:" + bf.cls, bf.permanent ? -1 : bf.turns); }
         const double max = game::max_hp(e);
         const bool first = !b.enemy_seen.count(e);
         std::map<std::string, int64_t> now;

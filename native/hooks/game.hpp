@@ -140,6 +140,7 @@ bool location(UObject* actor, double out[3]);
 // Mécanique propre d'un héros (perfection de Verso, posture de Maelle, taches de Lune…) : champs entiers des composants
 // BP_*Mechanic*Component / BP_StainHolderComponent ("Classe.Champ", "Classe.Tableau#" = taille, "Classe.Tableau[i]").
 std::vector<std::pair<std::string, int64_t>> mechanic_fields(UObject* hero);
+std::vector<std::pair<std::string, int64_t>> enemy_shared_fields(UObject* enemy);   // ceux que l'hôte partage (StateSync)
 int set_enemy_fields(UObject* enemy, const std::vector<std::pair<std::string, int64_t>>& wanted, int& failed);
 std::vector<std::pair<std::string, int64_t>> enemy_fields(UObject* enemy);   // champs simples propres à la classe de l'ennemi (phase…), lecture seule
 // Réécrit les champs qui diffèrent ; renvoie le nombre corrigé (failed : champs non réparables).

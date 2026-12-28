@@ -682,6 +682,22 @@ std::vector<std::pair<std::string, int64_t>> enemy_fields(UObject* enemy)
     return out;
 }
 
+// Champs d'enemy_fields partagés entre joueurs : entiers et booléens, sans doublon, triés par nom. Écartés : décimaux
+// (réglages ou effets visuels), chronologies d'animation (« __ ») et champs purement visuels ou liés à la mort.
+std::vector<std::pair<std::string, int64_t>> enemy_shared_fields(UObject* enemy)
+{
+    auto out = enemy_fields(enemy);
+    std::erase_if(out, [](const auto& f) {
+        for (const char* skip : {"~", "__", "Desaturat", "Desintegrate", "CurrentIdleState", "IsDying", "SkillSummon"})
+            if (f.first.find(skip) != std::string::npos) return true;
+        return f.first.size() > 120;
+    });
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    out.erase(std::unique(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), out.end());
+    if (out.size() > 64) out.resize(64);   // limite du message (kMaxBuffs)
+    return out;
+}
+
 // Écrit des champs entiers ou booléens propres à la classe d'un ennemi (noms d'enemy_fields, sans les décimaux).
 // Renvoie le nombre de champs changés ; failed : noms introuvables ou de taille inattendue.
 int set_enemy_fields(UObject* enemy, const std::vector<std::pair<std::string, int64_t>>& wanted, int& failed)

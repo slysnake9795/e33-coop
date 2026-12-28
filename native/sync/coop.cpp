@@ -986,6 +986,7 @@ void read_settings()
     if (const std::wstring v = arg(L"e33stuckturn"); !v.empty()) s.stuck_turn_s = std::wcstod(v.c_str(), nullptr);
     s.turn_align = arg(L"e33turnalign") != L"0";   // démarrage synchronisé des tours ennemis, par défaut depuis le 2026-10-24 (D28)
     s.enemy_done = arg(L"e33enemydone") != L"0";   // fin d'action ennemie publiée et utilisée, par défaut depuis le 2026-10-25 (D36)
+    s.enemy_state = arg(L"e33enemystate") != L"0";   // état propre des ennemis (phase d'un boss…) repris de l'hôte
     s.my_name = ue::to_utf8(arg(L"e33name"));
     s.name_from_arg = !s.my_name.empty();
     ui::init();

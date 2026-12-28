@@ -280,6 +280,19 @@ static void test_state_parts()
         }
         CHECK(proto::parts_str(neu.units[0].parts) == "00 1");
     }
+    // État propre d'un ennemi (phase d'un boss…) : champs transportés tels quels, sans zones comme avec.
+    for (proto::StateSync st : {old, neu}) {
+        st.units[0].mech = {{"CurrentPhase", 1}, {"IsInShieldMode", 1}, {"LastTargetIndex", -1}};
+        wire::Writer w; proto::encode(st, w);
+        wire::Reader r(w.data().data(), w.size()); std::string err;
+        auto m = proto::decode(r, err);
+        CHECK(m.has_value());
+        if (!m) continue;
+        const auto& x = std::get<proto::StateSync>(*m);
+        CHECK(x.units.size() == 1 && x.units[0].mech.size() == 3);
+        if (x.units.size() == 1 && x.units[0].mech.size() == 3)
+            CHECK(x.units[0].mech[0].name == "CurrentPhase" && x.units[0].mech[0].value == 1 && x.units[0].mech[2].value == -1);
+    }
     // Tronqué au milieu de la section : refusé.
     for (size_t cut = wo.size() + 1; cut < wn.size(); ++cut) {
         auto b = wn.data(); b.resize(cut);

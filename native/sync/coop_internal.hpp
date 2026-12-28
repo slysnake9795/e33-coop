@@ -317,6 +317,7 @@ struct State {
     double stuck_turn_s = kStuckTurnTimeout;               // hôte : -e33stuckturn=N
     bool turn_align = true;                                // hôte : démarrage synchronisé des tours ennemis (-e33turnalign=0 : coupé, D28)
     bool enemy_done = true;                                // fin d'action ennemie publiée et utilisée (-e33enemydone=0 : coupé, D36)
+    bool enemy_state = true;                               // client : état propre des ennemis repris de l'hôte (-e33enemystate=0 : coupé)
     double barrier_battle_since = -1;                      // diagnostic : barrière tenue pendant un combat engagé (depuis)
     bool want_join = false;                                // client : -e33join=1 (rejoindre la partie de l'hôte, D12)
     // Défaite (D33) : seul l'hôte choisit sur l'écran de défaite (« Réessayer » / « Abandonner »), les clients suivent.

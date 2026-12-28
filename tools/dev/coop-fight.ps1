@@ -1,0 +1,113 @@
+# Two-player fight tested on one PC, without a second player:
+#   1. host:  the game hosts the fight; fakepeer.exe plays Lune and records everything the host sends
+#   2. fixed: the game joins that same recorded fight as Lune's player; the enemy is pushed into the wrong phase on purpose
+#   3. off:   same as 2 with the enemy state sync turned off (-e33enemystate=0), to see the bug
+#   powershell -ExecutionPolicy Bypass -File coop-fight.ps1
+# In 2 every enemy turn should show the same number of hits as in 1, except a turn where -ClientSet has just been applied.
+# Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
+# anywhere under this script's folder. Close the game first; Steam open.
+param(
+    [string]$Encounter = "AS_PotatoBag_Boss",
+    [string]$EnemyHP = "4:85,8:70",     # host only: the joining player gets it through the normal sync
+    [string]$ClientSet = "6:CurrentPhase=1+IsInShieldMode=1+ShouldEnterPhase1=1,11:CurrentPhase=0+IsInShieldMode=0+ShouldEnterPhase1=0",
+    [string]$RemoteHero = "Lune",
+    [int]$MaxTurns = 14,
+    [int]$Seed = 1234,
+    [int]$TimeoutSec = 600,
+    [string]$Stages = "host,fixed,off",
+    [string]$Work = "$env:PUBLIC\e33test",
+    [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
+    [string]$FakePeer = "",
+    [string]$SteamExe = ""
+)
+$ErrorActionPreference = "Stop"
+$proc = "SandFall-Win64-Shipping"
+if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam").SteamExe }
+if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; exit 1 }
+if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; exit 1 }
+if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; exit 1 }
+if (-not (Test-Path (Join-Path $Saves "e33coop-test\REPEAT.sav"))) { Write-Host "STOP: run repeat-fight.ps1 once first (it copies your save)."; exit 1 }
+if (-not $FakePeer) { $FakePeer = Get-ChildItem $PSScriptRoot -Recurse -Filter "fakepeer.exe" | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { $_.FullName } }
+if (-not $FakePeer) { Write-Host "STOP: fakepeer.exe not found under $PSScriptRoot"; exit 1 }
+
+$batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
+New-Item -ItemType Directory -Force $batch | Out-Null
+$rec = Join-Path $batch "host\recording.jsonl"
+# No BOM: the mod's JSON reader gets the raw bytes.
+function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 6)) }
+function Read-Set([string]$text) {
+    @($text.Split(",") | Where-Object { $_ } | ForEach-Object {
+        $p = $_.Split(":")
+        @{ turn = [int]$p[0]; fields = @($p[1].Split("+") | ForEach-Object { $kv = $_.Split("="); @{ name = $kv[0]; value = [int]$kv[1] } }) }
+    })
+}
+
+foreach ($stage in $Stages.Split(",")) {
+    $dir = Join-Path $batch $stage
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $isHost = $stage -eq "host"
+    $sc = [ordered]@{
+        name = "coop_$stage"; save = "e33coop-test/REPEAT"; encounter = $Encounter
+        timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0; immortal_heroes = $true
+        actions = @(@{ type = "attack"; target = 0 }); defense = @("dodge")
+        expect = @{ battle_end = "any" }
+    }
+    if ($isHost) {
+        # The host goes further than the joining player, so that the recording never ends first.
+        $sc.max_turns = $MaxTurns + 3; $sc.wait_players = 1
+        $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=${RemoteHero}:1", "-e33seed=$Seed", "-e33updates=off")
+        $sc.enemy_hp = @($EnemyHP.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; pct = [double]$p[1] } })
+        $script = Join-Path $dir "fakeclient.json"
+        Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
+            actions = @(@{ type = "attack" }); defense = @("dodge") })
+        $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec)
+    } else {
+        if (-not (Test-Path $rec)) { Write-Host "STOP: no recording from the host stage."; exit 1 }
+        $sc.max_turns = $MaxTurns
+        $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off")
+        if ($stage -eq "off") { $sc.launch_args += "-e33enemystate=0" }
+        $sc.enemy_set = Read-Set $ClientSet
+        $peerArgs = @("host", "--port", "7777", "--replay", $rec)
+    }
+    $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
+    $scenario = Join-Path $dir "scenario.json"
+    Save-Json $scenario $sc
+
+    # A leftover one would keep the port.
+    Get-Process "fakepeer" -ErrorAction SilentlyContinue | Stop-Process -Force
+    $peer = $null
+    if (-not $isHost) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+    Write-Host "Stage '$stage': starting the game. Hands off until it closes by itself."
+    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
+    $t0 = Get-Date
+    $game = $null
+    while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; if ($peer) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }; exit 1 }
+    if ($isHost) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+    while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) { Start-Sleep 2 }
+    if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "Stage '$stage': still open after $TimeoutSec s, closing it."; Stop-Process -Name $proc -Force }
+    Start-Sleep 8   # let Steam notice that the game has closed, and the fake player finish its file
+    if (-not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
+    $res = Join-Path $dir "result.json"
+    Write-Host ("Stage '$stage' done. " + $(if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "No result written (crash, freeze or timeout)." }))
+}
+
+# Hits per enemy turn, stage by stage.
+$count = @{}
+foreach ($stage in $Stages.Split(",")) {
+    $log = Get-ChildItem (Join-Path $batch $stage) -Filter "e33coop-*.jsonl" | Select-Object -First 1
+    if (-not $log) { continue }
+    foreach ($m in (Select-String -Path $log.FullName -Pattern '"ev":"coop_enemy_hit","turn":(\d+)')) {
+        $t = [int]$m.Matches[0].Groups[1].Value
+        if (-not $count[$t]) { $count[$t] = @{} }
+        $count[$t][$stage] = 1 + [int]$count[$t][$stage]
+    }
+}
+$count.Keys | Where-Object { $_ -le $MaxTurns } | Sort-Object | ForEach-Object {
+    $row = [ordered]@{ Turn = $_ }
+    foreach ($stage in $Stages.Split(",")) { $row[$stage] = [int]$count[$_][$stage] }
+    [pscustomobject]$row
+} | Format-Table -AutoSize | Out-String -Width 100 | Write-Host
+$zip = "$batch.zip"
+Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force
+Write-Host "Done: $zip"

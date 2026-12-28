@@ -41,6 +41,12 @@ bool same_mech(const std::vector<proto::MechField>& a, const std::vector<proto::
     return true;
 }
 
+// État propre d'un ennemi (phase d'un boss, compteurs d'attaque…) : comparé seulement si les deux côtés l'envoient.
+bool mech_compared(const proto::UnitState& local, const proto::UnitState& host)
+{
+    return host.unit.kind == proto::ActorKind::Hero || (!local.mech.empty() && !host.mech.empty());
+}
+
 // Champs de a absents de b ou de valeur différente (log court).
 std::string mech_str(const std::vector<proto::MechField>& a, const std::vector<proto::MechField>& b)
 {
@@ -200,8 +206,10 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
         std::sort(u.buffs.begin(), u.buffs.end(), buff_less);
         if (u.unit.kind == proto::ActorKind::Hero)
             for (auto& [name, value] : game::mechanic_fields(c)) u.mech.push_back({name, value});
-        else
+        else {
             u.parts = read_parts(c);   // zones de visée libre (D37)
+            if (!u.dead) for (auto& [name, value] : game::enemy_shared_fields(c)) u.mech.push_back({name, value});
+        }
         st.units.push_back(std::move(u));
     };
     auto heroes = game::players();
@@ -218,7 +226,12 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
     return st;
 }
 
-uint64_t hash(const proto::StateSync& st, proto::Unit actor, bool with_parts)
+bool enemy_state_known(const proto::StateSync& st)
+{
+    return std::any_of(st.units.begin(), st.units.end(), [](const proto::UnitState& u) { return u.unit.kind == proto::ActorKind::Enemy && !u.dead && !u.mech.empty(); });
+}
+
+uint64_t hash(const proto::StateSync& st, proto::Unit actor, bool with_parts, bool with_enemy_state)
 {
     wire::Fnv64 h;
     for (auto& u : st.units) {
@@ -234,8 +247,10 @@ uint64_t hash(const proto::StateSync& st, proto::Unit actor, bool with_parts)
         h.i64(u.dead ? 1 : 0);
         h.i64(static_cast<int64_t>(u.buffs.size()));
         for (auto& b : u.buffs) { h.str(b.cls); h.i64(b.stacks); h.i64(b.turns); h.i64(b.permanent ? 1 : 0); }
-        h.i64(static_cast<int64_t>(u.mech.size()));
-        for (auto& f : u.mech) { h.str(f.name); h.i64(f.value); }
+        if (u.unit.kind == proto::ActorKind::Hero || with_enemy_state) {
+            h.i64(static_cast<int64_t>(u.mech.size()));
+            for (auto& f : u.mech) { h.str(f.name); h.i64(f.value); }
+        } else h.i64(0);   // hash d'avant le partage de l'état des ennemis
         if (with_parts && u.unit.kind == proto::ActorKind::Enemy) {   // D37 : collision active ou non, forme par forme
             h.i64(static_cast<int64_t>(u.parts.size()));
             for (auto& p : u.parts) {
@@ -273,7 +288,7 @@ std::string diff(const proto::StateSync& local, const proto::StateSync& host)
         bool buffs_equal = lu->buffs.size() == hu.buffs.size();
         for (size_t i = 0; buffs_equal && i < hu.buffs.size(); ++i) buffs_equal = same_buff(lu->buffs[i], hu.buffs[i]);
         if (!buffs_equal) item(k, "buffs", buffs_str(lu->buffs), buffs_str(hu.buffs));
-        if (!same_mech(lu->mech, hu.mech)) item(k, "mech", mech_str(lu->mech, hu.mech), mech_str(hu.mech, lu->mech));
+        if (mech_compared(*lu, hu) && !same_mech(lu->mech, hu.mech)) item(k, "mech", mech_str(lu->mech, hu.mech), mech_str(hu.mech, lu->mech));
         if (local.parts_known && host.parts_known && hu.unit.kind == proto::ActorKind::Enemy && !same_parts(lu->parts, hu.parts))
             item(k, "parts", proto::parts_str(lu->parts), proto::parts_str(hu.parts));
     }
@@ -315,11 +330,15 @@ RepairStats repair(const proto::StateSync& local, const proto::StateSync& host)
             if (c) c.set_int(STR("NewValue"), hu.shield).set_string(STR("DebugReason"), STR("E33Coop resync")).invoke();
             else ue::set_int(st, STR("CurrentShieldPoints"), hu.shield);
         }
-        if (!hu.mech.empty() && !same_mech(lu->mech, hu.mech)) {
+        if (!hu.mech.empty() && mech_compared(*lu, hu) && !same_mech(lu->mech, hu.mech)) {
+            const bool hero = hu.unit.kind == proto::ActorKind::Hero;
             std::vector<std::pair<std::string, int64_t>> want;
             for (auto& f : hu.mech) want.emplace_back(f.name, f.value);
             int failed = 0;
-            r.mech += game::set_mechanic_fields(ch, want, failed);
+            // Ennemi : la réparation des PV ne déclenche pas le changement de phase du jeu (il part d'un coup reçu) ; sans
+            // ces champs, un boss changeait d'attaques sur un seul PC (Sakapatate ultime, 2 coups d'un côté, 7 de l'autre).
+            if (hero) r.mech += game::set_mechanic_fields(ch, want, failed);
+            else r.enemy += game::set_enemy_fields(ch, want, failed);
             r.failed += failed;
         }
         if (local.parts_known && host.parts_known && hu.unit.kind == proto::ActorKind::Enemy && !hu.dead && !same_parts(lu->parts, hu.parts))
@@ -385,7 +404,7 @@ RepairStats repair(const proto::StateSync& local, const proto::StateSync& host)
 std::string repair_json(const RepairStats& r)
 {
     return JsonObj().add("hp", r.hp).add("ap", r.ap).add("shield", r.shield).add("break", r.breakbar).add("death", r.death)
-        .add("buffs", r.buffs).add("mech", r.mech).add("gradient", r.gradient).add("parts", r.parts).add("failed", r.failed).str();
+        .add("buffs", r.buffs).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("failed", r.failed).str();
 }
 
 } // namespace e33::sync
