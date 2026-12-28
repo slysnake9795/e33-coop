@@ -16,7 +16,7 @@ Prints one line per turn whose hits differ, with the likely cause:
 
 Reads only; standard library only.
 """
-import argparse, collections, json, pathlib, sys
+import argparse, collections, json, pathlib, re, sys
 
 
 class Turn:
@@ -40,17 +40,18 @@ def find_log(arg):
     return found[-1]
 
 
+EVENT = re.compile(r"(Skill|Hit|Effect)_")
+# Montage built on the fly by the game: the number is different on every launch, so it never names an attack.
+UNNAMED_MONTAGE = re.compile(r"AnimMontage_\d+$")
+
+
 def attack_of(hit):
-    """Name of the attack carrying a hit: script event first, then animation."""
-    for f in hit.get("frames", []):
-        if f.get("n", "").startswith("Skill_"):
-            return f["n"]
-    if hit.get("montage"):
-        return hit["montage"]
-    for f in hit.get("frames", []):
-        if f.get("n", "").startswith("Hit_"):
-            return f["n"]
-    return "?"
+    """Name of the attack event carrying a hit: outermost script event, else a named animation."""
+    events = [f["n"] for f in hit.get("frames", []) if EVENT.match(f.get("n", ""))]
+    if events:
+        return events[-1]
+    montage = hit.get("montage") or ""
+    return montage if montage and not UNNAMED_MONTAGE.match(montage) else "?"
 
 
 NOTES = {"coop_middle_hero": "GetMiddleHero", "coop_unsynced_targeting": "GetRandomCharacterByBuffCritera"}
