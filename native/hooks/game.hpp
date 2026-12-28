@@ -53,6 +53,7 @@ UObject* current_character();
 UObject* stats(UObject* character);
 bool is_player(UObject* character);
 bool is_dead(UObject* character);        // appelle GetIsDead (ProcessEvent)
+double max_hp(UObject* character);       // GetMaxHP (appel au jeu) ; 0 si introuvable
 bool is_dead_fast(UObject* character);   // lit Dead? (pas d'appel au jeu)
 int spot(UObject* character);            // BattleSpotIndex (-1 si nul)
 UObject* find_unit(bool hero, int spot); // combattant par camp et emplacement

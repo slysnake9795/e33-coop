@@ -190,6 +190,11 @@ bool is_dead(UObject* ch)
 }
 
 // Dead? n'est pas posé par toutes les morts (SetDead des stats : vu le 2026-10-19) ; 0 PV = mort pour le jeu.
+double max_hp(UObject* ch)
+{
+    ue::Call c(stats(ch), STR("GetMaxHP"));
+    return c && c.invoke() ? c.out_double(STR("MaxHP"), c.out_double(STR("ReturnValue"), 0)) : 0;
+}
 bool is_dead_fast(UObject* ch) { return ue::get_bool(ch, STR("Dead?")) || ue::get_double(stats(ch), STR("CurrentHP"), 1.0) <= 0.0; }
 int spot(UObject* ch) { return ch ? static_cast<int>(ue::get_int(ch, STR("BattleSpotIndex"), -1)) : -1; }
 

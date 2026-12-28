@@ -1,14 +1,16 @@
 # Plays the same scripted fight twice, alone, with the same random seed, and zips both logs.
-#   powershell -ExecutionPolicy Bypass -File repeat-fight.ps1 [-Encounter "SM_Portier*1,SM_Eveque*1"] [-MaxTurns 30] [-HeroHP 0] [-Seed 1234] [-NewSave]
+#   powershell -ExecutionPolicy Bypass -File repeat-fight.ps1 [-Encounter "SM_Portier*1,SM_Eveque*1"] [-MaxTurns 36] [-Mortal] [-Seed 1234] [-NewSave]
 # Any difference in attacks or targets between the two runs is a choice that the shared seed does not control.
 # Compare with: python3 tools/dev/compare-hits.py runA runB
-# The heroes skip their turns and dodge most hits, so each fight lasts MaxTurns turns: only the enemies act.
+# The heroes only use weak basic attacks, dodge most hits and cannot die (-Mortal: they can). Enemy health is brought
+# down in steps (-EnemyHP turn:percent), so that bosses go through the moves they unlock at low health.
 # Works on a COPY of your newest save (SaveGames\e33coop-test\REPEAT.sav), loaded with autosave off.
 # The save must be in a zone that has battle arenas (Spring Meadows for the default fights). Close the game first; Steam open.
 param(
     [string]$Encounter = "SM_Portier*1,SM_Eveque*1",   # comma-separated
-    [int]$MaxTurns = 30,
-    [int]$HeroHP = 999999,   # health given to every hero on turn 1 of the test fight; 0 = leave them alone
+    [int]$MaxTurns = 36,
+    [string]$EnemyHP = "10:70,19:45,28:20",
+    [switch]$Mortal,
     [int]$Seed = 1234,
     [int]$Runs = 2,
     [int]$TimeoutSec = 900,
@@ -47,13 +49,11 @@ $sc = [ordered]@{
     name = "solo_repeat"; save = "e33coop-test/REPEAT"; encounter = $enc
     timeout_s = ($TimeoutSec - 120); action_delay_s = 1.5; combo_auto_success = 0; max_turns = $MaxTurns
     launch_args = @("-e33role=host", "-e33transport=steam", "-e33seed=$Seed", "-e33updates=off")
-    actions = @(@{ type = "skip" }); defense = @("dodge", "dodge", "dodge", "dodge", "fail")
+    actions = @(@{ type = "attack"; target = 0 }); defense = @("dodge", "dodge", "dodge", "dodge", "fail")
     expect = @{ battle_end = "any" }
 }
-if ($HeroHP -gt 0) {
-    $sc.setup = [ordered]@{}   # the game's internal hero names (Frey = Gustave)
-    foreach ($h in "Frey", "Lune", "Maelle", "Sciel", "Verso", "Monoco") { $sc.setup[$h] = @{ hp = $HeroHP } }
-}
+$sc.immortal_heroes = -not $Mortal
+$sc.enemy_hp = @($EnemyHP.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; pct = [double]$p[1] } })
 # No BOM: the mod's JSON reader gets the raw bytes.
 [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 6))
 

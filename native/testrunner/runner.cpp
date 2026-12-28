@@ -89,6 +89,8 @@ struct Scenario {
     std::vector<Action> actions;
     std::vector<std::string> defense;     // parry | dodge | perfect_dodge | jump | fail | manual, cyclique par vague de coups
     json::Value expect;
+    bool immortal_heroes = false;         // héros soignés à chaque début de tour et jamais tués : combats longs contre un boss
+    std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
     json::Value setup;                    // {"<Héros>": {"hp": n, "shield": n, "dead": true}} : appliqué au tour 1, à l'identique sur chaque instance
     bool join = false;                    // client : rejoindre la partie de l'hôte (instantané) au lieu de charger "save"
     bool host_copy = false;               // hôte : "save" installée comme copie coop, puis hébergée comme avec F10 au menu (D15)
@@ -243,6 +245,9 @@ bool load_scenario(const std::wstring& path, std::string& err)
     for (size_t i = 0; i < v["defense"].size(); ++i) s.defense.push_back(v["defense"][i].as_string("fail"));
     s.expect = v["expect"];
     s.setup = v["setup"];
+    s.immortal_heroes = v["immortal_heroes"].as_bool(false);
+    for (size_t i = 0; i < v["enemy_hp"].size(); ++i)
+        s.enemy_hp.push_back({static_cast<int>(v["enemy_hp"][i]["turn"].as_int(1)), v["enemy_hp"][i]["pct"].as_number(100)});
     s.join = v["join"].as_bool(false);
     s.new_game = v["new_game"].as_bool(false);
     s.host_copy = v["host_copy"].as_bool(false);
@@ -636,6 +641,32 @@ void apply_setup()
     }
 }
 
+// Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
+void apply_sustain()
+{
+    if (g.sc.immortal_heroes) {
+        for (UObject* h : game::players()) {
+            UObject* st = game::stats(h);
+            const double max = game::max_hp(h);
+            bool prevented = true;
+            if (g.turn == 1) prevented = ue::set_int(st, STR("PreventDeathRefCount"), ue::get_int(st, STR("PreventDeathRefCount")) + 1);
+            if (max > 0 && !ue::get_bool(h, STR("Dead?"))) ue::set_double(st, STR("CurrentHP"), max);
+            if (g.turn == 1) log().write("tr_immortal", JsonObj().add("hero", game::hardcoded_name(h)).add("max_hp", max).add("death_prevented", prevented), g.turn);
+        }
+    }
+    for (const auto& [turn, pct] : g.sc.enemy_hp) {
+        if (turn != g.turn) continue;
+        for (UObject* e : game::enemies()) {
+            if (game::is_dead_fast(e)) continue;
+            UObject* st = game::stats(e);
+            const double before = ue::get_double(st, STR("CurrentHP")), want = std::max(1.0, game::max_hp(e) * pct / 100.0);
+            if (want < before) ue::set_double(st, STR("CurrentHP"), want);
+            log().write("tr_enemy_hp", JsonObj().add("enemy", game::char_class(e)).add("pct", pct).add("before", before)
+                                             .add("after", ue::get_double(st, STR("CurrentHP"))), g.turn);
+        }
+    }
+}
+
 // --- Hooks -----------------------------------------------------------------------------
 
 // --- Entrées d'ici pendant le tour d'un autre joueur (spam_local_input) ------------------------
@@ -816,6 +847,7 @@ void subscribe()
         const bool counter = ue::get_bool(bm, STR("HasActiveCounterAttack"));
         ++g.turn;
         if (g.turn == 1) { log().write("tr_inventory", JsonObj().raw("inventory", game::battle_inventory_json())); apply_setup(); }
+        apply_sustain();
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.turn > g.sc.max_turns) { fail("max_turns exceeded"); return; }
         if (g.sc.pause_at_turn > 0 && g.turn == g.sc.pause_at_turn && g.pause_until < 0) {
