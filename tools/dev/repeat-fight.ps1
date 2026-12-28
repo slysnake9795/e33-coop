@@ -10,6 +10,8 @@ param(
     [string]$Encounter = "SM_Portier*1,SM_Eveque*1",   # comma-separated
     [int]$MaxTurns = 36,
     [string]$EnemyHP = "10:70,19:45,28:20",
+    [string]$EnemySet = "",    # turn:Field=1+Other=0 (comma-separated): forces values on the enemy, as a co-op repair would
+    [string]$EnemyBuff = "",   # status effect added on the turns of -EnemySet
     [switch]$Mortal,
     [int]$Seed = 1234,
     [int]$Runs = 2,
@@ -54,6 +56,10 @@ $sc = [ordered]@{
 }
 $sc.immortal_heroes = -not $Mortal
 $sc.enemy_hp = @($EnemyHP.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; pct = [double]$p[1] } })
+$sc.enemy_set = @($EnemySet.Split(",") | Where-Object { $_ } | ForEach-Object {
+    $p = $_.Split(":")
+    @{ turn = [int]$p[0]; buff = $EnemyBuff; fields = @($p[1].Split("+") | ForEach-Object { $kv = $_.Split("="); @{ name = $kv[0]; value = [int]$kv[1] } }) }
+})
 # No BOM: the mod's JSON reader gets the raw bytes.
 [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 6))
 

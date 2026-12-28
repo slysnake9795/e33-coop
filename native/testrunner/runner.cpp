@@ -91,6 +91,8 @@ struct Scenario {
     json::Value expect;
     bool immortal_heroes = false;         // héros soignés à chaque début de tour : combats longs contre un boss
     std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
+    struct EnemySet { int turn = 1; std::vector<std::pair<std::string, int64_t>> fields; std::string buff; };
+    std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
     json::Value setup;                    // {"<Héros>": {"hp": n, "shield": n, "dead": true}} : appliqué au tour 1, à l'identique sur chaque instance
     bool join = false;                    // client : rejoindre la partie de l'hôte (instantané) au lieu de charger "save"
     bool host_copy = false;               // hôte : "save" installée comme copie coop, puis hébergée comme avec F10 au menu (D15)
@@ -246,6 +248,14 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.expect = v["expect"];
     s.setup = v["setup"];
     s.immortal_heroes = v["immortal_heroes"].as_bool(false);
+    for (size_t i = 0; i < v["enemy_set"].size(); ++i) {
+        const json::Value& e = v["enemy_set"][i];
+        Scenario::EnemySet es;
+        es.turn = static_cast<int>(e["turn"].as_int(1));
+        for (size_t k = 0; k < e["fields"].size(); ++k) es.fields.emplace_back(e["fields"][k]["name"].as_string(""), e["fields"][k]["value"].as_int(0));
+        es.buff = e["buff"].as_string("");
+        s.enemy_set.push_back(std::move(es));
+    }
     for (size_t i = 0; i < v["enemy_hp"].size(); ++i)
         s.enemy_hp.push_back({static_cast<int>(v["enemy_hp"][i]["turn"].as_int(1)), v["enemy_hp"][i]["pct"].as_number(100)});
     s.join = v["join"].as_bool(false);
@@ -661,6 +671,18 @@ void apply_sustain()
             if (want < before) ue::set_double(st, STR("CurrentHP"), want);
             log().write("tr_enemy_hp", JsonObj().add("enemy", game::char_class(e)).add("pct", pct).add("before", before)
                                              .add("after", ue::get_double(st, STR("CurrentHP"))), g.turn);
+        }
+    }
+    for (const auto& es : g.sc.enemy_set) {
+        if (es.turn != g.turn) continue;
+        for (UObject* e : game::enemies()) {
+            if (game::is_dead_fast(e)) continue;
+            int failed = 0;
+            const int fixed = game::set_enemy_fields(e, es.fields, failed);
+            std::string err;
+            const bool buffed = es.buff.empty() || game::add_buff(game::stats(e), es.buff, 1, 0, true, err);
+            log().write("tr_enemy_set", JsonObj().add("enemy", game::char_class(e)).add("fixed", fixed).add("failed", failed)
+                                              .add("buff", es.buff).add("buff_ok", buffed).add("err", err), g.turn);
         }
     }
 }

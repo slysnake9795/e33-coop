@@ -682,6 +682,29 @@ std::vector<std::pair<std::string, int64_t>> enemy_fields(UObject* enemy)
     return out;
 }
 
+// Écrit des champs entiers ou booléens propres à la classe d'un ennemi (noms d'enemy_fields, sans les décimaux).
+// Renvoie le nombre de champs changés ; failed : noms introuvables ou de taille inattendue.
+int set_enemy_fields(UObject* enemy, const std::vector<std::pair<std::string, int64_t>>& wanted, int& failed)
+{
+    int fixed = 0;
+    for (const auto& [name, value] : wanted) {
+        FProperty* p = enemy ? ue::prop(enemy, ue::from_utf8(name).c_str()) : nullptr;
+        if (auto* bp = p ? CastField<FBoolProperty>(p) : nullptr) {
+            if (bp->GetPropertyValueInContainer(enemy) != (value != 0)) { bp->SetPropertyValueInContainer(enemy, value != 0); ++fixed; }
+            continue;
+        }
+        if (!p || !(CastField<FIntProperty>(p) || CastField<FByteProperty>(p) || CastField<FEnumProperty>(p))) { ++failed; continue; }
+        void* addr = p->ContainerPtrToValuePtr<void>(enemy);
+        if (read_int(addr, p->GetSize()) == value) continue;
+        switch (p->GetSize()) {
+        case 1: *static_cast<uint8_t*>(addr) = static_cast<uint8_t>(value); ++fixed; break;
+        case 4: *static_cast<int32_t*>(addr) = static_cast<int32_t>(value); ++fixed; break;
+        default: ++failed; break;
+        }
+    }
+    return fixed;
+}
+
 int set_mechanic_fields(UObject* hero, const std::vector<std::pair<std::string, int64_t>>& wanted, int& failed)
 {
     int fixed = 0;
