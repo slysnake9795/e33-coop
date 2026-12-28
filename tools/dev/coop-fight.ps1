@@ -16,6 +16,7 @@ param(
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
+    [string]$ExtraArgs = "",            # added to every stage, comma-separated, e.g. -e33enginerand=0
     [int]$MaxTurns = 16,
     [int]$Seed = 1234,
     [int]$TimeoutSec = 600,
@@ -80,6 +81,7 @@ foreach ($stage in $Stages.Split(",")) {
         $peerArgs = @("host", "--port", "7777", "--replay", $rec)
     }
     $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
+    if ($ExtraArgs) { $sc.launch_args += $ExtraArgs.Split(",") }
     $scenario = Join-Path $dir "scenario.json"
     Save-Json $scenario $sc
 

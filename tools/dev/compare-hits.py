@@ -40,7 +40,7 @@ def find_log(arg):
     return found[-1]
 
 
-EVENT = re.compile(r"(Skill|Hit|Effect)_")
+EVENT = re.compile(r"(ActionEffectEvent_)?(Skill|Hit|Effect)_")
 # Montage built on the fly by the game: the number is different on every launch, so it never names an attack.
 UNNAMED_MONTAGE = re.compile(r"AnimMontage_\d+$")
 

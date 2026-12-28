@@ -766,6 +766,10 @@ void subscribe()
         log().write("coop_random_object_pick", JsonObj().add("pick", game::char_class(pick)).add("enemy", cached_enemy_spot(pick))
                                                    .raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 5)), s.battle.turn);
     });
+    // Array_Random dans ces fonctions : graine du moteur fixée juste avant.
+    bus.pre(fn(game::path::Targeting, L"GetRandomCharacterByBuffCritera"), [](HookCtx&, UFunction*) { seed_engine_random("buff_criteria", -1); });
+    bus.pre(fn(game::path::Targeting, L"GetMiddleHero"), [](HookCtx&, UFunction*) { seed_engine_random("middle_hero", -1); });
+    bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) { seed_engine_random("hero_action", -1); });
     bus.post(fn(game::path::Targeting, L"GetRandomCharacterByBuffCritera"), [](HookCtx&, UFunction*) {
         if (s.role == Role::Solo || !s.battle.active) return;
         bump("unsynced_random_targeting");

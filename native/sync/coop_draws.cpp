@@ -1,6 +1,9 @@
 // Tirages de gameplay communs (D10) et mise en place du combat (D30).
 #include "coop_internal.hpp"
 
+#include <Unreal/UClass.hpp>
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
+
 namespace e33::coop::detail {
 
 // --- Tirages de gameplay (D10) ------------------------------------------------------------
@@ -255,6 +258,102 @@ constexpr int kHitTargetSpots = 8;
 
 std::string hit_targets_stream(int hero_spot) { return "HeroHitTargets#" + std::to_string(hero_spot); }
 
+// --- Générateur du moteur (Array_Random) ---------------------------------------------------
+// Array_Random (choix d'attaque de Renoir, cibles des rebonds de ThunderFall…) ne doit pas être hooké (GAME-INTERNALS §15).
+// Il finit dans rand() de la CRT, dont l'état est propre au thread : fixer la graine juste avant le choix donne le même
+// résultat partout sans toucher à la fonction. Constat du 2026-12-28 : même graine de combat, six lancements de
+// MM_MirrorRenoir, attaque du tour 1 différente à chaque fois (2 à 10 coups).
+using SrandFn = void(__cdecl*)(unsigned);
+SrandFn engine_srand()
+{
+    static const SrandFn fn = [] {
+        HMODULE crt = GetModuleHandleW(L"ucrtbase.dll");   // la CRT partagée par le jeu, pas celle du mod si elle différait
+        return crt ? reinterpret_cast<SrandFn>(GetProcAddress(crt, "srand")) : nullptr;
+    }();
+    return fn;
+}
+
+void seed_engine_random(const std::string& why, int spot)
+{
+    auto& b = s.battle;
+    if (!s.engine_rand || s.role == Role::Solo || !b.active || b.turn == 0 || s.repairing || !on_game_thread() || !engine_srand()) return;
+    const uint32_t key = fnv32("Engine:" + why + "#" + std::to_string(spot));
+    const uint16_t rank = b.draw_rank[key]++;
+    const uint64_t h = splitmix64(b.rng_seed ^ splitmix64((static_cast<uint64_t>(b.turn) << 32) | key) ^ splitmix64(0xE5EED000ull + rank));
+    engine_srand()(static_cast<unsigned>(h >> 32));
+    bump("engine_rand_seeds");
+    if (++b.engine_seed_logs <= 400) log().write("coop_engine_seed", JsonObj().add("why", why).add("spot", spot).add("rank", static_cast<int>(rank)), b.turn);
+}
+
+namespace {
+
+// Une fois par lancement : la graine posée ici est-elle bien celle que lit le jeu ?
+void probe_engine_random()
+{
+    static bool done = false;
+    if (done) return;
+    done = true;
+    UObject* lib = ue::find_object(L"/Script/Engine.Default__KismetMathLibrary");
+    std::vector<int64_t> v;
+    if (engine_srand() && lib) {
+        for (int pass = 0; pass < 2; ++pass) {
+            engine_srand()(33033);
+            for (int i = 0; i < 4; ++i) {
+                ue::Call c(lib, STR("RandomIntegerInRange"));
+                if (!c || !c.set_int(STR("Min"), 0).set_int(STR("Max"), 30000).invoke()) break;
+                v.push_back(c.out_int(STR("ReturnValue"), -1));
+            }
+        }
+        engine_srand()(GetTickCount());
+    }
+    const bool ok = v.size() == 8 && std::equal(v.begin(), v.begin() + 4, v.begin() + 4) && !(v[0] == v[1] && v[1] == v[2]);
+    if (!ok) bump("engine_rand_unseedable");
+    std::string vals = "[";
+    for (size_t i = 0; i < v.size(); ++i) vals += (i ? "," : "") + std::to_string(v[i]);
+    log().write("coop_engine_rand", JsonObj().add("crt", engine_srand() != nullptr).add("seedable", ok).raw("values", vals + "]"), s.battle.turn);
+}
+
+} // namespace
+
+// Au tick suivant un début de tour : accroche PerformActionByAI de chaque classe d'ennemi présente (événement redéfini par
+// presque toutes : accrocher celui de la base ne suffit pas), et journalise une fois les fonctions de la classe.
+void enemy_ai_hooks_tick()
+{
+    auto& b = s.battle;
+    if (s.role == Role::Solo || !b.active || b.turn == 0 || b.ai_hooks_turn == b.turn) return;
+    b.ai_hooks_turn = b.turn;
+    if (!s.engine_rand) return;
+    if (b.turn == 1) probe_engine_random();
+    static std::set<std::wstring> watched;
+    bool changed = false;
+    for (UObject* e : game::enemies()) {
+        if (!e || !b.ai_classes.insert(game::char_class(e)).second) continue;
+        int depth = 0;
+        for (RC::Unreal::UStruct* st = e->GetClassPrivate(); st && depth < 12; st = st->GetSuperStruct(), ++depth) {
+            const std::string cls = ue::short_name(st);
+            if (cls == "Character" || cls == "Pawn" || cls == "Actor") break;
+            const bool base = cls == "BP_jRPG_Enemy_Battle_Base_C" || cls == "BP_jRPG_Character_Battle_Base_C";
+            std::string names;
+            for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(st, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) {
+                const std::string name = ue::short_name(f);
+                if (!base && names.size() < 6000) names += (names.empty() ? "" : " ") + name;
+                if (name != "PerformActionByAI") continue;
+                const std::string full = ue::full_name(f);   // « Function /Game/…:PerformActionByAI »
+                const auto sp = full.find(' ');
+                if (sp == std::string::npos) continue;
+                const std::wstring path = ue::from_utf8(full.substr(sp + 1));
+                changed = true;
+                if (!watched.insert(path).second) { HookBus::get().recheck(path); continue; }
+                HookBus::get().pre(path, [](HookCtx& ctx, UFunction*) {
+                    if (const int spot = cached_enemy_spot(ctx.Context); spot >= 0) seed_engine_random("ai", spot);
+                });
+            }
+            if (!base) log().write("coop_enemy_class", JsonObj().add("class", cls).add("functions", names), b.turn);
+        }
+    }
+    if (changed) HookBus::get().try_register();
+}
+
 void record_hit_target(int hero_spot, int enemy_spot)
 {
     auto& b = s.battle;
@@ -264,6 +363,7 @@ void record_hit_target(int hero_spot, int enemy_spot)
     const uint16_t rank = b.draw_rank[key]++;
     b.stream_names.emplace(key, stream);
     b.local_draws[b.turn][(static_cast<uint64_t>(key) << 16) | rank] = enemy_spot;
+    seed_engine_random("hero_hit", hero_spot);   // rebond suivant d'une compétence (ThunderFall)
     bump("hero_hits_recorded");
     if (++b.hit_target_logs <= 400)
         log().write("coop_hero_hit", JsonObj().add("hero", hero_spot).add("hit", static_cast<int>(rank)).add("enemy", enemy_spot), b.turn);

@@ -81,6 +81,18 @@ bool HookBus::try_register()
     return all;
 }
 
+void HookBus::recheck(const std::wstring& path)
+{
+    for (auto& up : entries_) {
+        if (up->path != path || !up->registered) continue;
+        if (UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, path.c_str()) == up->fn) return;
+        up->registered = false;
+        up->fn = nullptr;
+        pending_ = true;
+        return;
+    }
+}
+
 void HookBus::unregister_all()
 {
     for (auto& up : entries_) {

@@ -27,6 +27,9 @@ public:
     // À appeler régulièrement : enregistre les hooks dont la fonction est désormais chargée.
     // Renvoie true quand tout est enregistré.
     bool try_register();
+    // Classe d'un ennemi peut-être déchargée puis rechargée entre deux combats : la fonction de ce chemin a changé d'adresse
+    // -> à accrocher de nouveau. Sans effet si le chemin n'est pas suivi ou si rien n'a changé.
+    void recheck(const std::wstring& path);
     void unregister_all();
     // Abonnements pas encore enregistrés (ajoutés après coup : rôle décidé en jeu, D18).
     bool pending() const { return pending_; }

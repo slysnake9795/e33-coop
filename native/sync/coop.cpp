@@ -987,6 +987,7 @@ void read_settings()
     s.turn_align = arg(L"e33turnalign") != L"0";   // démarrage synchronisé des tours ennemis, par défaut depuis le 2026-10-24 (D28)
     s.enemy_done = arg(L"e33enemydone") != L"0";   // fin d'action ennemie publiée et utilisée, par défaut depuis le 2026-10-25 (D36)
     s.enemy_state = arg(L"e33enemystate") != L"0";   // état propre des ennemis (phase d'un boss…) repris de l'hôte
+    s.engine_rand = arg(L"e33enginerand") != L"0";   // choix par Array_Random (attaques de Renoir…) identiques partout
     s.my_name = ue::to_utf8(arg(L"e33name"));
     s.name_from_arg = !s.my_name.empty();
     ui::init();

@@ -221,6 +221,9 @@ struct Battle {
     int traced_hero_draws = 0;                             // diagnostic D39 : tirages tracés pendant les tours des héros (hors budget)
     int hit_target_logs = 0;                               // diagnostic D39 : coups de héros sur un ennemi journalisés
     int enemy_hit_logs = 0;                                // diagnostic : coups reçus par les héros journalisés (coop_enemy_hit)
+    std::set<std::string> ai_classes;                      // classes d'ennemis dont PerformActionByAI est accroché
+    uint32_t ai_hooks_turn = 0;
+    int engine_seed_logs = 0;
     std::map<UObject*, std::map<std::string, int64_t>> enemy_seen;   // diagnostic : derniers champs journalisés de chaque ennemi
     std::map<UObject*, int> enemy_spots;                   // ennemi -> emplacement (sans appel au jeu dans les hooks de tirage)
     // Fin
@@ -318,6 +321,7 @@ struct State {
     bool turn_align = true;                                // hôte : démarrage synchronisé des tours ennemis (-e33turnalign=0 : coupé, D28)
     bool enemy_done = true;                                // fin d'action ennemie publiée et utilisée (-e33enemydone=0 : coupé, D36)
     bool enemy_state = true;                               // client : état propre des ennemis repris de l'hôte (-e33enemystate=0 : coupé)
+    bool engine_rand = true;                               // rand() du moteur fixé avant les choix au hasard des ennemis (-e33enginerand=0 : coupé)
     double barrier_battle_since = -1;                      // diagnostic : barrière tenue pendant un combat engagé (depuis)
     bool want_join = false;                                // client : -e33join=1 (rejoindre la partie de l'hôte, D12)
     // Défaite (D33) : seul l'hôte choisit sur l'écran de défaite (« Réessayer » / « Abandonner »), les clients suivent.
@@ -484,6 +488,8 @@ uint64_t splitmix64(uint64_t x);
 double derived_uniform_seed(uint64_t seed, uint32_t turn, uint32_t key, uint16_t rank);
 double derived_uniform(uint32_t turn, uint32_t key, uint16_t rank);
 uint32_t fnv32(const std::string& str);
+void seed_engine_random(const std::string& why, int spot);   // rand() du moteur (Array_Random) fixé juste avant un choix
+void enemy_ai_hooks_tick();
 double next_uniform(const std::string& stream, uint32_t& key, uint16_t& rank);
 void record_draw(const std::string& stream, uint32_t key, uint16_t rank, double v, double a, double b);
 std::string gameplay_stream(HookCtx& ctx, const std::string& fname, bool setup = false);
