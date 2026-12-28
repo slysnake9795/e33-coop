@@ -1,5 +1,6 @@
 #include "hookbus.hpp"
 
+#include <algorithm>
 #include <exception>
 
 #include "../common/jsonlog.hpp"
@@ -66,10 +67,16 @@ bool HookBus::try_register()
         if (e.registered) continue;
         e.fn = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, e.path.c_str());
         if (!e.fn) { all = false; continue; }
+        if (std::find(e.hooked.begin(), e.hooked.end(), e.fn) != e.hooked.end()) {   // toujours accrochée : rien à refaire
+            e.registered = true;
+            log().write("hook_kept", JsonObj().add("path", ue::to_utf8(e.path)));
+            continue;
+        }
         try {
             // Jamais de callback nul : une std::function vide casse le dispatcher global d'UE4SS.
             e.ids = UObjectGlobals::RegisterHook(e.fn, &dispatch_pre, &dispatch_post, &e);
             e.registered = true;
+            e.hooked.push_back(e.fn);
             log().write("hook_registered", JsonObj().add("path", ue::to_utf8(e.path)));
         } catch (const std::exception& ex) {
             if (!e.error_logged) log().write("hook_error", JsonObj().add("path", ue::to_utf8(e.path)).add("what", ex.what()));
@@ -86,7 +93,11 @@ void HookBus::recheck(const std::wstring& path)
 {
     for (auto& up : entries_) {
         if (up->path != path || !up->registered) continue;
-        if (UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, path.c_str()) == up->fn) return;
+        // Introuvable un instant (classe en cours de rechargement) : le crochet posé vaut toujours, on revérifiera. Avant, il
+        // était posé une seconde fois : chaque étape d'un ennemi comptée deux fois au deuxième combat contre lui, et d'un
+        // seul côté selon l'instant, donc des graines différentes d'un PC à l'autre (« Réessayer », 2026-12-28).
+        UFunction* now = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, path.c_str());
+        if (!now || now == up->fn) return;
         up->registered = false;
         up->fn = nullptr;
         pending_ = true;

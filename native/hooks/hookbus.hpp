@@ -40,6 +40,7 @@ public:
         std::pair<int, int> ids{-1, -1};
         bool registered = false;
         bool error_logged = false;
+        std::vector<RC::Unreal::UFunction*> hooked;   // fonctions déjà accrochées pour ce chemin : jamais deux fois la même (elle serait appelée deux fois)
         std::vector<HookFn> pre, post;
     };
 
