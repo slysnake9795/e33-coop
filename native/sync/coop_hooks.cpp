@@ -864,6 +864,19 @@ void subscribe()
                                                     .add("host_choice", d.host_choice[k]).add("local_allowed", d.local_allowed).add("battle", s.battle.id));
             if (s.role == Role::Host) {
                 if (!s.defeat_sync || yes < 0) return;
+                // Le combat repart (« Réessayer », ou équipe de réserve) au même moment des deux côtés : sans avis précoce, le
+                // client atteignait le premier tour quelques centièmes avant le BattleStart et l'ennemi y choisissait seul sa
+                // première attaque (FastHit chez l'hôte, SlowHit chez le client, 2026-12-28). Avec lui, il attend l'hôte.
+                if (yes == 1) {
+                    proto::BattleStart n;
+                    n.battle_id = 0;
+                    n.party = game::party_names();
+                    // « Réessayer » relance tout (StartBattleNEW) : graine de la mise en place. La réserve entre sans relancer : pas de mise en place.
+                    if (k == 0) { host_setup_open(true); n.rng_seed = s.setup.seed; }
+                    broadcast(n);
+                    bump("battle_notices_sent");
+                    log().write("coop_battle_notice", JsonObj().add("enemy", "").add("why", k == 0 ? "retry" : "reserve"));
+                }
                 broadcast(proto::DefeatChoice{s.battle.id, static_cast<uint8_t>(k), static_cast<uint8_t>(yes)});
                 bump("defeat_choices_published");
                 log().write("coop_defeat_choice_sent", JsonObj().add("battle", s.battle.id).add("prompt", k).add("yes", yes).add("players", connected_players()));
