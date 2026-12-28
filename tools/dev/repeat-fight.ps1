@@ -51,8 +51,8 @@ $sc = [ordered]@{
     expect = @{ battle_end = "any" }
 }
 if ($HeroHP -gt 0) {
-    $sc.setup = [ordered]@{}   # the game's internal hero names (Noah = Gustave)
-    foreach ($h in "Noah", "Gustave", "Lune", "Maelle", "Sciel", "Verso", "Monoco") { $sc.setup[$h] = @{ hp = $HeroHP } }
+    $sc.setup = [ordered]@{}   # the game's internal hero names (Frey = Gustave)
+    foreach ($h in "Frey", "Lune", "Maelle", "Sciel", "Verso", "Monoco") { $sc.setup[$h] = @{ hp = $HeroHP } }
 }
 # No BOM: the mod's JSON reader gets the raw bytes.
 [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 6))
