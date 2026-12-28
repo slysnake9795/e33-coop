@@ -51,6 +51,7 @@ void begin_turn_common(UObject* actor)
     log().write("coop_turn_begin", JsonObj().add("battle", s.battle.id).add("actor_kind", static_cast<int>(s.battle.turn_actor.kind))
                                        .add("actor_spot", static_cast<int>(s.battle.turn_actor.spot)).add("actor", game::char_class(actor))
                                        .raw("alive", "[" + alive + "]"), s.battle.turn);
+    trace_enemy_state();
 }
 
 void host_turn_start(UObject* actor)

@@ -58,6 +58,32 @@ proto::Defense local_result(const LocalHit& lh, bool parried, bool dodged, bool 
     return proto::Defense::Fail;
 }
 
+// Diagnostic : état propre de chaque ennemi au début de chaque tour (phase d'un boss…), que StateSync n'envoie pas.
+// Tous les champs la première fois, puis seulement ceux qui changent. Lecture seule.
+void trace_enemy_state()
+{
+    auto& b = s.battle;
+    for (UObject* e : game::enemies()) {
+        UObject* st = game::stats(e);
+        auto fields = game::enemy_fields(e);
+        for (auto& bf : game::buffs(st)) if (!game::is_helper_buff(bf)) fields.emplace_back("buff:" + bf.cls, bf.stacks);
+        const double max = game::max_hp(e);
+        const bool first = !b.enemy_seen.count(e);
+        std::map<std::string, int64_t> now;
+        for (auto& [n, v] : fields) now[n] = v;
+        auto& seen = b.enemy_seen[e];
+        JsonObj changed;
+        int n_changed = 0;
+        for (auto& [n, v] : now)
+            if (auto it = seen.find(n); it == seen.end() || it->second != v) { changed.add(n, v); ++n_changed; }
+        for (auto& [n, v] : seen) if (!now.count(n)) { changed.add("-" + n, v); ++n_changed; }
+        seen = std::move(now);
+        log().write("coop_enemy_state", JsonObj().add("battle", b.id).add("spot", game::spot(e)).add("enemy", game::char_class(e))
+                                            .add("hp_pct", max > 0 ? 100.0 * ue::get_double(st, STR("CurrentHP")) / max : -1.0)
+                                            .add("first", first).add("count", n_changed).raw("fields", changed.str()), b.turn);
+    }
+}
+
 // Diagnostic : chaque coup reçu par un héros, quel que soit son propriétaire, avec l'attaque qui le porte. Écrit avant
 // toute attente réseau, donc t_ms est bien le moment du coup ici. Comparé hors jeu par tools/dev/compare-hits.py :
 // autre attaque (IA), mêmes coups sur d'autres héros (ciblage) ou nombre de coups différent (animation).

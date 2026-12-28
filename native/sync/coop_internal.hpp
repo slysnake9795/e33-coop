@@ -221,6 +221,7 @@ struct Battle {
     int traced_hero_draws = 0;                             // diagnostic D39 : tirages tracés pendant les tours des héros (hors budget)
     int hit_target_logs = 0;                               // diagnostic D39 : coups de héros sur un ennemi journalisés
     int enemy_hit_logs = 0;                                // diagnostic : coups reçus par les héros journalisés (coop_enemy_hit)
+    std::map<UObject*, std::map<std::string, int64_t>> enemy_seen;   // diagnostic : derniers champs journalisés de chaque ennemi
     std::map<UObject*, int> enemy_spots;                   // ennemi -> emplacement (sans appel au jeu dans les hooks de tirage)
     // Fin
     int local_end = -1;
@@ -525,6 +526,7 @@ void apply_host_party(const proto::BattleStart& bs);
 UObject* timeline_hero(UObject* timeline);
 bool impose_defense(UObject* hero, proto::Defense d, bool jumpable);
 proto::Defense local_result(const LocalHit& lh, bool parried, bool dodged, bool gradient);
+void trace_enemy_state();
 void trace_enemy_hit(HookCtx& ctx, UObject* hero, UObject* attacker_stats, bool jumpable);
 void defense_point(UObject* stats_comp, UObject* hero, bool jumpable);
 void enemy_action_done(const char* why);

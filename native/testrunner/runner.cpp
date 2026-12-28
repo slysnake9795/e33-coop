@@ -89,7 +89,7 @@ struct Scenario {
     std::vector<Action> actions;
     std::vector<std::string> defense;     // parry | dodge | perfect_dodge | jump | fail | manual, cyclique par vague de coups
     json::Value expect;
-    bool immortal_heroes = false;         // héros soignés à chaque début de tour et jamais tués : combats longs contre un boss
+    bool immortal_heroes = false;         // héros soignés à chaque début de tour : combats longs contre un boss
     std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
     json::Value setup;                    // {"<Héros>": {"hp": n, "shield": n, "dead": true}} : appliqué au tour 1, à l'identique sur chaque instance
     bool join = false;                    // client : rejoindre la partie de l'hôte (instantané) au lieu de charger "save"
@@ -648,10 +648,8 @@ void apply_sustain()
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
             const double max = game::max_hp(h);
-            bool prevented = true;
-            if (g.turn == 1) prevented = ue::set_int(st, STR("PreventDeathRefCount"), ue::get_int(st, STR("PreventDeathRefCount")) + 1);
             if (max > 0 && !ue::get_bool(h, STR("Dead?"))) ue::set_double(st, STR("CurrentHP"), max);
-            if (g.turn == 1) log().write("tr_immortal", JsonObj().add("hero", game::hardcoded_name(h)).add("max_hp", max).add("death_prevented", prevented), g.turn);
+            if (g.turn == 1) log().write("tr_immortal", JsonObj().add("hero", game::hardcoded_name(h)).add("max_hp", max), g.turn);
         }
     }
     for (const auto& [turn, pct] : g.sc.enemy_hp) {

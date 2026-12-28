@@ -658,6 +658,30 @@ std::vector<std::pair<std::string, int64_t>> mechanic_fields(UObject* hero)
     return out;
 }
 
+// Champs simples propres à la classe d'un ennemi (phase d'un boss, compteurs d'attaque…) : ceux de ses classes BP, de la
+// plus précise jusqu'à la base commune des combattants (exclue). Décimaux multipliés par 1000, nom suivi de « ~ ».
+std::vector<std::pair<std::string, int64_t>> enemy_fields(UObject* enemy)
+{
+    std::vector<std::pair<std::string, int64_t>> out;
+    if (!enemy) return out;
+    int depth = 0;
+    for (UStruct* st = enemy->GetClassPrivate(); st && depth < 12; st = st->GetSuperStruct(), ++depth) {
+        const std::string cls = ue::short_name(st);
+        if (cls == "BP_jRPG_Character_Battle_Base_C" || cls == "Character" || cls == "Pawn" || cls == "Actor") break;
+        for (FProperty* p : TFieldRange<FProperty>(st, EFieldIterationFlags::IncludeDeprecated)) {
+            const std::string name = ue::to_utf8(p->GetName());
+            if (auto* bp = CastField<FBoolProperty>(p)) out.emplace_back(name, bp->GetPropertyValueInContainer(enemy) ? 1 : 0);
+            else if (CastField<FIntProperty>(p) || CastField<FByteProperty>(p) || CastField<FEnumProperty>(p))
+                out.emplace_back(name, read_int(p->ContainerPtrToValuePtr<void>(enemy), p->GetSize()));
+            else if (CastField<FDoubleProperty>(p)) {
+                const double v = *static_cast<double*>(p->ContainerPtrToValuePtr<void>(enemy));
+                if (std::isfinite(v)) out.emplace_back(name + "~", std::llround(std::clamp(v, -1e12, 1e12) * 1000.0));
+            }
+        }
+    }
+    return out;
+}
+
 int set_mechanic_fields(UObject* hero, const std::vector<std::pair<std::string, int64_t>>& wanted, int& failed)
 {
     int fixed = 0;
