@@ -315,15 +315,18 @@ void probe_engine_random()
 
 } // namespace
 
-// Au tick suivant un début de tour : accroche PerformActionByAI de chaque classe d'ennemi présente (événement redéfini par
+// Dès la mise en place du combat (un ennemi qui joue en premier choisit ≈ 0,03 s après son début de tour : accroché au
+// tour 1, c'était trop tard, vu sur Renoir le 2026-12-28), puis à chaque tour (invocations) : accroche PerformActionByAI de chaque classe d'ennemi présente (événement redéfini par
 // presque toutes : accrocher celui de la base ne suffit pas), et journalise une fois les fonctions de la classe.
 void enemy_ai_hooks_tick()
 {
     auto& b = s.battle;
-    if (s.role == Role::Solo || !b.active || b.turn == 0 || b.ai_hooks_turn == b.turn) return;
-    b.ai_hooks_turn = b.turn;
-    if (!s.engine_rand) return;
-    if (b.turn == 1) probe_engine_random();
+    if (s.role == Role::Solo || !s.engine_rand) return;
+    if (b.active && b.turn > 0) {
+        if (b.ai_hooks_turn == b.turn) return;
+        b.ai_hooks_turn = b.turn;
+        if (b.turn == 1) probe_engine_random();
+    } else if (!setup_window()) return;
     static std::set<std::wstring> watched;
     bool changed = false;
     for (UObject* e : game::enemies()) {
@@ -348,7 +351,8 @@ void enemy_ai_hooks_tick()
                     if (const int spot = cached_enemy_spot(ctx.Context); spot >= 0) seed_engine_random("ai", spot);
                 });
             }
-            if (!base) log().write("coop_enemy_class", JsonObj().add("class", cls).add("functions", names), b.turn);
+            static std::set<std::string> logged;
+            if (!base && logged.insert(cls).second) log().write("coop_enemy_class", JsonObj().add("class", cls).add("functions", names), b.turn);
         }
     }
     if (changed) HookBus::get().try_register();
