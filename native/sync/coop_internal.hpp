@@ -222,6 +222,7 @@ struct Battle {
     int hit_target_logs = 0;                               // diagnostic D39 : coups de héros sur un ennemi journalisés
     int enemy_hit_logs = 0;                                // diagnostic : coups reçus par les héros journalisés (coop_enemy_hit)
     std::set<std::string> ai_classes;                      // classes d'ennemis dont PerformActionByAI est accroché
+    int removal_logs = 0;
     uint32_t ai_hooks_turn = 0;
     bool skill_scan = false;                               // compétence lancée : son script est peut-être nouveau
     std::map<uint32_t, uint16_t> engine_rank;              // rang des graines du moteur (remis à zéro à chaque tour et à chaque action)

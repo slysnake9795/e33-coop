@@ -365,6 +365,43 @@ bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make 
     return changed;
 }
 
+// Diagnostic : héros effacé du combat par Renoir (Skill_5). Il quitte PlayerCharacters et DeadPlayerCharacters sans être mort,
+// et la réparation ne sait pas le retirer (« extra », fixed false, vu le 2026-12-28). Fonctions candidates du gestionnaire de
+// combat, des personnages et de leurs stats : journalisées une fois avec leurs paramètres, puis à chaque appel.
+void probe_hero_removal()
+{
+    static bool done = false;
+    if (done) return;
+    done = true;
+    UObject* hero = nullptr;
+    for (UObject* h : game::players()) { hero = h; break; }
+    const std::vector<std::string> needles = {"remove", "banish", "vanish", "erase", "exile", "eject", "unspawn", "despawn", "disappear", "leave", "withdraw", "gommage"};
+    for (UObject* o : {game::battle_manager(), hero, game::stats(hero)}) {
+        if (!o) continue;
+        std::string list;
+        for (const auto& name : game::function_names(o, needles, 120)) {
+            UFunction* f = o->GetFunctionByNameInChain(ue::from_utf8(name).c_str());
+            if (!f) continue;
+            std::string params;
+            for (RC::Unreal::FProperty* p : RC::Unreal::TFieldRange<RC::Unreal::FProperty>(f, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) {
+                const std::string pn = ue::to_utf8(p->GetName());
+                if (pn.rfind("CallFunc", 0) == 0 || pn.rfind("K2Node", 0) == 0 || pn.rfind("Temp", 0) == 0 || pn.rfind("local", 0) == 0) continue;
+                params += (params.empty() ? "" : ",") + pn;
+            }
+            list += (list.empty() ? "" : " ") + name + "(" + params + ")";
+            const std::wstring path = function_path(f);
+            if (path.rfind(L"/Game/", 0) != 0 || name.find("Buff") != std::string::npos || name.find("Input") != std::string::npos || name.find("Widget") != std::string::npos) continue;
+            HookBus::get().pre(path, [name](HookCtx& ctx, UFunction*) {
+                auto& b = s.battle;
+                if (s.role == Role::Solo || !b.active || b.turn == 0 || !on_game_thread() || ++b.removal_logs > 60) return;
+                log().write("coop_removal_call", JsonObj().add("fn", name).add("self", game::char_class(ctx.Context)).raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 6)), b.turn);
+            });
+        }
+        log().write("coop_removal_functions", JsonObj().add("class", game::char_class(o)).add("functions", list), s.battle.turn);
+    }
+    HookBus::get().try_register();
+}
+
 bool watch_enemy(UObject* e)
 {
     if (!e || !s.battle.ai_classes.insert(game::char_class(e)).second) return false;
@@ -404,7 +441,7 @@ void enemy_ai_hooks_tick()
         if (b.skill_scan) { b.skill_scan = false; scan_skills = true; }
         if (b.ai_hooks_turn != b.turn) {
             b.ai_hooks_turn = b.turn;
-            if (b.turn == 1) { probe_engine_random(); scan_skills = true; }
+            if (b.turn == 1) { probe_engine_random(); probe_hero_removal(); scan_skills = true; }
             for (UObject* e : game::enemies()) changed |= watch_enemy(e);
         } else if (!scan_skills) return;
     } else {
