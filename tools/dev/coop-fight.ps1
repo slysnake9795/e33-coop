@@ -14,6 +14,8 @@ param(
     [string]$EnemyHP = "4:85,8:70",     # host only: the joining player gets it through the normal sync
     [string]$ClientSet = "6:CurrentPhase=1+IsInShieldMode=1+ShouldEnterPhase1=1,13:CurrentPhase=0+IsInShieldMode=0+ShouldEnterPhase1=0",
     [string]$RemoteHero = "Lune",
+    [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
+    [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
     [int]$MaxTurns = 16,
     [int]$Seed = 1234,
     [int]$TimeoutSec = 600,
@@ -29,13 +31,17 @@ if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam"
 if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; exit 1 }
 if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; exit 1 }
 if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; exit 1 }
-if (-not (Test-Path (Join-Path $Saves "e33coop-test\REPEAT.sav"))) { Write-Host "STOP: run repeat-fight.ps1 once first (it copies your save)."; exit 1 }
+if (-not (Test-Path (Join-Path $Saves "e33coop-test\$SaveName.sav"))) { Write-Host "STOP: e33coop-test\$SaveName.sav not found (repeat-fight.ps1 makes REPEAT.sav)."; exit 1 }
 if (-not $FakePeer) { $FakePeer = Get-ChildItem $PSScriptRoot -Recurse -Filter "fakepeer.exe" | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { $_.FullName } }
 if (-not $FakePeer) { Write-Host "STOP: fakepeer.exe not found under $PSScriptRoot"; exit 1 }
 
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
 New-Item -ItemType Directory -Force $batch | Out-Null
 $plan = @(@{ type = "attack"; target = 0 }) * 3 + @(@{ type = "skip" })
+if ($Skill) {   # attacks until there is enough AP for the skill
+    $h, $id = $Skill.Split(":")
+    $plan = @(@{ hero = $h; type = "skill"; skill = $id; combo = @("success"); "else" = @{ type = "attack"; target = 0 } }, @{ type = "attack"; target = 0 })
+}
 $rec = Join-Path $batch "host\recording.jsonl"
 # No BOM: the mod's JSON reader gets the raw bytes.
 function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 6)) }
@@ -51,7 +57,7 @@ foreach ($stage in $Stages.Split(",")) {
     New-Item -ItemType Directory -Force $dir | Out-Null
     $isHost = $stage -eq "host"
     $sc = [ordered]@{
-        name = "coop_$stage"; save = "e33coop-test/REPEAT"; encounter = $Encounter
+        name = "coop_$stage"; save = "e33coop-test/$SaveName"; encounter = $Encounter
         timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0; immortal_heroes = $true
         actions = $plan; defense = @("dodge")
         expect = @{ battle_end = "any" }
@@ -70,7 +76,7 @@ foreach ($stage in $Stages.Split(",")) {
         $sc.max_turns = $MaxTurns
         $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off")
         if ($stage -eq "off") { $sc.launch_args += "-e33enemystate=0" }
-        $sc.enemy_set = Read-Set $ClientSet
+        $sc.enemy_set = @(Read-Set $ClientSet)   # @(): a single entry must stay a list
         $peerArgs = @("host", "--port", "7777", "--replay", $rec)
     }
     $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
