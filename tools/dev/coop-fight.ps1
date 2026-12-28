@@ -3,15 +3,18 @@
 #   2. fixed: the game joins that same recorded fight as Lune's player; the enemy is pushed into the wrong phase on purpose
 #   3. off:   same as 2 with the enemy state sync turned off (-e33enemystate=0), to see the bug
 #   powershell -ExecutionPolicy Bypass -File coop-fight.ps1
-# In 2 every enemy turn should show the same number of hits as in 1, except a turn where -ClientSet has just been applied.
+# In 2 every enemy turn should show the same number of hits as in 1.
+# -ClientSet must only use turns of heroes: the fix acts at the start of the next turn. On an enemy turn the attack really differs,
+# and fakepeer.exe, unlike a real host, then waits forever for the missing defenses (seen 2026-12-28, turn 11).
+# Each hero skips every fourth turn (13 and 14 here): a hit would make the enemy change phase by itself and hide the test.
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
     [string]$Encounter = "AS_PotatoBag_Boss",
     [string]$EnemyHP = "4:85,8:70",     # host only: the joining player gets it through the normal sync
-    [string]$ClientSet = "6:CurrentPhase=1+IsInShieldMode=1+ShouldEnterPhase1=1,11:CurrentPhase=0+IsInShieldMode=0+ShouldEnterPhase1=0",
+    [string]$ClientSet = "6:CurrentPhase=1+IsInShieldMode=1+ShouldEnterPhase1=1,13:CurrentPhase=0+IsInShieldMode=0+ShouldEnterPhase1=0",
     [string]$RemoteHero = "Lune",
-    [int]$MaxTurns = 14,
+    [int]$MaxTurns = 16,
     [int]$Seed = 1234,
     [int]$TimeoutSec = 600,
     [string]$Stages = "host,fixed,off",
@@ -32,6 +35,7 @@ if (-not $FakePeer) { Write-Host "STOP: fakepeer.exe not found under $PSScriptRo
 
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
 New-Item -ItemType Directory -Force $batch | Out-Null
+$plan = @(@{ type = "attack"; target = 0 }) * 3 + @(@{ type = "skip" })
 $rec = Join-Path $batch "host\recording.jsonl"
 # No BOM: the mod's JSON reader gets the raw bytes.
 function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 6)) }
@@ -49,7 +53,7 @@ foreach ($stage in $Stages.Split(",")) {
     $sc = [ordered]@{
         name = "coop_$stage"; save = "e33coop-test/REPEAT"; encounter = $Encounter
         timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0; immortal_heroes = $true
-        actions = @(@{ type = "attack"; target = 0 }); defense = @("dodge")
+        actions = $plan; defense = @("dodge")
         expect = @{ battle_end = "any" }
     }
     if ($isHost) {
@@ -59,7 +63,7 @@ foreach ($stage in $Stages.Split(",")) {
         $sc.enemy_hp = @($EnemyHP.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; pct = [double]$p[1] } })
         $script = Join-Path $dir "fakeclient.json"
         Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
-            actions = @(@{ type = "attack" }); defense = @("dodge") })
+            actions = @(@{ type = "attack" }) * 3 + @(@{ type = "skip" }); defense = @("dodge") })
         $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec)
     } else {
         if (-not (Test-Path $rec)) { Write-Host "STOP: no recording from the host stage."; exit 1 }
