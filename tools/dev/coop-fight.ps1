@@ -87,6 +87,7 @@ foreach ($stage in $Stages.Split(",")) {
         $sc.enemy_set = @(Read-Set $ClientSet)   # @(): a single entry must stay a list
         $sc.kicks = @(Read-Kick $ClientKick)
         $peerArgs = @("host", "--port", "7777", "--replay", $rec)
+        if ($Defeat) { $peerArgs += @("--paced", "1") }   # the defeat screen takes time: answers at the recorded pace, not all at once
     }
     if ($Defeat) {
         # Same steps as tests/scenarios/p3_defeat_*. retry needs an enemy of the map: a fight started by the test has no "Retry".
@@ -95,14 +96,15 @@ foreach ($stage in $Stages.Split(",")) {
         $lose = @{ do = "defeat"; reserve = $(if ($Defeat -eq "reserve") { "yes" } else { "no" }); choice = $(if ($Defeat -eq "retry") { "retry" } else { "abandon" }); after_s = 3; timeout = 120 }
         $follow = @{ do = "defeat"; choice = "follow"; timeout = 150 }
         $world = @{ do = "wait_world"; s = 5; timeout = 150 }
+        $last = @{ do = "wait"; s = 20 }   # the host stays: its goodbye would send the joining game to the main menu
         if ($isHost) {
             $sc.wait_players = 0
             $giveup = @{ do = "defeat"; reserve = "no"; choice = "abandon"; after_s = 3; timeout = 120 }
             $sc.explore = @(switch ($Defeat) {
-                "abandon" { @{ do = "trigger"; players = 1 }; $lose; $world }
-                "reserve" { @{ do = "trigger"; players = 1 }; $lose; @{ do = "battle"; timeout = 200 }; @{ do = "wait"; s = 15 } }
+                "abandon" { @{ do = "trigger"; players = 1 }; $lose; $world; $last }
+                "reserve" { @{ do = "trigger"; players = 1 }; $lose; @{ do = "battle"; timeout = 200 }; $last; $last }
                 "retry" { $sc.Remove("encounter"); $sc.Remove("party"); @{ do = "wait"; s = 3 }; @{ do = "set_party"; party = @("Lune") }; @{ do = "wait"; s = 3 }
-                          @{ do = "world_battle"; players = 1 }; $lose; @{ do = "battle"; timeout = 200 }; $giveup; $world }
+                          @{ do = "world_battle"; players = 1 }; $lose; @{ do = "battle"; timeout = 200 }; $giveup; $world; $last }
             })
             Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); session = $true
                 actions = @(@{ type = "skip" }); defense = @("fail") })
