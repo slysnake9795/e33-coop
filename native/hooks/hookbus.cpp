@@ -72,7 +72,8 @@ bool HookBus::try_register()
             e.registered = true;
             log().write("hook_registered", JsonObj().add("path", ue::to_utf8(e.path)));
         } catch (const std::exception& ex) {
-            log().write("hook_error", JsonObj().add("path", ue::to_utf8(e.path)).add("what", ex.what()));
+            if (!e.error_logged) log().write("hook_error", JsonObj().add("path", ue::to_utf8(e.path)).add("what", ex.what()));
+            e.error_logged = true;
             e.fn = nullptr;
             all = false;
         }

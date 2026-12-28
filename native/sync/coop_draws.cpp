@@ -324,11 +324,13 @@ std::wstring function_path(UFunction* f)
     return sp == std::string::npos ? std::wstring{} : ue::from_utf8(full.substr(sp + 1));
 }
 
-// Étapes d'un script de compétence où un choix au hasard peut se faire. Écartés : ce que l'interface interroge en continu,
+// Étapes d'un script de compétence où un choix au hasard peut se faire (ThunderFall : OnActionEffect choisit la cible puis
+// frappe, dans le même appel). Écartés : l'ubergraph (celui de StandardSkill tourne à chaque image pendant la compétence,
+// 368 fois par ThunderFall : le rang de ses graines dépendrait du nombre d'images), ce que l'interface interroge en continu,
 // seulement chez le joueur qui choisit (sauf « Random »), le tick et les signatures de délégués.
 bool skill_step(const std::string& name)
 {
-    if (name.find("DelegateSignature") != std::string::npos || name == "ReceiveTick" || name == "UserConstructionScript") return false;
+    if (name.find("DelegateSignature") != std::string::npos || name.rfind("ExecuteUbergraph", 0) == 0 || name == "ReceiveTick" || name == "UserConstructionScript") return false;
     if (name.find("Random") != std::string::npos) return true;
     for (const char* p : {"Validate", "Get", "Is", "Can", "Has", "Should"}) if (name.rfind(p, 0) == 0) return false;
     return true;
@@ -348,11 +350,9 @@ bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make 
         std::string names;
         std::vector<std::pair<std::string, UFunction*>> fns;
         for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(st, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) fns.emplace_back(ue::short_name(f), f);
-        // Classe avec un tick : son ubergraph tourne à chaque image, le rang de ses graines dépendrait du nombre d'images.
-        const bool ticks = std::any_of(fns.begin(), fns.end(), [](const auto& x) { return x.first == "ReceiveTick"; });
         for (const auto& [name, f] : fns) {
             if (names.size() < 6000) names += (names.empty() ? "" : " ") + name;
-            if (!want(name) || (ticks && name.rfind("ExecuteUbergraph", 0) == 0)) continue;
+            if (!want(name)) continue;
             const std::wstring path = function_path(f);
             if (path.empty()) continue;
             changed = true;
@@ -405,7 +405,8 @@ void enemy_ai_hooks_tick()
         if (!setup_window()) return;
         for (UObject* e : game::enemies()) changed |= watch_enemy(e);
         if (s.now >= next_scan || next_scan > s.now + 5.0) {
-            next_scan = s.now + 0.4;
+            next_scan = s.now + 0.2;
+            if (HookBus::get().pending()) changed = true;   // classe trouvée mais pas encore prête : réessayer sans attendre
             for (UObject* e : game::instances_of(STR("BP_jRPG_Enemy_Battle_Base_C"))) changed |= watch_enemy(e);
         }
     }

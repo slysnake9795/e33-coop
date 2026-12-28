@@ -39,6 +39,7 @@ public:
         RC::Unreal::UFunction* fn = nullptr;
         std::pair<int, int> ids{-1, -1};
         bool registered = false;
+        bool error_logged = false;
         std::vector<HookFn> pre, post;
     };
 

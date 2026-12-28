@@ -70,7 +70,7 @@ foreach ($stage in $Stages.Split(",")) {
         $sc.enemy_hp = @($EnemyHP.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; pct = [double]$p[1] } })
         $script = Join-Path $dir "fakeclient.json"
         Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
-            actions = @(@{ type = "attack" }) * 3 + @(@{ type = "skip" }); defense = @("dodge") })
+            actions = $(if ($Skill) { ,@(@{ type = "attack" }) } else { @(@{ type = "attack" }) * 3 + @(@{ type = "skip" }) }); defense = @("dodge") })
         $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec)
     } else {
         if (-not (Test-Path $rec)) { Write-Host "STOP: no recording from the host stage."; exit 1 }
