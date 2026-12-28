@@ -15,6 +15,7 @@ param(
     [string]$ClientSet = "6:CurrentPhase=1+IsInShieldMode=1+ShouldEnterPhase1=1,13:CurrentPhase=0+IsInShieldMode=0+ShouldEnterPhase1=0",
     [string]$HostKick = "",             # host only, turn:spot (hero erased) or turn:spot:back, e.g. "6:2,14:2:back". Acts on another hero's turn
     [string]$ClientKick = "",           # same, joining player only
+    [string]$Defeat = "",               # abandon | reserve | retry: Lune, alone with 1 HP, loses; the host answers the defeat screen, the joining game must follow
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
@@ -87,6 +88,32 @@ foreach ($stage in $Stages.Split(",")) {
         $sc.kicks = @(Read-Kick $ClientKick)
         $peerArgs = @("host", "--port", "7777", "--replay", $rec)
     }
+    if ($Defeat) {
+        # Same steps as tests/scenarios/p3_defeat_*. retry needs an enemy of the map: a fight started by the test has no "Retry".
+        $sc.immortal_heroes = $false; $sc.enemy_hp = @(); $sc.enemy_set = @(); $sc.max_turns = 30; $sc.actions = @(@{ type = "skip" }); $sc.defense = @("fail")
+        $sc.party = @("Lune"); $sc.setup = @{ Lune = @{ hp = 1; shield = 0 } }; $sc.expect = @{ hero_deaths = ">=1" }
+        $lose = @{ do = "defeat"; reserve = $(if ($Defeat -eq "reserve") { "yes" } else { "no" }); choice = $(if ($Defeat -eq "retry") { "retry" } else { "abandon" }); after_s = 3; timeout = 120 }
+        $follow = @{ do = "defeat"; choice = "follow"; timeout = 150 }
+        $world = @{ do = "wait_world"; s = 5; timeout = 150 }
+        if ($isHost) {
+            $sc.wait_players = 0
+            $giveup = @{ do = "defeat"; reserve = "no"; choice = "abandon"; after_s = 3; timeout = 120 }
+            $sc.explore = @(switch ($Defeat) {
+                "abandon" { @{ do = "trigger"; players = 1 }; $lose; $world }
+                "reserve" { @{ do = "trigger"; players = 1 }; $lose; @{ do = "battle"; timeout = 200 }; @{ do = "wait"; s = 15 } }
+                "retry" { $sc.Remove("encounter"); $sc.Remove("party"); @{ do = "wait"; s = 3 }; @{ do = "set_party"; party = @("Lune") }; @{ do = "wait"; s = 3 }
+                          @{ do = "world_battle"; players = 1 }; $lose; @{ do = "battle"; timeout = 200 }; $giveup; $world }
+            })
+            Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); session = $true
+                actions = @(@{ type = "skip" }); defense = @("fail") })
+        } else {
+            $sc.explore = @(switch ($Defeat) {
+                "abandon" { @{ do = "battle"; timeout = 200 }; $follow; $world }
+                "reserve" { @{ do = "battle"; timeout = 200 }; $follow; @{ do = "battle"; timeout = 200 }; @{ do = "wait"; s = 10 } }
+                "retry" { $sc.Remove("encounter"); $sc.Remove("party"); @{ do = "battle"; timeout = 200 }; $follow; @{ do = "battle"; timeout = 200 }; $follow; $world }
+            })
+        }
+    }
     $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
     if ($ExtraArgs) { $sc.launch_args += $ExtraArgs.Split(",") }
     $scenario = Join-Path $dir "scenario.json"
@@ -109,6 +136,7 @@ foreach ($stage in $Stages.Split(",")) {
     if (-not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
     $res = Join-Path $dir "result.json"
     Write-Host ("Stage '$stage' done. " + $(if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "No result written (crash, freeze or timeout)." }))
+    if ($Defeat -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { -not $_.ok } | ForEach-Object { Write-Host "   check $($_.name): expected $($_.expected), got $($_.actual)" } }
 }
 
 # Hits per enemy turn, stage by stage.
