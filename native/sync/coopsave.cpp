@@ -20,6 +20,7 @@
 #include "../hooks/game.hpp"
 #include "../hooks/hookbus.hpp"
 #include "../hooks/log.hpp"
+#include "../hooks/reflect.hpp"
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
 #include "explore.hpp"
@@ -65,7 +66,42 @@ struct S {
     bool f10_down = false;
     bool can_host = true;                        // session hôte encore ouverte (finie après un retour au menu)
     bool ever_pawn = false;
+    // Rechargement demandé par le jeu (abandon après une défaite contre un ennemi de la carte) : filet reload_tick.
+    std::wstring last_slot;                      // dernière partie coop chargée
+    double reload_at = -1;                       // RequestLoadGame vu, chargement pas encore commencé
+    double reload_diag_at = -1;
+    UObject* reload_ctrl = nullptr;              // contrôleur de ce moment (comparé seulement, jamais lu)
 } s;
+
+std::string save_manager_state()
+{
+    std::string out;
+    for (auto& [path, value] : reflect::object_fields(game::save_manager(), {L"Metadata", L"MetaData", L"Backup"}))
+        if (out.size() < 4000 && value.size() < 200) out += path + "=" + value + " ";
+    return out;
+}
+
+// Abandonner contre un ennemi de la carte : le jeu recharge la dernière partie (RequestLoadGame, PrepareToLoadSaveGame), mais
+// est resté là, écran noir sans fin, dans une partie chargée par load_save_slot (toujours le cas chez un client, et pour une
+// copie coop hébergée ; vu le 2026-12-28, cause exacte pas encore prouvée). Rien n'a commencé après 10 s : la même partie est
+// chargée par le chemin du mod. Parties coop seulement, jamais une partie perso.
+void reload_tick()
+{
+    if (s.reload_at < 0) return;
+    if (game::controller() != s.reload_ctrl) { s.reload_at = -1; return; }   // monde changé : le jeu a fait le travail
+    if (s.reload_diag_at >= 0 && s.now >= s.reload_diag_at) {
+        s.reload_diag_at = -1;
+        log().write("coop_reload_waiting", JsonObj().add("state", save_manager_state()));
+    }
+    if (s.now - s.reload_at < 10.0) return;
+    s.reload_at = -1;
+    if (s.last_slot.empty()) { log().write("coop_reload_stuck", JsonObj().add("slot", "").add("ok", false)); return; }
+    std::string err;
+    const std::wstring slot = s.last_slot;
+    const bool ok = game::load_save_slot(slot, err);
+    if (s.bump) s.bump("coop_reloads_rescued", 1);
+    log().write("coop_reload_stuck", JsonObj().add("slot", ue::to_utf8(slot)).add("ok", ok).add("err", err));
+}
 
 void bump(const char* c, int n = 1) { if (s.bump) s.bump(c, n); }
 
@@ -292,11 +328,29 @@ void subscribe()
     bus.pre(std::wstring(kSaveMgr) + L"LoadGameFromSaveFile", [](HookCtx& ctx, UFunction* f) {
         const std::string slot = str_of(str_param(ctx, f, STR("SlotName")));
         log().write("save_trace", JsonObj().add("fn", "LoadGameFromSaveFile").add("slot", slot));
+        s.last_slot = slot.rfind("e33coop", 0) == 0 ? ue::from_utf8(slot) : std::wstring();
+        s.reload_at = -1;   // chargement en route
         if (slot.rfind("e33coop", 0) != 0) reset_coop_game("load personal save");
     });
     // Diagnostic (D33) : chemin de chargement du jeu (abandon après une défaite : quelle save est rechargée ?).
     for (const wchar_t* fn : {L"RequestLoadGame", L"RetrieveSaveDataFromSlotName", L"LoadGameFromSaveData", L"PrepareToLoadSaveGame"}) {
         bus.pre(std::wstring(kSaveMgr) + fn, [fn](HookCtx& ctx, UFunction* f) {
+            const std::wstring name = fn;
+            if (name == L"RequestLoadGame") {
+                s.reload_at = s.now;
+                s.reload_diag_at = s.now + 5.0;
+                s.reload_ctrl = game::controller();
+                std::string request;
+                void* locals = ctx.TheStack.Locals();
+                for (const wchar_t* p : {STR("LoadGameRequest"), STR("LoadGameOverrideParameters")}) {
+                    FProperty* prop = f && locals ? f->FindProperty(FName(p, FNAME_Find)) : nullptr;
+                    if (!prop) continue;
+                    reflect::Leaves l;
+                    reflect::flatten(prop, prop->ContainerPtrToValuePtr<void>(locals), ue::to_utf8(p), l);
+                    for (auto& [path, value] : l) if (request.size() < 2000) request += path + "=" + value + " ";
+                }
+                log().write("coop_reload_requested", JsonObj().add("request", request).add("last_slot", ue::to_utf8(s.last_slot)).add("state", save_manager_state()));
+            } else if (name != L"PrepareToLoadSaveGame") s.reload_at = -1;   // la lecture a commencé
             log().write("save_trace", JsonObj().add("fn", ue::to_utf8(fn)).add("slot", std::wstring(fn) == L"RetrieveSaveDataFromSlotName" ? str_of(str_param(ctx, f, STR("SlotName"))) : std::string()));
         });
     }
@@ -313,6 +367,7 @@ void tick(double now, bool can_host)
     key_tick();
     if (now < s.next_poll) return;
     s.next_poll = now + 1.0;   // FindFirstOf parcourt tous les objets : pas à chaque image
+    reload_tick();
     // Pas d'appel au jeu (ProcessEvent) avant le premier pion d'exploration (gels au démarrage, voir coop.cpp).
     if (!s.ever_pawn) s.ever_pawn = game::world_pawn() != nullptr;
     const bool ctrl = s.ever_pawn && game::controller() != nullptr;
