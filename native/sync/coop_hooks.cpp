@@ -124,6 +124,17 @@ void subscribe()
         const proto::Unit want{it->second.kind, it->second.index};
         if (local && actor_unit(local).kind == want.kind && actor_unit(local).spot == want.spot) return;
         UObject* host_actor = game::find_unit(want.kind == proto::ActorKind::Hero, want.spot);
+        // Héros effacé du combat ici seulement (Renoir), et c'est à lui de jouer : réintégré tout de suite, sans attendre la
+        // réparation du début de tour (elle aurait lieu pendant le tour d'un autre).
+        if (!host_actor && want.kind == proto::ActorKind::Hero && !first) {
+            std::string how;
+            s.repairing = true;
+            const bool back = game::reintegrate_hero(want.spot, it->second.actor, how);
+            s.repairing = false;
+            bump("actors_reintegrated");
+            log().write("coop_repair_party", JsonObj().add("unit", "H" + std::to_string(want.spot)).add("cls", it->second.actor).add("what", "reintegrate_actor").add("ok", back).add("how", how), next);
+            if (back) host_actor = game::find_unit(true, want.spot);
+        }
         if (!host_actor || game::is_dead_fast(host_actor)) {
             bump("actor_force_failures");
             log().write("coop_actor_force_failed", JsonObj().add("local", local ? game::char_class(local) : "").add("host", it->second.actor), next);
