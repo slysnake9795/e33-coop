@@ -63,6 +63,7 @@ void subscribe()
         n.world_enemy = ue::short_name(ctx.Context);
         n.engage = static_cast<uint8_t>(ue::read_param_int(ctx, f, STR("EngagementType")).value_or(0));
         n.party = game::party_names();
+        n.balance = balance::mine();
         host_setup_open(true);   // graine du combat dès l'avis : le pion suiveur du client peut engager avant le BattleStart (D30)
         n.rng_seed = s.setup.seed;
         broadcast(n);
@@ -936,6 +937,7 @@ void subscribe()
                     proto::BattleStart n;
                     n.battle_id = 0;
                     n.party = game::party_names();
+                    n.balance = balance::mine();
                     // « Réessayer » relance tout (StartBattleNEW) : graine de la mise en place. La réserve entre sans relancer : pas de mise en place.
                     if (k == 0) { host_setup_open(true); n.rng_seed = s.setup.seed; }
                     broadcast(n);

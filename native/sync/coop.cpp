@@ -1000,6 +1000,8 @@ bool controls_spot(int spot)
     return controls(spot);
 }
 
+bool host_balance(std::string& out) { return client_balance(out); }
+
 } // namespace e33::coop
 
 namespace e33::coop::detail {

@@ -1,0 +1,14 @@
+// Stronger enemies in fights with four heroes. In memory only, on top of the chosen difficulty. The host's numbers count for everyone.
+#pragma once
+
+#include <string>
+#include "../hooks/hookbus.hpp"
+
+namespace e33::balance {
+
+// To call once, before any fight. -e33balance=0 leaves the game's enemies alone (for tests).
+void init(HookBus& bus);
+// This game's own numbers, for the host to send with each fight.
+const std::string& mine();
+
+} // namespace e33::balance

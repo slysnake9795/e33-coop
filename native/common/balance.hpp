@@ -1,0 +1,98 @@
+// Balance for four heroes: how much stronger each enemy is, in percent. Only the numbers and their text form (balance.txt, messages).
+// One rule per line (or per ';'): "name hp speed attack". Names: boss, mini, normal (kinds of enemy), or one enemy's own name
+// (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "off" anywhere: no change at all.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace e33::balance {
+
+struct Change { double hp = 0, speed = 0, attack = 0; };   // percent
+inline bool operator==(const Change& a, const Change& b) { return a.hp == b.hp && a.speed == b.speed && a.attack == b.attack; }
+
+struct Rules {
+    bool on = false;
+    std::map<std::string, Change> by_name;
+};
+
+inline Rules defaults()
+{
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}}};
+}
+
+// Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
+inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* bad = nullptr)
+{
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find_first_of("\n;", pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string line(text.substr(pos, end - pos));
+        pos = end + 1;
+        if (line.rfind("\xEF\xBB\xBF", 0) == 0) line.erase(0, 3);
+        if (const size_t c = line.find('#'); c != std::string::npos) line.erase(c);
+        std::vector<std::string> w;
+        std::string cur;
+        for (char ch : line + " ") {
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '=' || ch == ',' || ch == '%') { if (!cur.empty()) w.push_back(cur); cur.clear(); }
+            else cur += ch;
+        }
+        if (w.empty()) continue;
+        if (w.size() == 1 && w[0] == "off") { base.on = false; return base; }
+        bool ok = w.size() == 4 && w[0].size() <= 100;
+        double v[3]{};
+        for (size_t i = 0; ok && i < 3; ++i) {
+            char* stop = nullptr;
+            v[i] = std::strtod(w[i + 1].c_str(), &stop);
+            ok = stop && *stop == 0 && std::isfinite(v[i]) && v[i] >= -90 && v[i] <= 900;
+        }
+        if (ok) base.by_name[w[0]] = {v[0], v[1], v[2]};
+        else if (bad) bad->push_back(line.substr(0, 100));
+    }
+    return base;
+}
+
+inline std::string text(const Rules& r)
+{
+    if (!r.on) return "off";
+    auto num = [](double v) { std::string s = std::to_string(v); s.erase(s.find_last_not_of('0') + 1); if (s.back() == '.') s.pop_back(); return s; };
+    std::string out;
+    for (const auto& [n, c] : r.by_name) out += (out.empty() ? "" : ";") + n + " " + num(c.hp) + " " + num(c.speed) + " " + num(c.attack);
+    return out;
+}
+
+// Rules sent by the host. Nothing sent (a build without them): no change.
+inline Rules from_host(std::string_view sent)
+{
+    if (sent.empty()) return {};
+    return parse(sent, Rules{true, {}});
+}
+
+// Kind of an enemy, from the name of the table that the game takes its stats from (DT_EnemyArchetype_Boss_Hard...).
+// "" for a Petank: it runs away after some turns, so a faster one would only be harder to catch.
+inline std::string kind(std::string_view table, std::string_view enemy)
+{
+    if (table.find("Petank") != std::string_view::npos || enemy.find("Petank") != std::string_view::npos) return "";
+    if (table.find("Boss") != std::string_view::npos) return "boss";
+    if (table.find("Elite") != std::string_view::npos || table.find("Alpha") != std::string_view::npos) return "mini";
+    return "normal";
+}
+
+inline const Change* find(const Rules& r, const std::string& kind, const std::string& enemy)
+{
+    if (!r.on) return nullptr;
+    auto it = r.by_name.find(enemy);
+    if (it == r.by_name.end()) it = r.by_name.find(kind);
+    return it == r.by_name.end() ? nullptr : &it->second;
+}
+
+// Whole numbers, like the game's own tables.
+inline double scaled(double v, double percent) { return std::round(v * (100.0 + percent) / 100.0); }
+
+} // namespace e33::balance

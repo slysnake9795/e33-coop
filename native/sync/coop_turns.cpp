@@ -109,6 +109,7 @@ void host_turn_start(UObject* actor)
         bs.turn_timer_s = s.turn_timer_s;
         b.duo_parry = s.duo_parry;
         bs.duo_parry = s.duo_parry ? 1 : 0;
+        bs.balance = balance::mine();
         auto ps = game::players();
         std::sort(ps.begin(), ps.end(), [](UObject* x, UObject* y) { return game::spot(x) < game::spot(y); });
         for (size_t i = 0; i < ps.size(); ++i) {

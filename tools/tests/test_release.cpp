@@ -5,6 +5,7 @@
 #include <set>
 #include <string>
 
+#include "../../native/common/balance.hpp"
 #include "../../native/common/release.hpp"
 
 using namespace e33::release;
@@ -33,6 +34,27 @@ static void test_versions()
     CHECK(!valid_tag("v0.6.0-rc1"));
     CHECK(!valid_tag("v0.6.0/../../x"));
     CHECK(!valid_tag("v0.6"));
+}
+
+static void test_balance()
+{
+    using namespace e33::balance;
+    std::vector<std::string> bad;
+    Rules r = parse("\xEF\xBB\xBF# x\r\nboss = 30, 15%, 5\r\n# normal = 1 1 1\r\nMM_MirrorRenoir = 40 10 -10  # mine\r\nmini = 20\r\nnormal = a b c\r\nnormal = 1 2 9999", defaults(), &bad);
+    CHECK(r.on && bad.size() == 3);
+    CHECK((r.by_name["boss"] == Change{30, 15, 5}));
+    CHECK((r.by_name["normal"] == Change{15, 10, 10}));
+    CHECK((*find(r, "boss", "MM_MirrorRenoir") == Change{40, 10, -10}));
+    CHECK((*find(r, "boss", "Other") == Change{30, 15, 5}));
+    CHECK(!find(r, "", "SM_Petank"));
+    const Rules sent = from_host(text(r));
+    CHECK(sent.on && sent.by_name == r.by_name);
+    CHECK((parse("boss=12.5 0 0", defaults()).by_name["boss"] == from_host("boss 12.5 0 0").by_name["boss"]));
+    CHECK(!parse("off", defaults()).on && text(parse("off", defaults())) == "off");
+    CHECK(!from_host("off").on && !from_host("").on);
+    CHECK(kind("DT_EnemyArchetype_OPBoss_Hard", "X") == "boss" && kind("DT_EnemyArchetype_Elite", "X") == "mini" && kind("DT_EnemyArchetype_Alpha_Easy", "X") == "mini");
+    CHECK(kind("DT_EnemyArchetype_Weak", "X") == "normal" && kind("", "X") == "normal" && kind("DT_EnemyArchetype_Boss", "SM_Petank").empty());
+    CHECK(scaled(100, 25) == 125 && scaled(45, 10) == 50 && scaled(200, 0) == 200);
 }
 
 static void test_hosts()
@@ -140,6 +162,7 @@ static void test_settings()
 int main()
 {
     test_versions();
+    test_balance();
     test_hosts();
     test_sums();
     test_vdf();

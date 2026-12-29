@@ -87,6 +87,7 @@ struct BattleStart {
     uint8_t engage = 0;                   // E_jRPG_EngageTypes
     uint16_t turn_timer_s = 0;            // v6 : minuteur de tour (0 = aucun, réglage par défaut)
     uint8_t duo_parry = 0;                // bonus « parade en duo » choisi par l'hôte (champ final facultatif : absent = 0)
+    std::string balance;                  // host's numbers for four heroes (common/balance.hpp), "off" or, from an older build, empty
 };
 struct TurnStart {
     uint32_t battle_id = 0;

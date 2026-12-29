@@ -11,6 +11,8 @@
 # who is hit and with what % of health ("-": nobody, the defense plan of that turn counts). On the joining side only, one weak point and two
 # statuses are broken on purpose: the mod must put them right, and those turns are left out of the comparison.
 # Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
+# -Balance: the plain fight, then the same against one boss (boss-host, boss-client), to see the stronger enemies for four heroes:
+# their HP, speed and attack before and after, the same on both sides.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -20,6 +22,7 @@ param(
     [string]$Reuse = "",       # folder of an earlier run whose host launch finished: only the joining side is played
     [string]$Encounter = "SM_Portier*1Lancelier*1Volester*1",
     [switch]$Gauntlet,         # the thorough fight (see above)
+    [switch]$Balance,          # the stronger enemies for four heroes (see above)
     [string]$Moves = "parry:parry,parry:fail,fail:parry,dodge:fail,fail:dodge,parry:dodge,dodge:parry,dodge:dodge",   # the next one comes after a group attack
     [string]$GroupEncounter = "MM_MirrorRenoir",
     [int]$GroupTurns = 60,
@@ -192,6 +195,7 @@ if ($Gauntlet) {
               @("Sciel", 1, "Grimprediction", 2, $good), @("Sciel", 2, "Foretelling2", 2, $mixed), @("Sciel", 1, "Foretelling2", 2, $good), @("Sciel", 2, "Grimprediction", 2, $mixed) | ForEach-Object {
         @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
 }
+if ($Balance -and -not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,client,boss-host,boss-client" }
 function Read-Status([string]$text) {
     @($text.Split(",") | Where-Object { $_ } | ForEach-Object {
         $p = $_.Split(":")
@@ -206,7 +210,8 @@ try {
         $dir = Join-Path $batch $stage
         $isHost = $stage -like "*host"
         $group = $stage -like "group*"
-        $hostDir = Join-Path $batch $(if ($group) { "group-host" } else { "host" })
+        $boss = $stage -like "boss*"
+        $hostDir = Join-Path $batch ($stage -replace "client$", "host")
         $rec = Join-Path $hostDir "recording.jsonl"
         $limit = $(if ($group) { $GroupTurns } else { $MaxTurns })
         $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
@@ -235,6 +240,7 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
+        if ($boss) { $sc.encounter = $GroupEncounter; $sc.Remove("target_hero") }
         if ($isHost) {
             # The host goes further than the joining player, so that the recording never ends first.
             $sc.max_turns = $limit + 3; $sc.wait_players = 1
@@ -296,6 +302,11 @@ try {
         Select-String -Path $log.FullName -Pattern '"ev":"story_hero_added"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   added $($e.data.hero): level $($e.data.level), $($e.data.hp) HP, weapon $($e.data.weapon)" }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line | ConvertFrom-Json }) }
         & $ev '"ev":"four_limit"' | ForEach-Object { Write-Host "   $(if ($_.data.found -eq 2) { 'OK ' } else { 'BAD' }) limit of three found and raised: $($_.data.what)" }
+        $fightRules = @(& $ev '"ev":"balance_fight"') | Select-Object -First 1
+        if ($fightRules) { Write-Host "   $(if ($fightRules.data.on -and ($isHost -or $fightRules.data.from -eq 'host')) { 'OK ' } else { 'BAD' }) stronger enemies for $($fightRules.data.heroes) heroes: $($fightRules.data.on), numbers from: $(if ($isHost) { 'this game' } else { $fightRules.data.from })" }
+        else { Write-Host "   BAD no sign of the stronger enemies" }
+        foreach ($b in @(& $ev '"ev":"balance_enemy"')) { $x = $b.data; Write-Host "   $(if ($x.changed) { 'OK ' } else { 'BAD' }) $($x.enemy) ($($x.kind)): HP $($x.hp_game) to $($x.hp), speed $($x.speed_game) to $($x.speed), attack $($x.attack_game) to $($x.attack)" }
+        & $ev '"ev":"balance_error"' | ForEach-Object { Write-Host "   BAD $($_.data.enemy): $($_.data.what)" }
         # Hits of a grey-screen attack: only a gradient counter stops them, and this save hasn't learned it. The stand-in player can't tell and says "parried".
         $grey = @(& $ev '"ev":"tr_gradient_hit"' | ForEach-Object { "$($_.turn):$($_.data.spot):$($_.data.hit)" })
         $n = @{}; foreach ($g in $grey) { $k = [int]$g.Split(":")[0]; if (-not $isHost -or $g.Split(":")[1] -in "0", "3") { $n[$k]++ } }
@@ -315,13 +326,13 @@ try {
         $def = @(& $ev '"ev":"coop_defense_(local|imposed)"')
         $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
         $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
-        if (-not $Gauntlet) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
+        if (-not $Gauntlet -and -not $boss) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
         $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
         $out = @($team | Where-Object { $_.data.need -gt 1.01 })
         $left = @($out | Where-Object { $_.data.need -gt $_.data.wider + 0.02 })
         Write-Host "   enemy attack cameras that show the team: $($team.Count), $($out.Count) of them left Sciel out and were opened wider, $($left.Count) still leave her out"
         foreach ($c in @(& $ev '"ev":"four_counter"')) { Write-Host "   $(if ($c.data.attached) { 'OK ' } else { 'BAD' }) group counter: $($c.data.hero) placed next to $($c.data.next_to)" }
-        if (-not $group -and -not (Select-String -Path $log.FullName -Pattern '"ev":"four_counter"' -Quiet)) { Write-Host "   BAD no group counter with all four seen" }
+        if (-not $group -and -not $Balance -and -not (Select-String -Path $log.FullName -Pattern '"ev":"four_counter"' -Quiet)) { Write-Host "   BAD no group counter with all four seen" }
         $away = @(& $ev '"ev":"four_counter_back"')
         if ($away) { $far = @($away | Where-Object { $_.data.off -gt 100 -or $_.data.held }); Write-Host "   $(if ($far) { 'BAD' } else { 'OK ' }) after it, heroes back at their own place: $($away.Count - $far.Count) of $($away.Count)" }
         $fixes = @(& $ev '"ev":"coop_resync"')
@@ -343,13 +354,13 @@ try {
             $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })"
         }
     }
-    foreach ($pre in "", "group-") {
+    foreach ($pre in "", "group-", "boss-") {
         $x = $fight["${pre}host"]; $y = $fight["${pre}client"]
         if (-not $x -or -not $y) { continue }
-        $limit = $(if ($pre) { $GroupTurns } else { $MaxTurns }); $skip = @($planned["${pre}client"])
+        $limit = $(if ($pre -eq "group-") { $GroupTurns } else { $MaxTurns }); $skip = @($planned["${pre}client"])
         $both = @($x.Keys | Where-Object { $y.ContainsKey($_) } | Sort-Object)
         $diff = @($both | Where-Object { $x[$_] -ne $y[$_] -and $skip -notcontains $_ })
-        Write-Host "$(if ($both.Count -ge $limit - 1 -and -not $diff) { 'OK ' } else { 'BAD' }) both sides compared$(if ($pre) { ' (group attacks)' }): $($both.Count) turns, $($diff.Count) different$(if ($skip) { " (left out, broken on purpose: turn $($skip -join ', '))" })"
+        Write-Host "$(if ($both.Count -ge $limit - 1 -and -not $diff) { 'OK ' } else { 'BAD' }) both sides compared$(if ($pre) { " ($($pre.TrimEnd('-')))" }): $($both.Count) turns, $($diff.Count) different$(if ($skip) { " (left out, broken on purpose: turn $($skip -join ', '))" })"
         foreach ($t in $diff) { Write-Host "   turn ${t}, host:   $($x[$t])"; Write-Host "   turn ${t}, client: $($y[$t])" }
     }
 } catch {

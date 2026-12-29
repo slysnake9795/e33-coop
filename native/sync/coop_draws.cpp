@@ -561,6 +561,17 @@ void client_setup_open()
     s.setup.bm_started = true;
 }
 
+// Client: the host's balance numbers for the fight that starts here, found like its seed above.
+bool client_balance(std::string& out)
+{
+    const proto::BattleStart* p = nullptr;
+    if (s.pending_start) p = &*s.pending_start;
+    else if (s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && !s.battle.finalized) p = &*s.last_start;
+    else if (s.early_start && s.now - s.early_start_at < 30.0) p = &*s.early_start;
+    if (p) out = p->balance;
+    return p != nullptr;
+}
+
 // Fin de la mise en place (tour 1, ou fin de combat) : ses tirages deviennent ceux du « tour 0 » du combat.
 void setup_close()
 {

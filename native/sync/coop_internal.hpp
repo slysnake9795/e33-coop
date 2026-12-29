@@ -38,6 +38,7 @@
 #include "../ui/owners_ui.hpp"
 #include "../ui/joinbutton.hpp"
 #include "../ui/ui.hpp"
+#include "balance.hpp"
 #include "builds.hpp"
 #include "coopsave.hpp"
 #include "explore.hpp"
@@ -516,6 +517,7 @@ std::string trace_frames(RC::Unreal::FFrame* f, int max_depth);
 void setup_reset(uint64_t seed, bool seeded, const std::string& source);
 void host_setup_open(bool notice);
 void client_setup_open();
+bool client_balance(std::string& out);
 void setup_close();
 void compare_setup_draws();
 void check_start_mech(const proto::StateSync& mine, const proto::StateSync& host);
