@@ -7,6 +7,9 @@
 # -ClientSet must only use turns of heroes: the fix acts at the start of the next turn. On an enemy turn the attack really differs,
 # and fakepeer.exe, unlike a real host, then waits forever for the missing defenses (seen 2026-12-28, turn 11).
 # Each hero skips every fourth turn (13 and 14 here): a hit would make the enemy change phase by itself and hide the test.
+# -Popup 20: tutorial popup test. One side reads a popup for 20 seconds, the other must wait. Four launches: host and fixed with the
+# popup pause, hostoff and off without it (-e33tutorialpause=0). In host the game keeps its first popup open, then the stand-in player
+# "reads" during a boss turn (from turn 5). In fixed the game joins that fight and keeps its own second popup open.
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -16,6 +19,7 @@ param(
     [string]$HostKick = "",             # host only, turn:spot (hero erased) or turn:spot:back, e.g. "6:2,14:2:back". Acts on another hero's turn
     [string]$ClientKick = "",           # same, joining player only
     [string]$Defeat = "",               # abandon | reserve | retry: Lune, alone with 1 HP, loses; the host answers the defeat screen, the joining game must follow
+    [int]$Popup = 0,                    # seconds a tutorial popup stays open (see above)
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
@@ -39,6 +43,10 @@ if (-not (Test-Path (Join-Path $Saves "e33coop-test\$SaveName.sav"))) { Write-Ho
 if (-not $FakePeer) { $FakePeer = Get-ChildItem $PSScriptRoot -Recurse -Filter "fakepeer.exe" | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { $_.FullName } }
 if (-not $FakePeer) { Write-Host "STOP: fakepeer.exe not found under $PSScriptRoot"; exit 1 }
 
+if ($Popup) {
+    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,hostoff,off" }
+    if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
+}
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
 New-Item -ItemType Directory -Force $batch | Out-Null
 $plan = @(@{ type = "attack"; target = 0 }) * 3 + @(@{ type = "skip" })
@@ -46,7 +54,6 @@ if ($Skill) {   # attacks until there is enough AP for the skill
     $h, $id = $Skill.Split(":")
     $plan = @(@{ hero = $h; type = "skill"; skill = $id; combo = @("success"); "else" = @{ type = "attack"; target = 0 } }, @{ hero = $RemoteHero; type = "attack"; target = 0 })
 }
-$rec = Join-Path $batch "host\recording.jsonl"
 # No BOM: the mod's JSON reader gets the raw bytes.
 function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 6)) }
 function Read-Kick([string]$text) {
@@ -62,7 +69,9 @@ function Read-Set([string]$text) {
 foreach ($stage in $Stages.Split(",")) {
     $dir = Join-Path $batch $stage
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $isHost = $stage -eq "host"
+    $isHost = $stage -like "host*"
+    $off = $stage -like "*off"
+    $rec = Join-Path $batch $(if ($Popup -and $off) { "hostoff\recording.jsonl" } else { "host\recording.jsonl" })
     $sc = [ordered]@{
         name = "coop_$stage"; save = "e33coop-test/$SaveName"; encounter = $Encounter
         timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0; immortal_heroes = $true
@@ -83,7 +92,7 @@ foreach ($stage in $Stages.Split(",")) {
         if (-not (Test-Path $rec)) { Write-Host "STOP: no recording from the host stage."; exit 1 }
         $sc.max_turns = $MaxTurns
         $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off")
-        if ($stage -eq "off") { $sc.launch_args += "-e33enemystate=0" }
+        if ($off -and -not $Popup) { $sc.launch_args += "-e33enemystate=0" }
         $sc.enemy_set = @(Read-Set $ClientSet)   # @(): a single entry must stay a list
         $sc.kicks = @(Read-Kick $ClientKick)
         $peerArgs = @("host", "--port", "7777", "--replay", $rec)
@@ -116,6 +125,19 @@ foreach ($stage in $Stages.Split(",")) {
             })
         }
     }
+    if ($Popup) {
+        # Heroes with a lot of HP: without the fix, the reading player takes every hit.
+        $sc.hero_hp = 99999
+        $sc.tutorial_hold = @(@{ n = $(if ($isHost) { 1 } else { 2 }); s = $Popup })
+        $sc.expect.tutorials_opened = ">=1"
+        $sc.expect.remote_pauses_applied = $(if ($off) { "0" } else { ">=1" })
+        if ($off) { $sc.launch_args += "-e33tutorialpause=0" }
+        if ($isHost) {
+            $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
+                actions = @(@{ type = "attack" }) * 3 + @(@{ type = "skip" }); defense = @("dodge"); reading = @{ from_turn = 5; s = $Popup; share = (-not $off) } }
+            Save-Json $script $fake
+        } elseif (-not $Defeat) { $peerArgs += @("--paced", "1") }   # the host's 20 seconds of reading must last 20 seconds here too
+    }
     $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
     if ($ExtraArgs) { $sc.launch_args += $ExtraArgs.Split(",") }
     $scenario = Join-Path $dir "scenario.json"
@@ -138,6 +160,7 @@ foreach ($stage in $Stages.Split(",")) {
     if (-not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
     $res = Join-Path $dir "result.json"
     Write-Host ("Stage '$stage' done. " + $(if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "No result written (crash, freeze or timeout)." }))
+    if ($Popup -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { $_.name -in "tutorials_opened", "remote_pauses_applied" } | ForEach-Object { Write-Host "   $(if ($_.ok) { 'OK ' } else { 'BAD' }) $($_.name): expected $($_.expected), got $($_.actual)" } }
     if ($Defeat -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { -not $_.ok } | ForEach-Object { Write-Host "   check $($_.name): expected $($_.expected), got $($_.actual)" } }
 }
 

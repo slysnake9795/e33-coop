@@ -305,6 +305,11 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     //   "ready_after_narrative": true       BattleReady retenu tant que cette scène dure (on ne lance pas un combat en pleine scène) ;
     //   "stuck_at_turn": N                  à partir du tour N : plus rien (ni tour, ni hash, ni défense), lien gardé vivant ;
     //   "defense_delay_ms": D, "defense_delay_every": K   une défense sur K envoyée D ms après la demande (propriétaire en retard).
+    //   "reading": {"from_turn": 5, "s": 20, "share": true}   au premier tour ennemi à partir de from_turn, le joueur lit une carte
+    //                                       de tutoriel s secondes : plus aucune réponse pendant ce temps (envoyées ensuite) ;
+    //                                       share : sa pause est annoncée (PauseState), comme le mod avec -e33tutorialpause=1.
+    const json::Value& reading = script["reading"];
+    double read_until = -1;   // -1 : pas encore lue
     const bool no_ready = script["no_ready"].as_bool(false);
     const bool ready_after_narr = script["ready_after_narrative"].as_bool(false);
     const json::Value& own_narr = script["narrative"];
@@ -329,6 +334,12 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     // Actions : même format que les scénarios du test runner ({hero, type, skill|item, target, combo}).
     const json::Value& actions = script["actions"];
     std::map<std::string, size_t> action_index;
+
+    // Réponse de ce joueur : retenue jusqu'à la fin de sa lecture ("reading").
+    auto reply = [&](const proto::Message& msg) {
+        if (now_s() < read_until) { later.emplace_back(read_until, msg); ++counts["replies_held"]; }
+        else lp->send(msg);
+    };
 
     uint8_t my_id = 0xFF;
     std::vector<proto::SpotOwner> owners;
@@ -445,6 +456,16 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             } else if (auto* ts = std::get_if<proto::TurnStart>(&m)) {
                 enemy_turn[ts->turn] = ts->kind == proto::ActorKind::Enemy;
                 turn_actor[ts->turn] = {ts->kind, ts->index};
+                if (reading.is_object() && read_until < 0 && ts->kind == proto::ActorKind::Enemy && ts->turn >= static_cast<uint32_t>(reading["from_turn"].as_int(5))) {
+                    const bool share = reading["share"].as_bool(true);
+                    read_until = now_s() + reading["s"].as_number(20);
+                    if (share) {
+                        lp->send(proto::PauseState{my_id, true, true});
+                        later.emplace_back(read_until, proto::PauseState{my_id, false, true});
+                    }
+                    ++counts["readings"];
+                    log.write("reading", JsonObj().add("turn", ts->turn).add("s", reading["s"].as_number(20)).add("share", share));
+                }
                 bool my_hero_turn = false;
                 for (auto& o : owners) if (ts->kind == proto::ActorKind::Hero && o.spot == ts->index && o.player_id == my_id) my_hero_turn = true;
                 if (dc.is_object() && !disconnected && counts["disconnects"] == 0 && ts->turn >= static_cast<uint32_t>(dc["at_turn"].as_int(3)) &&
@@ -614,7 +635,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                     }
                     later.emplace_back(act_at, ac);
                 } else {
-                    lp->send(ac);
+                    reply(ac);
                 }
                 ++turns_played;
             } else if (auto* dq = std::get_if<proto::DefenseRequest>(&m)) {
@@ -674,7 +695,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
                 if (at > now_s()) later.emplace_back(at, dr);
-                else lp->send(dr);
+                else reply(dr);
             } else if (auto* sh = std::get_if<proto::StateHash>(&m)) {
                 // Le faux client n'a pas d'état propre : il renvoie le hash de l'hôte ("hash_echo": false : jamais, pour
                 // tester que ses menus et aperçus suffisent à prouver qu'il est dans son tour).
@@ -684,7 +705,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                         my_turn_at[sh->turn] = now_s() + a.turn_lag;
                         later.emplace_back(now_s() + a.turn_lag, *sh);
                         ++counts["turns_lagged"];
-                    } else lp->send(*sh);
+                    } else reply(*sh);
                 }
             } else if (std::get_if<proto::BattleEnd>(&m)) {
                 ++counts["battle_ends"];

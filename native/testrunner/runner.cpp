@@ -93,6 +93,8 @@ struct Scenario {
     std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
     struct EnemySet { int turn = 1; std::vector<std::pair<std::string, int64_t>> fields; std::string buff; };
     struct Kick { int turn = 1; int spot = 0; bool back = false; bool done = false; };
+    std::vector<std::pair<int, double>> tutorial_hold;   // [{"n": 1, "s": 20}] : la n-ième carte de tutoriel reste ouverte s secondes (joueur qui lit)
+    double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
     std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
     json::Value setup;                    // {"<Héros>": {"hp": n, "shield": n, "dead": true}} : appliqué au tour 1, à l'identique sur chaque instance
@@ -147,6 +149,7 @@ struct State {
     std::map<std::string, int> metrics;       // compteurs du runner (actions par type, morts, réanimations…)
     int end_result = -1;
     double end_at = -1;
+    bool card_open = false;               // carte de tutoriel affichée : comme un vrai joueur, aucune action avant sa fermeture
     bool rewards_rolled = false;
     std::string fail_reason;
     // Exploration
@@ -262,6 +265,9 @@ bool load_scenario(const std::wstring& path, std::string& err)
         const json::Value& k = v["kicks"][i];
         s.kicks.push_back({static_cast<int>(k["turn"].as_int(1)), static_cast<int>(k["spot"].as_int(0)), k["back"].as_bool(false), false});
     }
+    s.hero_hp = v["hero_hp"].as_number(0);
+    for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
+        s.tutorial_hold.push_back({static_cast<int>(v["tutorial_hold"][i]["n"].as_int(1)), v["tutorial_hold"][i]["s"].as_number(20)});
     for (size_t i = 0; i < v["enemy_hp"].size(); ++i)
         s.enemy_hp.push_back({static_cast<int>(v["enemy_hp"][i]["turn"].as_int(1)), v["enemy_hp"][i]["pct"].as_number(100)});
     s.join = v["join"].as_bool(false);
@@ -662,18 +668,20 @@ void apply_setup()
 void tick_tutorial_card()
 {
     static double since = -1, tried_at = -1;
-    static int tries = 0;
+    static int tries = 0, seen = 0;
+    static double hold = 0;
     if (g.frame % 15 != 0) return;
-    UObject* card = nullptr;
-    std::vector<UObject*> all;
-    RC::Unreal::UObjectGlobals::FindAllOf(STR("WBP_TutorialCard_C"), all);
-    for (UObject* w : all) {
-        ue::Call c(w, STR("IsActivated"));
-        if (c && c.invoke() && c.out_bool(STR("ReturnValue"))) { card = w; break; }
-    }
+    UObject* card = game::tutorial_card();
+    g.card_open = card != nullptr;
     if (!card) { since = tried_at = -1; tries = 0; return; }
-    if (since < 0) since = g.t;
-    if (g.t - since < 1.0 || (tried_at >= 0 && g.t - tried_at < 1.5) || tries >= 12) return;
+    if (since < 0) {
+        since = g.t;
+        hold = 1.0;
+        ++seen;
+        for (auto& [n, sec] : g.sc.tutorial_hold) if (n == seen) hold = sec;
+        log().write("tr_tutorial_open", JsonObj().add("n", seen).add("hold_s", hold), g.turn);
+    }
+    if (g.t - since < hold || (tried_at >= 0 && g.t - tried_at < 1.5) || tries >= 12) return;
     tried_at = g.t;
     ++tries;
     const char* how = "deactivate";
@@ -722,7 +730,7 @@ void apply_sustain(UObject* actor)
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
             const double max = game::max_hp(h);
-            if (max > 0 && !ue::get_bool(h, STR("Dead?"))) ue::set_double(st, STR("CurrentHP"), max);
+            if (max > 0 && !ue::get_bool(h, STR("Dead?"))) ue::set_double(st, STR("CurrentHP"), g.sc.hero_hp > 0 ? g.sc.hero_hp : max);
             if (g.turn == 1) log().write("tr_immortal", JsonObj().add("hero", game::hardcoded_name(h)).add("max_hp", max), g.turn);
         }
     }
@@ -1677,7 +1685,7 @@ void tick(float dt)
                 log().write("tr_takeover_turn", JsonObj().add("actor", game::char_class(cur)), g.turn);
             }
         }
-        if (g.pending_action_at >= 0 && g.t >= g.pending_action_at && (g.pause_until > 0 || explore::remote_paused() || game::pause_menu_visible() || coop::holding())) {
+        if (g.pending_action_at >= 0 && g.t >= g.pending_action_at && (g.card_open || g.pause_until > 0 || explore::remote_paused() || game::pause_menu_visible() || coop::holding())) {
             g.pending_action_at = g.t + 0.5;
             break;
         }
