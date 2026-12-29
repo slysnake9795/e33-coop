@@ -349,7 +349,8 @@ static void test_state_parts()
     // Fin de partie : plus de 64 pictos par héros (tout le message était refusé avant) ; au-delà de la limite, liste coupée.
     for (size_t count : {size_t{65}, size_t{100}, size_t{proto::kMaxBuffs}, size_t{proto::kMaxBuffs} + 40}) {
         proto::StateSync st = neu; st.initiative_known = true; st.details_known = true;
-        st.units.assign(4, st.units[0]);
+        const proto::UnitState one = st.units[0];   // a copy: assign() may free the list it would be reading from (random failure, 2026-12-29)
+        st.units.assign(4, one);
         for (auto& u : st.units) for (size_t i = 0; i < count; ++i) u.buffs.push_back({"BP_LU_Picto" + std::to_string(i) + "_C", 1, 0, true});
         for (size_t i = 0; i < 300; ++i) st.class_paths.emplace_back("BP_LU_Picto" + std::to_string(i) + "_C", "/Game/X/Y" + std::to_string(i));
         wire::Writer w; proto::encode(st, w);
