@@ -14,7 +14,7 @@
 # -Balance: the plain fight, then the same against one boss (boss-host, boss-client; boss2-... for the second name in -GroupEncounter), to see the stronger enemies for four heroes:
 # their HP, speed and attack before and after, and the extra enemy, the same on both sides.
 # -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, Ice Lance): each must come on,
-# the same on both sides. Heroes always have 9 AP, and enemies' break bars are full on Gustave's turns so that Overcharge breaks.
+# the same on both sides. Boss launches (-Balance -Stages) are played as usual. Heroes always have 9 AP, and enemies' break bars are full on Gustave's turns so that Overcharge breaks.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -286,7 +286,7 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
-        if ($HeroSkills) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 9; $sc.fill_break = "Frey" }
+        if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 9; $sc.fill_break = "Frey" }
         if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[$(if ($stage -match "^boss(\d)") { [int]$Matches[1] - 1 } else { 0 })]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         $defNow = $defPlan
@@ -298,7 +298,7 @@ try {
             $script = Join-Path $dir "fakeclient.json"
             $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
                 actions = @(@{ type = "attack" }); defense_turns = $defNow }
-            if ($HeroSkills) { $fake.actions = @($skillActs | Where-Object { $_.hero -in "Lune", "Sciel" }) }
+            if ($HeroSkills -and -not $boss) { $fake.actions = @($skillActs | Where-Object { $_.hero -in "Lune", "Sciel" }) }
             if ($Gauntlet) {
                 $fake.moves_from = $sc.moves_from; $fake.moves_next = $sc.moves_next
                 $fake.moves = @($moveList | ForEach-Object { @{ Lune = $_.Lune; Sciel = $_.Sciel } })
@@ -420,7 +420,7 @@ try {
         $def = @(& $ev '"ev":"coop_defense_(local|imposed)"')
         $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
         $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
-        if ($HeroSkills) { Show-HeroSkills $ev $turns $def }
+        if ($HeroSkills -and -not $boss) { Show-HeroSkills $ev $turns $def }
         if (-not $Gauntlet -and -not $boss -and -not $Balance -and -not $HeroSkills) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
         $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
         $out = @($team | Where-Object { $_.data.need -gt 1.01 })
