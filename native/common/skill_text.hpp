@@ -1,7 +1,6 @@
 // Puts a co-op effect into the game's own description of a skill, without the game, so that it can be tested alone. Used by ui/skill_texts.cpp.
 #pragma once
 
-#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -19,18 +18,6 @@ inline std::string with_effect(std::string game, std::string_view word, std::str
             }
     while (!game.empty() && (game.back() == '\n' || game.back() == '\r' || game.back() == ' ')) game.pop_back();
     return game + "\n" + std::string(line);
-}
-
-// The game's own coloured word in one of its texts, tag and all: the first <keyword id="...">...</> around one of "words". "": none.
-inline std::string keyword_of(std::string_view text, std::initializer_list<std::string_view> words)
-{
-    for (size_t at = text.find("<keyword "); at != std::string_view::npos; at = text.find("<keyword ", at + 1)) {
-        const size_t open = text.find('>', at), end = text.find("</>", at);
-        if (open == std::string_view::npos || end == std::string_view::npos || end < open) continue;
-        const std::string_view inner = text.substr(open + 1, end - open - 1);
-        for (auto w : words) if (inner.find(w) != std::string_view::npos) return std::string(text.substr(at, end + 3 - at));
-    }
-    return {};
 }
 
 } // namespace e33::skill_text

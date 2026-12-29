@@ -228,11 +228,6 @@ static void test_hero_skills()
         CHECK(with_effect("5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</>", "Critical Hits", "and X", "L.") == "5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</> and X" && with_effect("Consumes A\nNext", "Consumes", "and X", "L.") == "Consumes A and X\nNext");
         CHECK(with_effect("Can Break.\r\n", "", "", "L.") == "Can Break.\nL." && with_effect("Bricht.", "Consumes", "and X", "L.") == "Bricht.\nL.");
     }
-    {   // the game's own coloured word out of one of its texts
-        using e33::skill_text::keyword_of;
-        CHECK(keyword_of("Heals <keyword id=\"A\">allies</>. Applies <keyword id=\"B\">Regen</> for 3 turns.", {"Regen", "Régén"}) == "<keyword id=\"B\">Regen</>");
-        CHECK(keyword_of("Heals allies. Applies Regen.", {"Regen"}).empty() && keyword_of("<keyword id=\"B\">Regen", {"Regen"}).empty() && keyword_of("", {"Regen"}).empty());
-    }
     using namespace e33::hero_skills;
     using V = std::vector<int>;
     // Seen in the logs of 2026-12-29.

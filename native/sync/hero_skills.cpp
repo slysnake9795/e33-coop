@@ -15,7 +15,9 @@
 // a stain spent, an enemy's choice), so nothing is sent.
 #include "hero_skills.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <deque>
 #include <map>
 #include <set>
 #include <string>
@@ -36,6 +38,7 @@ namespace e33::hero_skills {
 
 namespace {
 
+constexpr double kMayhemGap = 0.1;   // seconds between the hits that Mayhem adds: the game's own are 0.3 to 0.4 apart, and its turn ends 1.5 after the last
 constexpr double kCritPoints = 25;   // the game's roll goes from 0 to 100
 const char* const kShell = "BP_BattleBuff_Defense15_C";          // the game's Shell (logs of 2026-12-29)
 const char* const kGreaterShell = "BP_BattleBuff_GreaterShell_C";   // what a picto turns it into; the game then refuses the plain one
@@ -55,9 +58,16 @@ struct Fight {
     bool healed = false;            // Regen given for this skill
     std::vector<int> stains_at_start;   // Mayhem: the stains when the skill was chosen
     int mayhem = 0;                 // Fire, Ice, Lightning, Earth or Light: four of them spent by this Mayhem
-    int hits = 0, own_hits = 0, landed = 0;   // Mayhem with Lightning: how many it makes, the game's own so far, all so far
+    int own_hits = 0;               // the game's own hits of this Mayhem so far: one per Stain, and each takes its Stain just before
+    UObject* changed = nullptr;     // the damage of its last hit, and the multiplier it was given
+    double mult = 0;
+    bool finished = false;          // what comes with the last of them is done
+    UObject* target = nullptr;      // (stats) hit by this Mayhem
+    int hits = 0, landed = 0, planned = 0, brought_two = 0, bonus = 0;   // Mayhem with Lightning: how many it is to make, all so far, added ones, critical ones that bring two, those
+    std::deque<int> to_come;        // its added hits still to come, kinds as in "adding"
+    std::wstring builder;           // path of the damage they repeat: the game may have thrown it away in between
+    double next_hit = 0;
     int adding = 0;                 // inside a hit that Mayhem added: 1, or 2 for one that a critical hit brought
-    bool target_stunned = false;    // by Mayhem with Light
     std::set<int> raised;           // spots of the fallen heroes that Mayhem raised, until the next turn starts
     bool burned = false;            // Mayhem gave its Burn
     bool doubled = false;           // Burn doubled by this skill
@@ -378,7 +388,7 @@ void ally_shell()
 
 // ---- Healing Light
 
-// The game's Regen. PartyMax's copy of the battle manager names the class; its folder comes from the asset registry.
+// The game's Regen: BP_BattleBuff_Regen_C, from its list of statuses (build 72 logs).
 const std::string& regen_class()
 {
     static std::string cls;
@@ -386,7 +396,7 @@ const std::string& regen_class()
     if (!looked) {
         looked = true;
         game::find_status_classes();
-        cls = game::status_class_like("RecoverHPOnNewTurn");
+        cls = game::status_class_like("Regen");
         log().write("hs_regen_class", JsonObj().add("class", cls), turn());
     }
     return cls;
@@ -457,7 +467,7 @@ void mayhem_ice()
 {
     game::ModCall mod;
     for (UObject* e : game::enemies()) give_stun(e);
-    ue::Call again(game::stats(game::find_unit(true, g.actor)), STR("Force_Play_Again"));   // the game's own second turn
+    ue::Call again(game::stats(game::find_unit(true, g.actor)), STR("Force Play Again"));   // the game's own second turn
     if (again) again.set_bool(STR("ShouldPlayTooltip"), true).set_bool(STR("PreventChainedPlayAgain"), false).invoke();
     log().write("hs_second_turn", JsonObj().add("ok", again && again.out_bool(STR("HasAppliedForcePlayAgain"))).add("found", static_cast<bool>(again)), turn());
 }
@@ -482,9 +492,12 @@ void mayhem_damage(UObject* builder, int to, double times)
 {
     const double had = ue::get_double(builder, STR("FinalDamageMultiplier"));
     const int64_t element = ue::get_int(builder, STR("AttackElement"));
-    if (had > 0) ue::set_double(builder, STR("FinalDamageMultiplier"), had * times);
+    const bool done = builder == g.changed && std::abs(had - g.mult) < 1e-6;   // the game may use one for all its hits: raised only once
+    if (had > 0 && !done) ue::set_double(builder, STR("FinalDamageMultiplier"), had * times);
+    g.changed = builder;
+    g.mult = ue::get_double(builder, STR("FinalDamageMultiplier"));
     if (element != to) ue::set_int(builder, STR("AttackElement"), to);
-    log().write("hs_mayhem_hit", JsonObj().add("mult_before", had).add("mult", ue::get_double(builder, STR("FinalDamageMultiplier"))).add("element_before", element).add("element", ue::get_int(builder, STR("AttackElement")))
+    log().write("hs_mayhem_hit", JsonObj().add("again", done).add("mult_before", done ? had / times : had).add("mult", ue::get_double(builder, STR("FinalDamageMultiplier"))).add("element_before", element).add("element", ue::get_int(builder, STR("AttackElement")))
                                      .add("power", ue::get_double(builder, STR("AttackPowerMultiplier"))), turn());
 }
 
@@ -495,30 +508,47 @@ void mayhem_lightning()
     give_ap(99);
 }
 
-// After a hit of the game's own: the ones that Mayhem adds. All at that moment, so that both PCs roll their critical hits in the same order.
-void mayhem_more_hits(UObject* builder, UObject* enemy, bool critical)
+double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// The next added hit. They come one by one so that they can be seen, but always in the same order between the game's own hits (those wait for
+// them, see the hook), so that both PCs roll their critical hits in the same order.
+void mayhem_next_hit()
 {
-    const int own = ++g.own_hits;
-    ++g.landed;
-    int crits = critical;
-    auto hit = [&](int kind) {   // false: the enemy is down, or the game refused
-        ue::Call c(builder, STR("DealDamages"));
-        if (!c || game::is_dead_fast(enemy)) return false;
+    const int kind = g.to_come.front();
+    g.to_come.pop_front();
+    UObject* enemy = ue::component_owner(g.target);
+    if (!enemy || game::is_dead_fast(enemy)) { g.to_come.clear(); return; }
+    UObject* builder = ue::find_object(g.builder.c_str());
+    ue::Call c(builder, STR("DealDamages"));
+    const double before = ue::get_double(g.target, STR("CurrentHP"));
+    if (c) {
         g.adding = kind;
         c.invoke();
         g.adding = 0;
-        UObject* damages = c.out_object(STR("BattleDamages"));
-        if (!damages || !c.out_bool(STR("HasHit"))) return false;
-        ++g.landed;
-        if (kind == 1 && ue::get_bool(damages, STR("IsCriticalHit"))) ++crits;   // the ones a critical hit brought bring no others
-        return true;
-    };
-    int planned = 0, bonus = 0;
-    const int want = mayhem_added(g.hits, own);
-    while (planned < want && hit(1)) ++planned;
-    while (bonus < 2 * crits && hit(2)) ++bonus;
-    log().write("hs_mayhem_hits", JsonObj().add("of", g.hits).add("own", own).add("want", want).add("added", planned).add("crits", crits).add("bonus", bonus).add("landed", g.landed)
-                                      .add("enemy_down", game::is_dead_fast(enemy)).add("ok", game::is_dead_fast(enemy) || (planned == want && bonus == 2 * crits)), turn());
+    }
+    UObject* damages = c ? c.out_object(STR("BattleDamages")) : nullptr;
+    const bool hit = damages && c.out_bool(STR("HasHit")), critical = hit && ue::get_bool(damages, STR("IsCriticalHit"));
+    if (UObject* skill = hit ? builder->GetOuterPrivate() : nullptr) {   // the skill's own flash; "adding" keeps the hooks out of it
+        ue::Call flash(skill, STR("FX_ImpactThunder"));
+        g.adding = kind;
+        if (flash) flash.invoke();
+        g.adding = 0;
+    }
+    if (hit) { ++g.landed; ++(kind == 1 ? g.planned : g.bonus); }
+    if (critical && kind == 1) { ++g.brought_two; g.to_come.insert(g.to_come.end(), 2, 2); }   // the ones a critical hit brought bring no others
+    log().write("hs_mayhem_added", JsonObj().add("kind", kind).add("found", builder != nullptr).add("hit", hit).add("critical", critical).add("before", before).add("after", ue::get_double(g.target, STR("CurrentHP"))), turn());
+}
+
+void mayhem_all_hits() { while (!g.to_come.empty()) mayhem_next_hit(); }
+
+void mayhem_more_hits(UObject* builder, bool critical)
+{
+    ++g.landed;
+    const std::string full = ue::full_name(builder);   // "Class /Game/…"
+    g.builder = ue::from_utf8(full.substr(full.find(' ') + 1));
+    g.to_come.insert(g.to_come.end(), static_cast<size_t>(mayhem_added(g.hits, g.own_hits)), 1);
+    if (critical) { ++g.brought_two; g.to_come.insert(g.to_come.end(), 2, 2); }
+    g.next_hit = seconds() + kMayhemGap;
 }
 
 void mayhem_earth()
@@ -563,25 +593,44 @@ void mayhem_light()
     }
 }
 
-// Mayhem takes all stains, maybe not the way the other skills do: looked at when they are taken and again at each hit.
-void mayhem_check(UObject* hero)
+// At the first hit. Mayhem takes all Stains, but one by one, each just before its hit (build 72 logs), so what it is follows from the ones it started with.
+void mayhem_begin(UObject* hero)
 {
-    if (g.skill != kMayhem || g.mayhem || !hero || game::spot(hero) != g.actor) return;
-    const auto after = stains(hero), used = spent(g.stains_at_start, after);
-    g.mayhem = mayhem_element(used);
+    if (g.mayhem || g.own_hits > 1) return;
+    g.mayhem = mayhem_element(g.stains_at_start);
     if (!g.mayhem) return;
-    log().write("hs_mayhem", JsonObj().add("element", g.mayhem).add("before", text(g.stains_at_start)).add("after", text(after)), turn());
-    if (g.mayhem == Ice) mayhem_ice();
+    log().write("hs_mayhem", JsonObj().add("element", g.mayhem).add("before", text(g.stains_at_start)).add("now", text(stains(hero))), turn());
     if (g.mayhem == Lightning) mayhem_lightning();
     if (g.mayhem == Earth) mayhem_earth();
     if (g.mayhem == Light) mayhem_light();
+}
+
+// With the last hit (or at the end of the turn, if there were fewer): a Stun before that could keep the skill itself from breaking the enemy.
+void mayhem_finish()
+{
+    if (!g.mayhem || g.finished) return;
+    g.finished = true;
+    if (g.mayhem == Ice) mayhem_ice();
+    if (g.mayhem == Light && g.target) give_stun(ue::component_owner(g.target));
+}
+
+void mayhem_turn_end()
+{
+    if (g.skill != kMayhem || !g.mayhem) return;
+    mayhem_all_hits();
+    mayhem_finish();
+    if (g.mayhem == Lightning) {
+        const bool down = !g.target || game::is_dead_fast(ue::component_owner(g.target));
+        log().write("hs_mayhem_hits", JsonObj().add("of", g.hits).add("own", g.own_hits).add("added", g.planned).add("crits", g.brought_two).add("bonus", g.bonus).add("landed", g.landed).add("enemy_down", down)
+                                          .add("ok", down || (g.own_hits + g.planned == g.hits && g.bonus == 2 * g.brought_two)), turn());
+    }
+    g.mayhem = 0;
 }
 
 // ----
 
 void stains_spent(UObject* hero)
 {
-    mayhem_check(hero);
     const auto after = stains(hero), used = spent(g_before, after);
     const bool effect = g.actor == game::spot(hero) && stain_effect(g.skill, used);
     if (!used.empty() || !g.skill.empty())
@@ -609,7 +658,12 @@ void tick()
         damages_done = g_damages_class;
         bus.pre(g_damages_class + L":RollCriticalHit", [](HookCtx& ctx, UFunction*) { before_crit_roll(ctx.Context); });
     }
-    if (!on() || g.looked) return;
+    const bool playing = on();
+    if (playing && !g.to_come.empty() && !g.adding && seconds() >= g.next_hit) {
+        g.next_hit = seconds() + kMayhemGap;
+        mayhem_next_hit();
+    }
+    if (!playing || g.looked) return;
     g.looked = true;
     if (!damages_done.empty()) bus.recheck(damages_done + L":RollCriticalHit");
     for (UObject* h : game::players()) {
@@ -647,8 +701,10 @@ void init(HookBus& bus)
         g.actor = game::spot(cur);
         g.skill = ue::get_name_string(bm, STR("SelectedSecondaryAction"));
         g.targets.clear();
-        g.healed = g.doubled = g.burned = g.target_stunned = false;
-        g.mayhem = g.hits = g.own_hits = g.landed = g.adding = 0;
+        g.healed = g.doubled = g.burned = g.finished = false;
+        g.mayhem = g.hits = g.own_hits = g.landed = g.planned = g.brought_two = g.bonus = g.adding = 0;
+        g.target = g.changed = nullptr;
+        g.to_come.clear();
         g.stains_at_start = g.skill == kMayhem ? stains(cur) : std::vector<int>{};
         g.sure = 0;
         if (g.skill != kHealingLight) return;
@@ -661,6 +717,7 @@ void init(HookBus& bus)
         for (UObject* t : to) if (t && game::is_player(t)) { g.targets.push_back(game::stats(t)); names += (names.empty() ? "" : " ") + game::char_class(t); }
         log().write("hs_heal_targets", JsonObj().add("targets", names), turn());
     });
+    bus.pre(fn(game::path::BattleChar, L"OnTurnEnded"), [](HookCtx& ctx, UFunction*) { if (g.skill == kMayhem && on() && game::is_player(ctx.Context) && game::spot(ctx.Context) == g.actor) mayhem_turn_end(); });
     bus.post(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx& ctx, UFunction*) {
         if (!on() || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) return;
         for (int spot : g.raised) {
@@ -683,7 +740,10 @@ void init(HookBus& bus)
         UObject* who = ue::component_owner(ctx.Context);
         UObject* attacker = ue::component_owner(game::damage_source_character(builder));
         if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || game::spot(attacker) != g.actor) return;
-        mayhem_check(attacker);
+        mayhem_all_hits();   // the added ones of the hit before this one that are still to come
+        ++g.own_hits;
+        g.target = ctx.Context;
+        mayhem_begin(attacker);
         if (g.mayhem == Fire) mayhem_damage(builder, Fire, kMayhemVeryHigh);
         if (g.mayhem == Lightning) mayhem_damage(builder, Lightning, mayhem_share(g.hits));
         if (g.mayhem == Earth) mayhem_damage(builder, Earth, 1);
@@ -699,8 +759,8 @@ void init(HookBus& bus)
         if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || game::spot(attacker) != g.actor) return;
         if (g.skill == kImmolation && g.hit.insert(ctx.Context).second) mark_burning();
         if (g.mayhem == Fire) mayhem_burn(ctx.Context);
-        if (g.mayhem == Light && !g.target_stunned) { g.target_stunned = true; give_stun(who); }
-        if (g.mayhem == Lightning) mayhem_more_hits(ue::read_param_object(ctx, f, STR("DamageBuilder")), who, ue::get_bool(damages, STR("IsCriticalHit")));
+        if (g.mayhem == Lightning) mayhem_more_hits(ue::read_param_object(ctx, f, STR("DamageBuilder")), ue::get_bool(damages, STR("IsCriticalHit")));
+        if (g.own_hits >= kMayhemOwnHits) mayhem_finish();
         if (g.skill == kThermalTransfer) { g.hit.insert(ctx.Context); if (g.stain_effect) double_burn(ctx.Context); }
         if ((g.skill == kThunderfall || g.skill == kElectrify) && g.stain_effect && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; give_ap(1); }
         if (g.skill == kLumiereAssault && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_shield(); }

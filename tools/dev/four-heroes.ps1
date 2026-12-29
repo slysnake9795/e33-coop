@@ -179,7 +179,7 @@ function Show-Mayhem($ev, $turns, $def, $kind) {
         $good = { param($list) $list.Count -and -not @($list | Where-Object { -not $_.data.ok }).Count }
         if ($k -ne "ice") {
             $h = @(& $in "hs_mayhem_hit")
-            & $say ($h.Count -and -not @($h | Where-Object { $_.data.element -ne $el }).Count) "   the game's own hits: $($h.Count), as $k, damage times $(@($h | ForEach-Object { [math]::Round($_.data.mult / $_.data.mult_before, 2) } | Sort-Object -Unique) -join ', ')"
+            & $say ($h.Count -eq 4 -and -not @($h | Where-Object { $_.data.element -ne $el }).Count) "   the game's own hits: $($h.Count), as $k, damage times $(@($h | ForEach-Object { [math]::Round($_.data.mult / $_.data.mult_before, 2) } | Sort-Object -Unique) -join ', ')"
         }
         if ($k -eq "fire") {
             $b = @(& $in "hs_mayhem_burn")
@@ -197,7 +197,7 @@ function Show-Mayhem($ev, $turns, $def, $kind) {
         }
         if ($k -eq "lightning") {
             $h = @(& $in "hs_mayhem_hits"); $extra = [int](@($h | ForEach-Object { $_.data.bonus } | Measure-Object -Sum)[0].Sum)
-            & $say ((& $good $h) -and $h[-1].data.landed -eq $h[-1].data.of + $extra) "   $(if ($h) { "$($h[-1].data.landed) hits: $($h[-1].data.of) planned and $extra from critical hits" } else { 'no hits' })"
+            & $say ((& $good $h) -and $h[-1].data.landed -eq $h[-1].data.of + $extra) "   $(if ($h) { "$($h[-1].data.landed) hits: $($h[-1].data.of) planned ($($h[-1].data.own) of the game's own) and $extra from $($h[-1].data.crits) critical hits" } else { 'no hits' })"
             $ap = @(& $in "hs_full_ap")
             & $say (@($ap | Where-Object { -not (@("$($_.data.after)".Split(" ")) -notmatch ":9$") }).Count) "   AP of everybody (spot:AP): $(@($ap | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')"
         }
@@ -211,7 +211,7 @@ function Show-Mayhem($ev, $turns, $def, $kind) {
             $down = @(& $ev '"ev":"tr_light_down"' | Where-Object { $_.data.dead })
             & $say ($down.Count -and (& $good $up)) "   fallen first: $($down.Count), standing again at the next turn: $(@($up | Where-Object { $_.data.ok }).Count)"
             & $say (& $good $hp) "   health: $(@($hp | ForEach-Object { "$(& $who $_.data.hero) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after)) of $([math]::Round($_.data.max))" }) -join ', ')"
-            & $say (& $good $st) "   target Stunned: $(@($st | Where-Object { $_.data.ok }).Count) times"
+            & $say ((& $good $st) -and -not $st[0].data.had) "   target Stunned by it: $(@($st | Where-Object { $_.data.ok }).Count) times"
         }
     }
     $lost = @(& $ev '"ev":"tr_enemy_heal"')
@@ -349,7 +349,7 @@ try {
         $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
         $useActs = $skillActs
         if ($only -eq "skills") { $useActs = @($skillActs | Where-Object { $_.skill -ne "Mayhem" }) + @(@{ hero = "Lune"; type = "skill"; skill = "Electrify"; combo = @("perfect", "success") }) }
-        elseif ($only) { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" }) + @("Mayhem", "Immolation" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
+        elseif ($only) { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Mayhem", "Immolation" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
         if (-not $old -and (Test-Path $dir)) { Remove-Item $dir -Recurse -Force }
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -388,7 +388,7 @@ try {
                 $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(2))
             } else {
                 $n = @{ fire = 2; ice = 3; lightning = 4; earth = 5; light = 7 }[$only]
-                $sc.sure_crits = @($(if ($only -eq "lightning") { "Mayhem" } else { "None" })); $sc.learn = @(& $asset "Mayhem"); $sc.Remove("unequip")
+                $sc.sure_crits = @($(if ($only -eq "lightning") { "Mayhem" } else { "None" })); $sc.learn = @(& $asset "Mayhem"); $sc.Remove("unequip"); $sc.Remove("fill_break")   # no Overcharge: a Break would Stun the target before Mayhem does
                 $sc.lune_stains = @(, @($n, $n, $n, $n))
                 if ($only -ne "light") { $sc.Remove("light_down") }
             }

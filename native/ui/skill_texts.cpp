@@ -82,17 +82,6 @@ std::string text_of(UObject* skill, const wchar_t* field)
     return read(Bytes(at, at + prop->GetSize()));
 }
 
-// A status as the game writes it (colour, icon, language), taken from a skill of the game that gives it: Revitalization, Guard Up.
-std::string status_word(const std::string& key)
-{
-    const bool regen = key == "skill_healing_light";
-    if (!regen && key != "skill_earth_rising" && key != "skill_mayhem") return {};
-    UObject* s = ue::find_object(regen ? L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Revitalization.DA_Skill_Lune_Revitalization" : L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_GuardUp.DA_Skill_Maelle_GuardUp");
-    const std::string t = s ? text_of(s, L"Description") : std::string();
-    const std::string w = regen ? skill_text::keyword_of(t, {"Regen", "regen", "Régén", "régén"}) : skill_text::keyword_of(t, {"Shell", "Carapace"});
-    return w.empty() ? ui::text(regen ? "regen" : "shell") : w;
-}
-
 void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
 {
     FProperty* prop = ue::prop(skill, field);
@@ -112,10 +101,9 @@ void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     }
     const std::string game = read(s.game);   // in the game's language of the moment
     if (game.empty()) return;
-    const std::vector<std::string> args = {status_word(e.key)};
-    // Mayhem's five lines and all of the game's own don't fit the box in a fight: there only the game's first line stays. The skill menu shows all.
-    const bool first_only = std::string_view(e.key) == "skill_mayhem" && std::wstring_view(field) == L"ShortDescription";
-    const std::string want = skill_text::with_effect(first_only ? game.substr(0, game.find_first_of("\r\n")) : game, ui::text(std::string(e.key) + "_word"), ui::text(std::string(e.key) + "_join", args), ui::text(std::string(e.key) + "_line", args));
+    // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
+    const std::string key = e.key, line = ui::text(key + "_line");
+    const std::string want = key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
     if (ours_in && s.shown == want) return;
     const Bytes made = make(want);
     if (made.size() != n) return;
