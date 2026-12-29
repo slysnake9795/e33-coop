@@ -227,6 +227,8 @@ struct Battle {
     int enemy_hit_logs = 0;                                // diagnostic : coups reçus par les héros journalisés (coop_enemy_hit)
     std::set<std::string> ai_classes;                      // classes d'ennemis dont PerformActionByAI est accroché
     int stat_logs = 0;
+    struct FreshBuff { proto::Unit unit; std::string cls; double at = 0; };
+    std::vector<FreshBuff> fresh_buffs;                    // client : statuts posés par le jeu d'ici, instant compris (voir keep_early_buffs)
     int kick_logs = 0;
     uint32_t ai_hooks_turn = 0;
     bool skill_scan = false;                               // compétence lancée : son script est peut-être nouveau
@@ -277,6 +279,7 @@ struct SetupDraws {
     double opened_at = 0;
     int traced = 0;
     int natural_logs = 0;
+    bool pictos_timeout = false;                           // client : état du tour 1 de l'hôte attendu en vain avant les pictos
     std::map<uint32_t, uint16_t> rank;                     // flux -> rang du prochain tirage
     std::map<uint64_t, double> draws;                      // (flux << 16 | rang) -> valeur
     std::map<uint32_t, std::string> names;
@@ -329,6 +332,7 @@ struct State {
     bool turn_align = true;                                // hôte : démarrage synchronisé des tours ennemis (-e33turnalign=0 : coupé, D28)
     bool enemy_done = true;                                // fin d'action ennemie publiée et utilisée (-e33enemydone=0 : coupé, D36)
     bool enemy_state = true;                               // client : état propre des ennemis repris de l'hôte (-e33enemystate=0 : coupé)
+    bool start_pictos = true;                              // client : pictos de l'hôte donnés dès l'équipement de début de combat (-e33startpictos=0 : au tour 1, comme avant)
     bool buff_detail = true;                               // client : détail des statuts et pictos repris de l'hôte, réparation en plusieurs passes (-e33buffdetail=0 : coupé)
     bool engine_rand = true;                               // rand() du moteur fixé avant les choix au hasard des ennemis (-e33enginerand=0 : coupé)
     double barrier_battle_since = -1;                      // diagnostic : barrière tenue pendant un combat engagé (depuis)
@@ -526,6 +530,7 @@ void host_turn_start(UObject* actor);
 void perturb_state();
 void perturb_end();
 void client_turn_finish(UObject* actor);
+void give_start_pictos(UObject* hero, UObject* stats);
 UObject* turn_deps();
 void dep_solve(const char* why);
 void client_turn_start(UObject* actor);

@@ -346,6 +346,52 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
     return out;
 }
 
+// Client, équipement de début de combat d'un héros : pictos de l'hôte absents ici ajoutés, ceux d'ici en trop retirés. Au tour 1
+// (réparation), c'est trop tard : leurs effets de début de combat sont passés (coût des compétences, marque remise… 2026-12-28).
+// L'état du tour 1 de l'hôte les porte ; il ne dépend d'aucune réponse d'ici, et le tour 1 l'attendrait de toute façon.
+void give_start_pictos(UObject* hero, UObject* st)
+{
+    if (s.role != Role::Client || !s.start_pictos || !s.accepted || s.ended || !hero || !st || !game::is_player(hero) || !on_game_thread()) return;
+    if (!s.setup.open || !s.setup.bm_started || s.now - s.setup.opened_at > 120.0) return;   // héros arrivé en plein combat (réserve…)
+    const bool announced = s.pending_start || (s.early_start && s.now - s.early_start_at < 30.0)
+        || (s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && !s.battle.finalized);
+    if (!announced) return;
+    // BattleStart reçu : s.battle est celui de ce combat (remis à zéro). Avant, il est encore celui du combat précédent.
+    auto ready = [] { return s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && s.battle.host_sync.count(1) > 0; };
+    const double from = s.now;
+    if (!ready() && (s.setup.pictos_timeout || !wait_for("start_pictos", ready, 5.0))) {
+        s.setup.pictos_timeout = true;
+        bump("start_pictos_timeouts");
+        log().write("coop_start_pictos", JsonObj().add("hero", game::char_class(hero)).add("why", "host state not received"));
+        return;
+    }
+    const proto::StateSync& host = s.battle.host_sync[1];
+    const proto::UnitState* hu = nullptr;
+    for (auto& u : host.units) if (u.unit.kind == proto::ActorKind::Hero && u.cls == game::char_class(hero)) hu = &u;
+    if (!hu) return;
+    for (auto& [c, p] : host.class_paths) game::note_class_path(c, p);
+    auto picto = [](const std::string& cls) { return cls.rfind("BP_LU_", 0) == 0; };
+    std::map<std::string, std::vector<UObject*>> mine;
+    for (auto& b : game::buffs(st)) if (picto(b.cls)) mine[b.cls].push_back(b.instance);
+    int had = 0, added = 0, removed = 0, failed = 0;
+    for (auto& [c, v] : mine) had += static_cast<int>(v.size());
+    std::string names, errors;
+    std::map<std::string, size_t> seen;
+    for (auto& w : hu->buffs) {
+        if (!picto(w.cls) || ++seen[w.cls] <= mine[w.cls].size()) continue;
+        std::string err;
+        if (game::add_buff(st, w.cls, w.stacks, w.turns, w.permanent, err)) { ++added; names += (names.empty() ? "" : " ") + w.cls; }
+        else { ++failed; errors += (errors.empty() ? "" : " ; ") + err; }
+    }
+    for (auto& [c, v] : mine)
+        for (size_t i = seen.count(c) ? seen[c] : 0; i < v.size(); ++i) { if (game::remove_buff(st, v[i])) { ++removed; names += " -" + c; } else ++failed; }
+    bump("start_pictos_added", added);
+    bump("start_pictos_removed", removed);
+    bump("start_pictos_failed", failed);
+    log().write("coop_start_pictos", JsonObj().add("hero", game::char_class(hero)).add("had", had).add("added", added).add("removed", removed)
+                                         .add("failed", failed).add("waited_s", s.now - from).add("names", names).add("errors", errors));
+}
+
 void client_turn_finish(UObject* actor)
 {
     auto& b = s.battle;
@@ -384,9 +430,22 @@ void client_turn_finish(UObject* actor)
     if (!s.buff_detail) b.host_sync[b.turn].details_known = false;   // -e33buffdetail=0 : comme avant
     if (!s.enemy_state)   // -e33enemystate=0 : comme avant, l'état propre des ennemis n'est pas suivi
         for (auto& u : b.host_sync[b.turn].units) if (u.unit.kind == proto::ActorKind::Enemy) u.mech.clear();
-    const proto::StateSync& host = b.host_sync[b.turn];
+    proto::StateSync& host_state = b.host_sync[b.turn];
     // Comparaison au même instant que l'hôte (début du tour) : photo prise alors si la vérification est différée.
     const proto::StateSync mine = deferred ? b.dep_start : sync::snapshot(b.id, b.turn);
+    // Statut posé ici dans les derniers instants du tour précédent, pas encore chez l'hôte : gardé. S'il n'arrive pas chez lui,
+    // il est retiré au tour suivant.
+    std::vector<std::pair<proto::Unit, std::string>> fresh;
+    if (s.buff_detail) for (auto& x : b.fresh_buffs) if (x.at <= b.turn_started_at && b.turn_started_at - x.at < 0.5) fresh.emplace_back(x.unit, x.cls);
+    std::erase_if(b.fresh_buffs, [&](const Battle::FreshBuff& x) { return x.at <= b.turn_started_at; });
+    const uint64_t announced = sync::hash(host_state, au);
+    const proto::StateSync original = fresh.empty() ? proto::StateSync{} : host_state;
+    const int early = fresh.empty() ? 0 : sync::keep_early_buffs(mine, host_state, fresh);
+    if (early) {
+        bump("early_buffs_kept", early);
+        log().write("coop_early_buffs_kept", JsonObj().add("count", early).raw("diff", sync::diff(mine, original)), b.turn);
+    }
+    const proto::StateSync& host = host_state;
     if (b.turn == 1) check_start_mech(mine, host);
     // Hash annoncé (StateHash) : sans les zones de visée libre, comparable avec tout pair. Contrôle et réparation : avec
     // elles quand les deux états les portent (D37).
@@ -437,6 +496,7 @@ void client_turn_finish(UObject* actor)
         log().write("coop_resync", JsonObj().raw("diff", sync::diff(mine, host)).raw("repaired", sync::repair_json(r)).add("deferred", deferred)
                                        .add("passes", passes).add("fixed", fixed).raw("remaining", fixed ? "[]" : sync::diff(after, target)), b.turn);
     }
+    if (early && h == host_hash) { h = announced; hashed = original; }   // même état, à l'effet de réanimation près : hash de l'hôte annoncé
     b.dep_start = {};
     b.local_hash[b.turn] = h;
     b.hashed_state[b.turn] = std::move(hashed);

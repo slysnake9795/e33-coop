@@ -307,6 +307,25 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
     return st;
 }
 
+int keep_early_buffs(const proto::StateSync& local, proto::StateSync& host, const std::vector<std::pair<proto::Unit, std::string>>& fresh)
+{
+    int kept = 0;
+    for (auto& [unit, cls] : fresh) {
+        const auto* lu = find(local, unit);
+        if (!lu) continue;
+        for (auto& hu : host.units) {
+            if (hu.unit.kind != unit.kind || hu.unit.spot != unit.spot || hu.dead != lu->dead) continue;
+            auto is_cls = [&](const proto::BuffState& b) { return b.cls == cls; };
+            const auto mine = std::count_if(lu->buffs.begin(), lu->buffs.end(), is_cls), theirs = std::count_if(hu.buffs.begin(), hu.buffs.end(), is_cls);
+            if (mine != 1 || theirs != 0) continue;   // plusieurs instances : on ne sait pas laquelle, réparation normale
+            hu.buffs.push_back(*std::find_if(lu->buffs.begin(), lu->buffs.end(), is_cls));
+            std::sort(hu.buffs.begin(), hu.buffs.end(), buff_less);
+            ++kept;
+        }
+    }
+    return kept;
+}
+
 bool enemy_state_known(const proto::StateSync& st)
 {
     return std::any_of(st.units.begin(), st.units.end(), [](const proto::UnitState& u) { return u.unit.kind == proto::ActorKind::Enemy && !u.dead && !u.mech.empty(); });

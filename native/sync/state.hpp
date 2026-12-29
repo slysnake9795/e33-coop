@@ -36,6 +36,10 @@ bool initiative_differs(const proto::StateSync& local, const proto::StateSync& h
 // les deux états le portent. Hors hash, comme l'initiative : le hash annoncé reste celui des anciens enregistrements.
 bool details_differ(const proto::StateSync& local, const proto::StateSync& host);
 
+// Statut posé ici juste avant le début du tour et chez l'hôte juste après (réanimation à la limite de deux tours, 2026-12-29) :
+// ce n'est pas un écart. Ajoute à host ceux de fresh que local a en plus ; renvoie leur nombre.
+int keep_early_buffs(const proto::StateSync& local, proto::StateSync& host, const std::vector<std::pair<proto::Unit, std::string>>& fresh);
+
 proto::Unit unit_of(RC::Unreal::UObject* character);
 
 } // namespace e33::sync

@@ -77,6 +77,9 @@ void subscribe()
         else if (s.role == Role::Client) client_setup_open();
     });
 
+    // Client : pictos de l'hôte manquants ici, donnés avec l'équipement de début de combat.
+    bus.post(fn(game::path::Stats, L"InitBattleGear"), [](HookCtx& ctx, UFunction*) { give_start_pictos(ue::component_owner(ctx.Context), ctx.Context); });
+
     // Client : le personnage qui joue est celui de l'hôte, pas celui que le jeu local a calculé. L'ordre dépend de
     // l'initiative, de l'engagement (attaque surprise) et des buffs de vitesse, qui peuvent différer : le 2026-10-20
     // (Steam, 2 PC), l'hôte a ouvert avec Maelle et le client avec Verso, puis chacun attendait l'autre. On attend
@@ -676,6 +679,10 @@ void subscribe()
     }
     bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction* f) {
         auto& b = s.battle;
+        if (s.role == Role::Client && b.active && !s.repairing && on_game_thread() && ue::read_out_bool(ctx, f, STR("Success")).value_or(false)) {
+            if (b.fresh_buffs.size() > 200) b.fresh_buffs.clear();
+            b.fresh_buffs.push_back({sync::unit_of(ue::component_owner(ctx.Context)), game::char_class(ue::read_param_object(ctx, f, STR("BuffInstance"))), s.now});
+        }
         if (s.role == Role::Solo || !b.active || !on_game_thread() || ++b.stat_logs > 5000) return;
         UObject* who = ue::component_owner(ctx.Context);
         UObject* inst = ue::read_param_object(ctx, f, STR("BuffInstance"));
