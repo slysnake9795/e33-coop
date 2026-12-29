@@ -25,6 +25,7 @@ bool ready();                // neutre ou session en cours (le module coop affic
 void reload_options();       // options changées en jeu : duo_parry, turn_timer_s, turndep relus
 // Le héros de cet emplacement est-il contrôlé par CETTE instance ? (solo : toujours vrai)
 bool controls_spot(int spot);
+int hero_hit(int spot);      // numéro (1…) du dernier coup reçu par ce héros dans le tour en cours, 0 si aucun (même numéro que DefenseRequest.hit)
 int connected_players();     // hôte : clients acceptés ; client : 1 si accepté
 bool session_ok();           // connecté et accepté (ou solo)
 // Fin de combat traitée (récompenses comparées, derniers tirages vérifiés) : le test runner peut conclure.

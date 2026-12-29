@@ -946,6 +946,12 @@ int counter(const std::string& name)
     return it == s.counters.end() ? 0 : it->second;
 }
 
+int hero_hit(int spot)
+{
+    const auto it = s.battle.hit_seq.find(spot);
+    return it == s.battle.hit_seq.end() ? 0 : it->second;
+}
+
 bool controls_spot(int spot)
 {
     if (s.role == Role::Solo) return true;

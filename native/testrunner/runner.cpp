@@ -71,6 +71,7 @@ struct Action {
     std::string target = "auto";
     std::vector<std::string> combo;
     std::shared_ptr<Action> fallback;    // "else" : si l'action est impossible (PA, objet, aucune cible)
+    int min_ap = 0;                      // "ap" : PA voulus au début du tour (avant les gains du tour), sinon "else" ; même règle dans fakepeer
     int shots = 0;                       // "freeaim" : nombre de tirs (visée sur "target", puis action "then")
     bool cancel_key = false;             // "freeaim" + "cancel": "key" : sortie par la touche d'annulation (TryCancelFreeAim du perso)
     std::shared_ptr<Action> then;
@@ -89,6 +90,9 @@ struct Scenario {
     bool manual = false;        // "manual": true : le joueur choisit lui-même les actions de ses héros (validation en jeu)
     std::vector<Action> actions;
     std::vector<std::string> defense;     // parry | dodge | perfect_dodge | jump | fail | manual, cyclique par vague de coups
+    // [["parry"], ["dodge", "parry"]] : un plan par tour ennemi (cyclique), un résultat par coup reçu dans ce tour (cyclique). Remplace
+    // "defense" ; même règle dans fakepeer, donc mêmes réponses des deux côtés même si les coups arrivent autrement.
+    std::vector<std::vector<std::string>> defense_turns;
     json::Value expect;
     bool immortal_heroes = false;         // héros soignés à chaque début de tour : combats longs contre un boss
     std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
@@ -101,6 +105,7 @@ struct Scenario {
     bool heal_enemies = false;            // ennemis soignés à chaque début de tour : les pictos rendent les coups bien plus forts
     struct Kick { int turn = 1; int spot = 0; bool back = false; bool done = false; };
     std::vector<std::pair<int, double>> tutorial_hold;   // [{"n": 1, "s": 20}] : la n-ième carte de tutoriel reste ouverte s secondes (joueur qui lit)
+    double enemy_hp_x = 1;                // avec heal_enemies : PV = max × ce nombre (un coup très fort ne finit pas le combat)
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
     std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
@@ -130,6 +135,8 @@ struct State {
     double next_poll = 0;
     uint64_t frame = 0;
     int turn = 0;
+    double turn_ap = 0;       // PA du héros au début de son tour, comme dans l'instantané envoyé par l'hôte
+    int enemy_turns = 0;      // tours ennemis commencés (plan de défense par tour)
     int player_turns = 0;
     std::map<std::string, int> action_index;   // par héros
     int hit_index = 0;        // coups reçus par des héros contrôlés ici
@@ -233,6 +240,7 @@ Action parse_action(const json::Value& a)
     for (size_t i = 0; i < a["combo"].size(); ++i) act.combo.push_back(a["combo"][i].as_string("success"));
     if (a["else"].is_object()) act.fallback = std::make_shared<Action>(parse_action(a["else"]));
     act.shots = static_cast<int>(a["shots"].as_int(0));
+    act.min_ap = static_cast<int>(a["ap"].as_int(0));
     act.cancel_key = a["cancel"].as_string("") == "key";
     if (a["then"].is_object()) act.then = std::make_shared<Action>(parse_action(a["then"]));
     return act;
@@ -257,6 +265,12 @@ bool load_scenario(const std::wstring& path, std::string& err)
     for (size_t i = 0; i < v["actions"].size(); ++i) s.actions.push_back(parse_action(v["actions"][i]));
     if (s.actions.empty()) s.actions.push_back(Action{});
     for (size_t i = 0; i < v["defense"].size(); ++i) s.defense.push_back(v["defense"][i].as_string("fail"));
+    for (size_t i = 0; i < v["defense_turns"].size(); ++i) {
+        s.defense_turns.emplace_back();
+        for (size_t k = 0; k < v["defense_turns"][i].size(); ++k) s.defense_turns.back().push_back(v["defense_turns"][i][k].as_string("fail"));
+        if (s.defense_turns.back().empty()) s.defense_turns.back().push_back("fail");
+    }
+    s.enemy_hp_x = v["enemy_hp_x"].as_number(1);
     s.expect = v["expect"];
     s.setup = v["setup"];
     s.immortal_heroes = v["immortal_heroes"].as_bool(false);
@@ -529,6 +543,7 @@ std::vector<UObject*> resolve_targets(UObject* actor, const Action& a)
 // Une action est jouable si ses cibles existent et (compétence) si les PA suffisent, (objet) s'il en reste.
 bool playable(UObject* actor, const Action& a, std::vector<UObject*>& targets, std::string& why)
 {
+    if (a.min_ap > 0 && g.turn_ap + 0.01 < a.min_ap) { why = "turn started with " + std::to_string(static_cast<int>(g.turn_ap)) + " AP"; return false; }
     if (a.type == game::ActSkill) {
         int targeting = -1, cost = 0;
         if (!game::skill_info(actor, a.secondary, targeting, cost)) { why = "skill not equipped"; return false; }
@@ -636,9 +651,13 @@ void play_action(UObject* actor, const Action* a)
 }
 
 // Décision de défense pour un coup sur un héros d'ici : une par vague (même attaquant, même image).
-std::string defense_decision(UObject* attacker)
+std::string defense_decision(UObject* attacker, UObject* defender)
 {
     ++g.hit_index;
+    if (const auto& plans = g.sc.defense_turns; !plans.empty()) {
+        const auto& p = plans[static_cast<size_t>(std::max(1, g.enemy_turns) - 1) % plans.size()];
+        return p[static_cast<size_t>(std::max(1, coop::hero_hit(game::spot(defender))) - 1) % p.size()];
+    }
     if (g.last_wave.first == attacker && g.last_wave.second == g.frame && !g.wave_decision.empty()) return g.wave_decision;
     const auto& d = g.sc.defense;
     g.wave_decision = d.empty() ? "fail" : d[static_cast<size_t>(g.wave_index) % d.size()];
@@ -815,7 +834,7 @@ void apply_sustain(UObject* actor)
             if (!k.done && g.turn >= k.turn) { k.done = true; apply_status(k); }
     if (g.sc.heal_enemies)
         for (UObject* e : game::enemies())
-            if (const double max = game::max_hp(e); max > 0 && !game::is_dead_fast(e)) ue::set_double(game::stats(e), STR("CurrentHP"), max);
+            if (const double max = game::max_hp(e); max > 0 && !game::is_dead_fast(e)) ue::set_double(game::stats(e), STR("CurrentHP"), max * std::max(1.0, g.sc.enemy_hp_x));
     if (g.sc.immortal_heroes) {
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
@@ -1019,6 +1038,7 @@ void subscribe()
             if (g.sc.end_on_battle) { finish(true, "battle started"); return; }
             g.battle_from_explore = true;
             g.turn = 0;
+            g.enemy_turns = 0;
             g.action_index.clear();
             ++g.battles;
             ++g.metrics["explore_battles"];
@@ -1028,6 +1048,8 @@ void subscribe()
         UObject* bm = game::battle_manager();
         const bool counter = ue::get_bool(bm, STR("HasActiveCounterAttack"));
         ++g.turn;
+        g.turn_ap = ue::get_double(game::stats(ch), STR("CurrentAP"));
+        if (!game::is_player(ch) && !counter) ++g.enemy_turns;
         if (g.turn == 1) { log().write("tr_inventory", JsonObj().raw("inventory", game::battle_inventory_json())); apply_setup(); }
         if (g.turn == 1) for (UObject* h : game::players()) give_pictos(h, "turn 1");
         apply_sustain(ch);
@@ -1060,7 +1082,7 @@ void subscribe()
         UObject* defender = ue::component_owner(stats);
         if (!defender || !game::is_player(defender)) return;
         if (!coop::controls_spot(game::spot(defender))) return;   // héros d'un autre joueur
-        const std::string decision = defense_decision(ue::read_param_object(ctx, f, STR("AttackingCharacter")));
+        const std::string decision = defense_decision(ue::read_param_object(ctx, f, STR("AttackingCharacter")), defender);
         g.decision[stats] = decision;
         // Qui reçoit RB (parade à la manette) et E (parade au clavier) au moment du coup : la défense, sinon c'est perdu.
         {
@@ -1113,7 +1135,7 @@ void subscribe()
         if (!coop::controls_spot(game::spot(defender))) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         if (!game::incoming_attack_jumpable(builder)) return;
-        std::string decision = defense_decision(game::damage_source_character(builder));
+        std::string decision = defense_decision(game::damage_source_character(builder), defender);
         bool started = false;
         if (decision == "manual") {}   // le joueur saute lui-même
         else if (decision != "fail") { decision = "jump"; ++g.jump_cmd; started = game::start_jump(defender); }

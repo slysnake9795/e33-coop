@@ -19,7 +19,8 @@
 # Each acts at the first hero turn from that number.
 # -Pictos: pictos test, no special save needed. Gustave gets 90 pictos and Lune 47 (sets seen on real late-game heroes, without the ones
 # made for another hero). host and fixed start with the same ones and must play the same fight; in bare the joining player starts without
-# any, and the mod must give them all back at the start of the first turn. The boss heals every turn, or it would die too soon.
+# any, and the mod must give them all back at the start of the first turn. The boss heals every turn (5 times its health), or it would die
+# too soon. Heroes use skills, the gun and basic attacks, and parry, dodge or miss by a fixed plan.
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -65,7 +66,7 @@ if ($Popup) {
 }
 if ($Pictos) {
     if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,bare" }
-    if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
+    if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 1200 }
 }
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
 New-Item -ItemType Directory -Force $batch | Out-Null
@@ -75,7 +76,7 @@ if ($Skill) {   # attacks until there is enough AP for the skill
     $plan = @(@{ hero = $h; type = "skill"; skill = $id; combo = @("success"); "else" = @{ type = "attack"; target = 0 } }, @{ hero = $RemoteHero; type = "attack"; target = 0 })
 }
 # No BOM: the mod's JSON reader gets the raw bytes.
-function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 6)) }
+function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 12)) }
 function Read-Kick([string]$text) {
     @($text.Split(",") | Where-Object { $_ } | ForEach-Object { $p = $_.Split(":"); @{ turn = [int]$p[0]; spot = [int]$p[1]; back = ($p.Count -gt 2) } })
 }
@@ -170,9 +171,20 @@ foreach ($stage in $Stages.Split(",")) {
             $sc.pictos = @{ Frey = @($GustavePictos.Split(",")); Lune = @($LunePictos.Split(",")) }
             $sc.expect.pictos_not_given = "0"
         }
-        # Lune misses every other wave of hits, so that pictos about damage, low health and revival go off too. Only on the host:
-        # the joining player gets her defenses from the recording.
-        if ($isHost) { $sc.defense = @("dodge", "fail") }
+        # A real fight. Every hero turn: one or two gunshots (1 AP each), then a skill if the turn started with enough AP ("ap": shots plus
+        # skill), else a basic attack to earn some. AP is never topped up by the test. One defense plan per boss turn: parry all, dodge then
+        # parry, dodge all, parry all, one hit missed. Both sides must get exactly the same lists.
+        $sc.enemy_hp_x = 5
+        $defPlan = @(@("parry"), @("dodge", "parry"), @("dodge"), @("parry"), @("parry", "fail", "dodge")) | ForEach-Object { ,@($_) }
+        $good = @("perfect", "success"); $mixed = @("success", "fail", "perfect")
+        $poor = @{ type = "freeaim"; ap = 1; shots = 1; target = "enemy:0"; then = @{ type = "attack" }; "else" = @{ type = "attack" } }
+        $acts = @(@("Frey", 2, "Combo1_Gustave", 3, $good), @("Frey", 1, "UnleashCharge", 4, $good), @("Frey", 1, "Combo1_Gustave", 3, $mixed),
+                  @("Lune", 2, "Immolation", 2, $good), @("Lune", 1, "IceGust", 4, $good), @("Lune", 1, "Immolation", 2, $mixed), @("Lune", 2, "IceGust", 4, $mixed) | ForEach-Object {
+            @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
+        $sc.actions = $acts; $sc.defense_turns = @($defPlan)
+        # fakepeer.exe knows the class (Noah), not the name (Frey): it only gets its own hero's actions, without a name.
+        $mine = @($acts | Where-Object { $_.hero -eq $RemoteHero } | ForEach-Object { $c = $_.Clone(); $c.Remove("hero"); $c })
+        if ($isHost) { Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); actions = $mine; defense_turns = @($defPlan) }) }
         if (-not $isHost) { $sc.expect.repair_failures = "0"; if ($stage -eq "bare") { $sc.expect.raw_hash_diffs = ">=1" } }
     }
     if ($Popup) {
@@ -234,6 +246,8 @@ foreach ($stage in $Stages.Split(",")) {
             Select-String -Path $log.FullName -Pattern '"ev":"tr_pictos"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.given -eq $e.data.wanted) { 'OK ' } else { 'BAD' }) $($e.data.hero): $($e.data.given) of $($e.data.wanted) pictos given $($e.data.failed)" }
             if ($Pictos -and $stage -ne "bare" -and -not (Select-String -Path $log.FullName -Pattern '"ev":"tr_pictos"' -Quiet)) { Write-Host "   BAD no pictos were given" }
             if ($Pictos) {
+                $n = { param($p) @(Select-String -Path $log.FullName -Pattern $p).Count }
+                Write-Host "   played: $(& $n '"ev":"(tr_action|coop_remote_action)".*"(type|action)":5,') skills, $(& $n '"ev":"(tr_free_aim".*"step":"start"|coop_free_aim_start")') gun turns, $(& $n '"ev":"(tr_action|coop_remote_action)".*"(type|action)":1,') basic attacks, $(& $n '"ev":"coop_defense_(local|imposed)".*"result":1[,}]') parries, $(& $n '"ev":"coop_defense_(local|imposed)".*"result":[23][,}]') dodges, $(& $n '"ev":"coop_defense_(local|imposed)".*"result":0[,}]') hits taken"
                 $seen = @{}
                 Select-String -Path $log.FullName -Pattern '"ev":"tr_turn"' | ForEach-Object {
                     $e = $_.Line | ConvertFrom-Json

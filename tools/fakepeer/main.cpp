@@ -331,9 +331,22 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     std::vector<std::string> defense;
     for (size_t i = 0; i < script["defense"].size(); ++i) defense.push_back(script["defense"][i].as_string("fail"));
     if (defense.empty()) defense = {"parry"};
+    // "defense_turns": [["parry"], ["dodge", "parry"]] : un plan par tour ennemi, un résultat par coup du héros dans ce tour (comme le test
+    // runner) ; remplace "defense".
+    std::vector<std::vector<std::string>> defense_turns;
+    for (size_t i = 0; i < script["defense_turns"].size(); ++i) {
+        defense_turns.emplace_back();
+        for (size_t k = 0; k < script["defense_turns"][i].size(); ++k) defense_turns.back().push_back(script["defense_turns"][i][k].as_string("fail"));
+        if (defense_turns.back().empty()) defense_turns.back().push_back("fail");
+    }
     // Actions : même format que les scénarios du test runner ({hero, type, skill|item, target, combo}).
     const json::Value& actions = script["actions"];
     std::map<std::string, size_t> action_index;
+    bool uses_ap = false;
+    for (size_t i = 0; i < actions.size(); ++i) uses_ap = uses_ap || actions[i]["ap"].as_int(0) > 0;
+    std::map<uint8_t, double> turn_ap;                                // PA de chaque héros au début du tour (instantané de l'hôte)
+    std::optional<proto::TurnStart> held;                             // tour d'un héros en attente de son instantané
+    std::optional<proto::Message> released;
 
     // Réponse de ce joueur : retenue jusqu'à la fin de sa lecture ("reading").
     auto reply = [&](const proto::Message& msg) {
@@ -401,7 +414,22 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
         }
         while (t->poll(d)) if (d.peer == a.connect) lp->on_datagram(d.data.data(), d.data.size(), now_s());
         proto::Message m;
-        while (lp->pop(m)) {
+        // Actions avec "ap" : le début du tour de nos héros attend l'instantané du même tour (il porte leurs PA). Son contenu suffit
+        // pour choisir, l'instantané lui-même n'est pas utilisé ailleurs ici.
+        auto next_message = [&]() -> bool {
+            if (released) { m = *released; released.reset(); return true; }
+            if (!lp->pop(m)) return false;
+            if (!uses_ap) return true;
+            if (auto* st = std::get_if<proto::StateSync>(&m)) {
+                for (auto& u : st->units) if (u.unit.kind == proto::ActorKind::Hero) turn_ap[u.unit.spot] = u.ap;
+                if (held && held->turn <= st->turn) { released = *held; held.reset(); }
+            } else if (auto* ts = std::get_if<proto::TurnStart>(&m); ts && ts->kind == proto::ActorKind::Hero) {
+                held = *ts;
+                m = proto::Ping{};
+            }
+            return true;
+        };
+        while (next_message()) {
             if (auto* w = std::get_if<proto::Welcome>(&m)) {
                 my_id = w->player_id;
                 if (own_narr_on == "welcome" && own_narr_from < 0) own_narr_from = now_s();
@@ -547,6 +575,12 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 };
                 if (!candidates.empty()) {
                     const json::Value* actp = &actions[candidates[action_index[cls]++ % candidates.size()]];
+                    // "ap" : PA voulus au début du tour, sinon "else" (attaque par défaut), comme le test runner.
+                    static const json::Value plain;
+                    while ((*actp)["ap"].as_int(0) > 0 && turn_ap[ts->index] + 0.01 < static_cast<double>((*actp)["ap"].as_int(0))) {
+                        log.write("action_else", JsonObj().add("turn", ts->turn).add("ap", turn_ap[ts->index]).add("wanted", (*actp)["ap"].as_int(0)));
+                        actp = (*actp)["else"].is_object() ? &(*actp)["else"] : &plain;
+                    }
                     // Visée libre : même chronologie que le test runner (tirs à 1,5 s puis toutes les 1,2 s sur le premier
                     // ennemi, à 1 m du sol ; annulation 1,2 s après le dernier), puis l'action "then".
                     if ((*actp)["type"].as_string("") == "freeaim") {
@@ -680,7 +714,14 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 dr.spot = dq->spot;
                 dr.hit = dq->hit;
                 const int idx = defense_index++;
-                dr.result = defense_of(defense[static_cast<size_t>(idx) % defense.size()], dq->jumpable != 0);
+                std::string want = defense[static_cast<size_t>(idx) % defense.size()];
+                if (!defense_turns.empty()) {
+                    size_t nth = 0;   // tours ennemis commencés jusqu'à celui-ci compris
+                    for (auto& [t, enemy] : enemy_turn) if (enemy && t <= dq->turn) ++nth;
+                    const auto& p = defense_turns[(std::max<size_t>(1, nth) - 1) % defense_turns.size()];
+                    want = p[static_cast<size_t>(std::max<int>(1, dq->hit) - 1) % p.size()];
+                }
+                dr.result = defense_of(want, dq->jumpable != 0);
                 double at = now_s();
                 if (def_delay_s > 0 && idx % def_delay_every == 0) { at += def_delay_s; ++counts["defenses_delayed"]; }
                 // --turn-lag : le coup arrive ici au même moment de notre tour que chez l'hôte (turn_ms après le début de

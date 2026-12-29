@@ -623,12 +623,12 @@ void subscribe()
 
     // Diagnostic : gains et pertes de PA, bouclier, statuts posés, avec l'appelant, pour trouver d'où vient un écart (1 PA de
     // Lune, bouclier de l'Évêque 9 contre 8). Lecture seule.
-    for (const auto& [name, param] : {std::pair{L"GainAP", L"Amount"}, std::pair{L"SetCurrentShieldPoints", L"NewValue"}}) {
+    for (const auto& [name, param] : {std::pair{L"GainAP", L"Amount"}, std::pair{L"SetAP", L"NewAP"}, std::pair{L"SetCurrentShieldPoints", L"NewValue"}}) {
         const std::string n = ue::to_utf8(name);
         const std::wstring p = param;
         bus.post(fn(game::path::Stats, name), [n, p](HookCtx& ctx, UFunction* f) {
             auto& b = s.battle;
-            if (s.role == Role::Solo || !b.active || !on_game_thread() || ++b.stat_logs > 1500) return;
+            if (s.role == Role::Solo || !b.active || !on_game_thread() || ++b.stat_logs > 5000) return;
             UObject* who = ue::component_owner(ctx.Context);
             log().write("coop_stat_change", JsonObj().add("fn", n).add("unit", game::char_class(who)).add("spot", game::spot(who))
                                                 .add("value", ue::read_param_int(ctx, f, p.c_str()).value_or(-999)).add("ap", ue::get_double(ctx.Context, STR("CurrentAP")))
@@ -638,7 +638,7 @@ void subscribe()
     }
     bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction* f) {
         auto& b = s.battle;
-        if (s.role == Role::Solo || !b.active || !on_game_thread() || ++b.stat_logs > 1500) return;
+        if (s.role == Role::Solo || !b.active || !on_game_thread() || ++b.stat_logs > 5000) return;
         UObject* who = ue::component_owner(ctx.Context);
         UObject* inst = ue::read_param_object(ctx, f, STR("BuffInstance"));
         UObject* src = ue::component_owner(ue::read_param_object(ctx, f, STR("SourceCharacter")));
