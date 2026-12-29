@@ -417,6 +417,13 @@ void tick_taunt()
     double top = bar.y - 115;
     const bool boxed = place_in(canvas, portrait, box, box_size);
     if (boxed && box.y < bar.y - 90 && box.y > bar.y - 150) top = box.y;
+    // The portrait of the hero whose turn it is grows, but its box doesn't say so: its life bar is then wider than the others'.
+    double usual = bar_size.x;
+    for (UObject* p : ue::get_object_array(row, L"CharacterPortraitWidgets")) {
+        Vec at, size;
+        if (p != portrait && place_in(canvas, ue::get_object(p, L"WBP_HUD_LifeBar"), at, size)) usual = std::min(usual, size.x);
+    }
+    top -= std::clamp(bar_size.x / usual - 1.0, 0.0, 0.5) * 150;
     UObject* tag = tags.empty() ? nullptr : tags.front();
     if (!tag) {
         UObject* font = ue::get_object(ue::get_object(screen, L"WBP_HUD_BattleActionTooltip"), L"TitleText");
