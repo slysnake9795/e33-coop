@@ -5,9 +5,9 @@
 # Never creates remotetest.txt. Without settings.ini the mod's auto-update is "auto", which would install the original
 # developer's version over this one, so "updates = off" is always written.
 param(
-    [string]$Name = "build-38",
-    [string]$Run = "52519657504",
-    [string]$Commit = "cd3b9a9a22b52206fcdec1b36b2e5a15e25a689e",
+    [string]$Name = "build-48",
+    [string]$Run = "52550141873",
+    [string]$Commit = "24165671ba2232da23209fb8568b25358441b357",
     [string]$Repo = "slysnake9795/e33-coop",
     [string]$Work = "$HOME\Downloads\e33coop",
     [string]$Win64 = ""
