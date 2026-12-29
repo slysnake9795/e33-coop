@@ -17,7 +17,7 @@
 # put everything back at the start of the next turn; off (-e33buffdetail=0) shows the old behaviour. Change the list with -HostStatus
 # and -ClientStatus: turn:unit:name:stacks:turns:source[:edit], or turn:unit:name:remove (unit: H0 Lune, H2 Gustave, E0 first enemy).
 # Each acts at the first hero turn from that number.
-# -Pictos: pictos test, no special save needed. Gustave gets 90 pictos and Lune 47 (sets seen on real late-game heroes, without the ones
+# -Pictos: pictos test, no special save needed. Gustave gets 89 pictos (not More4ApDamageBonus: it eats 4 AP a turn, so he could not afford his shots and skills) and Lune 47 (sets seen on real late-game heroes, without the ones
 # made for another hero). host and fixed start with the same ones and must play the same fight; in bare the joining player starts without
 # any, and the mod must give them all back at the start of the first turn. The boss has -BossHealth times its health, refilled every turn
 # and before a hit when it is low, or it would die too soon. Heroes use skills, the gun and basic attacks, and parry, dodge or miss by a fixed plan.
@@ -35,9 +35,10 @@ param(
     [string]$HostStatus = "3:E0:Burn:3:6:H2,9:E0:Slow:1:3:H0",
     [string]$ClientStatus = "5:H0:Powerless:remove,5:H2:Defenseless:1:3:E0,6:E0:Burn:1:2:H0:edit",
     [switch]$Pictos,                    # pictos test (see above)
-    [string]$GustavePictos = "1stAttackBoost,25PercentMoreDamageOnBurnEnemies,AP+1TurnStart,APDiscount,APOnBurn,APOnPowerful,APOnRush,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoAPowerful,AutoDispelEnergy,BaseShield,BeneficialContamination,BreakShot,BurnDurationIncrease,BurningMark,Cheater,ComboAttackC,ConfidentFighter,CriticalMoment,DefenslessStrike,DispelOnAPConsume,DoubleBurn,DoubleHit,DoubleMark,DoubleThird,FasterThanStrong,Feint,FirstLife,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,FreeAimPowerful,FreeAimShell,FreeAimSpeed,Frenzy,GRadientTint,GlassCanon,GradientBreak,GradientMark,GradientOnBuff,GradientOnBurn,GradientOnCrit,GradientOnStun,GradientOvercharge,GradientStacker,GradientWeakness,Immaculate,InMediasRes,InflictMarkIfLess4Ap,InitialApA,InitialApB,InitialApD,Initiative,LastStand,LastStandCritical,LightDamageBurn,LongerShell,More4ApDamageBonus,Overpowered,PowerDodgeCombo,PowerfulMark,PowerfulOnShell,PowerfulShield,ReviveOnce,ReviveParadox,Roulette,RushOnPowerful,ShieldingDeath,SlowingAttack,Sniper,SoloFighter,SosRush,SosShell,Stand,StayMarked,StunBoost,Teamwork,TriggerHappy,Versatile,Warming,greaterDefenseless,greaterPowerful,greaterShell,greaterSlow,greaterSpeed,rewardingMark",
+    [string]$GustavePictos = "1stAttackBoost,25PercentMoreDamageOnBurnEnemies,AP+1TurnStart,APDiscount,APOnBurn,APOnPowerful,APOnRush,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoAPowerful,AutoDispelEnergy,BaseShield,BeneficialContamination,BreakShot,BurnDurationIncrease,BurningMark,Cheater,ComboAttackC,ConfidentFighter,CriticalMoment,DefenslessStrike,DispelOnAPConsume,DoubleBurn,DoubleHit,DoubleMark,DoubleThird,FasterThanStrong,Feint,FirstLife,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,FreeAimPowerful,FreeAimShell,FreeAimSpeed,Frenzy,GRadientTint,GlassCanon,GradientBreak,GradientMark,GradientOnBuff,GradientOnBurn,GradientOnCrit,GradientOnStun,GradientOvercharge,GradientStacker,GradientWeakness,Immaculate,InMediasRes,InflictMarkIfLess4Ap,InitialApA,InitialApB,InitialApD,Initiative,LastStand,LastStandCritical,LightDamageBurn,LongerShell,Overpowered,PowerDodgeCombo,PowerfulMark,PowerfulOnShell,PowerfulShield,ReviveOnce,ReviveParadox,Roulette,RushOnPowerful,ShieldingDeath,SlowingAttack,Sniper,SoloFighter,SosRush,SosShell,Stand,StayMarked,StunBoost,Teamwork,TriggerHappy,Versatile,Warming,greaterDefenseless,greaterPowerful,greaterShell,greaterSlow,greaterSpeed,rewardingMark",
     [string]$LunePictos = "25PercentMoreDamagewhenCharacterInverted,AP+1TurnStart,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoShell,BaseAttackToDarkStain,BaseShield,BurningDeath,Cheater,CleasLife,ConfidentFighter,Dodger,DoubleThird,Feint,FirstLife,Frenzy,GlassCanon,GradientOvercharge,IDontNeedShield,Immaculate,InitialApA,InitialApB,Initiative,LastStand,LongerShell,NoOverchargeSkillBuff,Overpowered,PowerDodgeCombo,PowerfulOnShell,PowerfulShield,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,Roulette,Shortcut,SosPower,SosShell,Stains_ConsumeFourDarkStainsDMG+OnSkills,Survive1HP,Tainted,Teamwork,Warming,greaterPowerful,greaterShell",
     [int]$BossHealth = 10000,           # -Pictos: the boss gets this many times its health
+    [int]$BreakAfter = 3,               # -Pictos: the boss must take this many turns before it can be broken (again), or it stays stunned all fight
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
@@ -175,7 +176,7 @@ foreach ($stage in $Stages.Split(",")) {
         # A real fight. Every hero turn: one or two gunshots (1 AP each), then a skill if the turn started with enough AP ("ap": shots plus
         # skill), else a basic attack to earn some. AP is never topped up by the test. One defense plan per boss turn: parry all, dodge then
         # parry, dodge all, parry all, one hit missed. Both sides must get exactly the same lists.
-        $sc.enemy_hp_x = $BossHealth
+        $sc.enemy_hp_x = $BossHealth; $sc.break_after = $BreakAfter
         $defPlan = @(@("parry"), @("dodge", "parry"), @("dodge"), @("parry"), @("parry", "fail", "dodge")) | ForEach-Object { ,@($_) }
         $good = @("perfect", "success"); $mixed = @("success", "fail", "perfect")
         $poor = @{ type = "freeaim"; ap = 1; shots = 1; target = "enemy:0"; then = @{ type = "attack" }; "else" = @{ type = "attack" } }
@@ -249,6 +250,11 @@ foreach ($stage in $Stages.Split(",")) {
             if ($Pictos) {
                 $n = { param($p) @(Select-String -Path $log.FullName -Pattern $p).Count }
                 Write-Host "   played: $(& $n '"ev":"(tr_action|coop_remote_action)".*"(type|action)":5,') skills, $(& $n '"ev":"(tr_free_aim".*"step":"start"|coop_free_aim_start")') gun turns, $(& $n '"ev":"(tr_action|coop_remote_action)".*"(type|action)":1,') basic attacks, $(& $n '"ev":"coop_defense_(local|imposed)".*"result":1[,}]') parries, $(& $n '"ev":"coop_defense_(local|imposed)".*"result":[23][,}]') dodges, $(& $n '"ev":"coop_defense_(local|imposed)".*"result":0[,}]') hits taken"
+                $boss = & $n '"ev":"coop_turn_begin".*"actor_kind":1'
+                $hits = & $n '"ev":"coop_defense_(local|imposed)"'
+                Write-Host "   $(if ($hits) { 'OK ' } else { 'BAD' }) boss: $boss turns, broken $(& $n '"ev":"tr_enemy_broken"') times, $hits hits on the heroes"
+                $lost = & $n '"ev":"coop_free_aim_shots_lost"'; $miss = & $n '"ev":"coop_free_aim_replay_miss"'
+                Write-Host "   $(if ($lost + $miss) { 'BAD' } else { 'OK ' }) replayed gunshots: $lost turns with lost shots, $miss missed here only, $(& $n '"ev":"coop_free_aim_retry"') aimed again"
                 $seen = @{}
                 Select-String -Path $log.FullName -Pattern '"ev":"tr_turn"' | ForEach-Object {
                     $e = $_.Line | ConvertFrom-Json

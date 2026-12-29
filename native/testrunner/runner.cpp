@@ -105,6 +105,7 @@ struct Scenario {
     bool heal_enemies = false;            // ennemis soignés à chaque début de tour : les pictos rendent les coups bien plus forts
     struct Kick { int turn = 1; int spot = 0; bool back = false; bool done = false; };
     std::vector<std::pair<int, double>> tutorial_hold;   // [{"n": 1, "s": 20}] : la n-ième carte de tutoriel reste ouverte s secondes (joueur qui lit)
+    int break_after = 0;                  // > 0 : un ennemi doit jouer ce nombre de tours avant de pouvoir être brisé (pas d'étourdissement en boucle)
     double enemy_hp_x = 1;                // avec heal_enemies : PV = max × ce nombre (un coup très fort ne finit pas le combat)
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
@@ -136,6 +137,7 @@ struct State {
     uint64_t frame = 0;
     int turn = 0;
     double turn_ap = 0;       // PA du héros au début de son tour, comme dans l'instantané envoyé par l'hôte
+    std::map<int, int> enemy_free_turns;   // emplacement -> tours joués depuis le dernier bris
     int enemy_turns = 0;      // tours ennemis commencés (plan de défense par tour)
     int player_turns = 0;
     std::map<std::string, int> action_index;   // par héros
@@ -271,6 +273,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
         if (s.defense_turns.back().empty()) s.defense_turns.back().push_back("fail");
     }
     s.enemy_hp_x = v["enemy_hp_x"].as_number(1);
+    s.break_after = static_cast<int>(v["break_after"].as_int(0));
     s.expect = v["expect"];
     s.setup = v["setup"];
     s.immortal_heroes = v["immortal_heroes"].as_bool(false);
@@ -569,6 +572,8 @@ const Action* next_action(UObject* actor)
 // Point visé par le « joueur » simulé : la cible + 1 m (milieu du corps).
 bool aim_point(UObject* target, double out[3])
 {
+    // Corps tel qu'il est posé (un boss étourdi est affaissé : le point à 1 m du sol passait à côté, tours 3 à 6 du 2026-12-28).
+    if (const auto body = game::body_points(target); !body.empty()) { std::copy(body.front().at.begin(), body.front().at.end(), out); return true; }
     if (!game::location(target, out)) return false;
     out[2] += 100.0;
     return true;
@@ -838,6 +843,24 @@ void heal_enemy(UObject* e, bool turn_start)
     ue::set_double(st, STR("CurrentHP"), want);
 }
 
+// break_after : un ennemi n'est brisé qu'après ce nombre de tours joués sans être étourdi (compté depuis le début, puis depuis chaque
+// bris). Avant : jauge ramenée à zéro au début de chaque tour et juste avant que le jeu essaie de le briser. Ensuite le jeu décide.
+void hold_break_bar(UObject* e, bool own_turn)
+{
+    if (g.sc.break_after <= 0 || g.phase != Phase::Battle || !e || game::is_player(e) || game::is_dead_fast(e)) return;
+    UObject* st = game::stats(e);
+    int& played = g.enemy_free_turns[game::spot(e)];
+    if (ue::get_bool(st, STR("IsStun"))) {
+        if (played > 0) log().write("tr_enemy_broken", JsonObj().add("enemy", game::char_class(e)).add("after_turns", played), g.turn);
+        played = 0;
+        return;
+    }
+    if (own_turn) ++played;
+    const int64_t cur = ue::get_int(st, STR("StunBreakBarCurrent")), max = ue::get_int(st, STR("StunBreakBarMax"));
+    if (own_turn) log().write("tr_break_bar", JsonObj().add("enemy", game::char_class(e)).add("bar", cur).add("max", max).add("free_turns", played), g.turn);
+    if (played < g.sc.break_after && cur > 0) ue::set_int(st, STR("StunBreakBarCurrent"), 0);
+}
+
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
 void apply_sustain(UObject* actor)
 {
@@ -854,7 +877,7 @@ void apply_sustain(UObject* actor)
     if (game::is_player(actor))
         for (auto& k : g.sc.statuses)
             if (!k.done && g.turn >= k.turn) { k.done = true; apply_status(k); }
-    for (UObject* e : game::enemies()) heal_enemy(e, true);
+    for (UObject* e : game::enemies()) { heal_enemy(e, true); hold_break_bar(e, e == actor); }
     if (g.sc.immortal_heroes) {
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
@@ -1059,6 +1082,7 @@ void subscribe()
             g.battle_from_explore = true;
             g.turn = 0;
             g.enemy_turns = 0;
+            g.enemy_free_turns.clear();
             g.action_index.clear();
             ++g.battles;
             ++g.metrics["explore_battles"];
@@ -1149,6 +1173,7 @@ void subscribe()
     });
 
     // Attaques sautables : pas de TryParryHitFromCharacter, le test du saut est dans ReceiveDamageFromObject.
+    bus.pre(fn(game::path::Stats, L"TryPerformBreakStun"), [](HookCtx& ctx, RC::Unreal::UFunction*) { hold_break_bar(ue::component_owner(ctx.Context), false); });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         if (g.phase != Phase::Battle) return;
         UObject* defender = ue::component_owner(ctx.Context);
