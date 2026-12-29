@@ -18,7 +18,6 @@
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
 #include "../sync/balance.hpp"
-#include "../sync/coop.hpp"
 #include "ui.hpp"
 
 using namespace RC;
@@ -118,8 +117,7 @@ bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     return true;
 }
 
-// The skill tree fills its box when a skill is picked there. The game may load a skill only when the tree opens, and co-op can be opened (F7)
-// with the tree on the screen: the box is then filled again.
+// The skill tree fills its box when a skill is picked there, but the game may load a skill only when the tree opens: the box is then filled again.
 void refresh_tree()
 {
     std::vector<UObject*> panels;
@@ -143,7 +141,7 @@ void tick(double dt)
     now += dt;
     if (now < next) return;
     next = now + 0.5;
-    const bool on = coop::active() && balance::skills_planned();
+    const bool on = balance::skills_planned();   // also before the game is open for co-op (Dan's choice, 2026-12-29)
     if (!on && g_slots.empty()) return;
     bool changed = false;
     for (const Entry& e : kSkills)

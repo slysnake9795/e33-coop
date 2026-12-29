@@ -1,5 +1,5 @@
 // Our co-op effects in the game's own skill descriptions (skill menu and battle), in the sentence they belong to or as one more paragraph.
-// Only while the game is open for co-op, since the effects exist only there; otherwise the game's text comes back.
+// Always, also in a game that isn't open for co-op yet (Dan's choice), unless balance.txt switches the skills off.
 #pragma once
 
 namespace e33::ui::skill_texts {
