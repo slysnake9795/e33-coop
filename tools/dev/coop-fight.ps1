@@ -17,6 +17,9 @@
 # put everything back at the start of the next turn; off (-e33buffdetail=0) shows the old behaviour. Change the list with -HostStatus
 # and -ClientStatus: turn:unit:name:stacks:turns:source[:edit], or turn:unit:name:remove (unit: H0 Lune, H2 Gustave, E0 first enemy).
 # Each acts at the first hero turn from that number.
+# -Pictos: pictos test, no special save needed. Gustave gets 90 pictos and Lune 47 (sets seen on real late-game heroes, without the ones
+# made for another hero). host and fixed start with the same ones and must play the same fight; in bare the joining player starts without
+# any, and the mod must give them all back at the start of the first turn. The boss heals every turn, or it would die too soon.
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -30,6 +33,9 @@ param(
     [switch]$Status,                    # statuses test (see above)
     [string]$HostStatus = "3:E0:Burn:3:6:H2,9:E0:Slow:1:3:H0",
     [string]$ClientStatus = "5:H0:Powerless:remove,5:H2:Defenseless:1:3:E0,6:E0:Burn:1:2:H0:edit",
+    [switch]$Pictos,                    # pictos test (see above)
+    [string]$GustavePictos = "1stAttackBoost,25PercentMoreDamageOnBurnEnemies,AP+1TurnStart,APDiscount,APOnBurn,APOnPowerful,APOnRush,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoAPowerful,AutoDispelEnergy,BaseShield,BeneficialContamination,BreakShot,BurnDurationIncrease,BurningMark,Cheater,ComboAttackC,ConfidentFighter,CriticalMoment,DefenslessStrike,DispelOnAPConsume,DoubleBurn,DoubleHit,DoubleMark,DoubleThird,FasterThanStrong,Feint,FirstLife,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,FreeAimPowerful,FreeAimShell,FreeAimSpeed,Frenzy,GRadientTint,GlassCanon,GradientBreak,GradientMark,GradientOnBuff,GradientOnBurn,GradientOnCrit,GradientOnStun,GradientOvercharge,GradientStacker,GradientWeakness,Immaculate,InMediasRes,InflictMarkIfLess4Ap,InitialApA,InitialApB,InitialApD,Initiative,LastStand,LastStandCritical,LightDamageBurn,LongerShell,More4ApDamageBonus,Overpowered,PowerDodgeCombo,PowerfulMark,PowerfulOnShell,PowerfulShield,ReviveOnce,ReviveParadox,Roulette,RushOnPowerful,ShieldingDeath,SlowingAttack,Sniper,SoloFighter,SosRush,SosShell,Stand,StayMarked,StunBoost,Teamwork,TriggerHappy,Versatile,Warming,greaterDefenseless,greaterPowerful,greaterShell,greaterSlow,greaterSpeed,rewardingMark",
+    [string]$LunePictos = "25PercentMoreDamagewhenCharacterInverted,AP+1TurnStart,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoShell,BaseAttackToDarkStain,BaseShield,BurningDeath,Cheater,CleasLife,ConfidentFighter,Dodger,DoubleThird,Feint,FirstLife,Frenzy,GlassCanon,GradientOvercharge,IDontNeedShield,Immaculate,InitialApA,InitialApB,Initiative,LastStand,LongerShell,NoOverchargeSkillBuff,Overpowered,PowerDodgeCombo,PowerfulOnShell,PowerfulShield,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,Roulette,Shortcut,SosPower,SosShell,Stains_ConsumeFourDarkStainsDMG+OnSkills,Survive1HP,Tainted,Teamwork,Warming,greaterPowerful,greaterShell",
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
@@ -55,6 +61,10 @@ if (-not $FakePeer) { Write-Host "STOP: fakepeer.exe not found under $PSScriptRo
 
 if ($Popup) {
     if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,joinreads,hostoff,off" }
+    if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
+}
+if ($Pictos) {
+    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,bare" }
     if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
 }
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
@@ -154,6 +164,14 @@ foreach ($stage in $Stages.Split(",")) {
         if (-not $isHost) { $sc.expect.raw_hash_diffs = ">=1"; $sc.expect.repair_failures = "0" }
         if ($off) { $sc.launch_args = @($sc.launch_args | Where-Object { $_ -ne "-e33enemystate=0" }) + "-e33buffdetail=0" }
     }
+    if ($Pictos) {
+        $sc.enemy_set = @(); $sc.enemy_hp = @(); $sc.heal_enemies = $true
+        if ($stage -ne "bare") {
+            $sc.pictos = @{ Frey = @($GustavePictos.Split(",")); Lune = @($LunePictos.Split(",")) }
+            $sc.expect.pictos_not_given = "0"
+        }
+        if (-not $isHost) { $sc.expect.repair_failures = "0"; if ($stage -eq "bare") { $sc.expect.raw_hash_diffs = ">=1" } }
+    }
     if ($Popup) {
         # Heroes with a lot of HP: without the fix, the reading player takes every hit.
         $sc.hero_hp = 99999
@@ -206,10 +224,12 @@ foreach ($stage in $Stages.Split(",")) {
         Write-Host "   keyboard or mouse used: $(if ($touched) { "$($touched.Count) times, from $($touched[0]) to $($touched[-1])" } elseif ($input0) { 'no' } else { 'unknown' })"
     }
     if ($Popup -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { $_.name -in "tutorials_opened", "remote_pauses_applied" } | ForEach-Object { Write-Host "   $(if ($_.ok) { 'OK ' } else { 'BAD' }) $($_.name): expected $($_.expected), got $($_.actual)" } }
-    if ($Status) {
+    if ($Status -or $Pictos) {
         $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
         if ($log) {
             Select-String -Path $log.FullName -Pattern '"ev":"tr_status"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.ok) { 'OK ' } else { 'BAD' }) turn $($e.turn): $($e.data.do) $($e.data.buff) on $($e.data.unit) $($e.data.err)" }
+            Select-String -Path $log.FullName -Pattern '"ev":"tr_pictos"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.given -eq $e.data.wanted) { 'OK ' } else { 'BAD' }) $($e.data.hero): $($e.data.given) of $($e.data.wanted) pictos given $($e.data.failed)" }
+            if ($Pictos -and $stage -ne "bare" -and -not (Select-String -Path $log.FullName -Pattern '"ev":"tr_pictos"' -Quiet)) { Write-Host "   BAD no pictos were given" }
             Select-String -Path $log.FullName -Pattern '"ev":"coop_resync",' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.fixed) { 'fixed    ' } else { 'NOT FIXED' }) turn $($e.turn): $((@($e.data.diff) | ForEach-Object { "$($_.u.Split(':')[0]) $($_.f)" }) -join ', ')" }
         }
     }

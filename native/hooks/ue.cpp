@@ -184,6 +184,13 @@ Call::Call(UObject* target, const wchar_t* function_name) : target_(target)
     buf_.assign(static_cast<size_t>(sz > 0 ? sz : 8) + 16, 0);
 }
 
+Call::Call(UObject* target, UFunction* function) : target_(target), fn_(target ? function : nullptr)
+{
+    if (!fn_) return;
+    const int32 sz = fn_->GetPropertiesSize();
+    buf_.assign(static_cast<size_t>(sz > 0 ? sz : 8) + 16, 0);
+}
+
 FProperty* Call::param(const wchar_t* name) { return fn_ ? fn_->FindProperty(FName(name, FNAME_Find)) : nullptr; }
 
 void* Call::param_ptr(const wchar_t* name)

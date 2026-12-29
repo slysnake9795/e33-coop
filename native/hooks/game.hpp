@@ -140,6 +140,9 @@ bool remove_buff(UObject* stats, UObject* instance);
 // source : stats du combattant qui l'a posé (nullptr : la cible elle-même) ; le jeu en tire les dégâts d'une brûlure.
 // made (facultatif) : l'instance créée.
 bool add_buff(UObject* stats, const std::string& cls, int stacks, int turns, bool permanent, std::string& err, UObject* source = nullptr, UObject** made = nullptr);
+// Test : retient le chemin de toutes les classes de pictos et luminas du jeu (BP_LU_*), même jamais chargées, pour add_buff.
+// Lu une fois dans le registre d'assets. Renvoie leur nombre.
+int find_picto_classes();
 // Combattant qui a posé ce bonus (nullptr : inconnu), et son remplacement (stats du nouveau).
 UObject* buff_source(UObject* instance);
 bool set_buff_source(UObject* instance, UObject* stats);

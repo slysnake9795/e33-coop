@@ -682,7 +682,42 @@ bool remove_buff(UObject* st, UObject* instance)
 
 std::map<std::string, std::string> g_class_paths;   // classe de buff -> chemin complet (envoyé par l'hôte)
 
-void note_class_path(const std::string& cls, const std::string& path) { if (g_class_paths.size() < 500) g_class_paths[cls] = path; }
+void note_class_path(const std::string& cls, const std::string& path) { if (g_class_paths.size() < 3000) g_class_paths[cls] = path; }
+
+int find_picto_classes()
+{
+    static int found = -1;
+    if (found > 0) return found;
+    found = 0;
+    UObject* registry = UAssetRegistryHelpers::GetAssetRegistry().ObjectPointer;
+    auto* f = static_cast<UFunction*>(ue::find_object(STR("/Script/AssetRegistry.AssetRegistry:GetAssetsByPath")));
+    int seen = 0;
+    for (const wchar_t* dir : {L"/Game/Gameplay", L"/Game"}) {
+        ue::Call c(registry, f);
+        if (!c) break;
+        c.set_fname(STR("PackagePath"), dir).set_bool(STR("bRecursive"), true).set_bool(STR("bIncludeOnlyOnDiskAssets"), true);
+        if (!c.invoke()) break;
+        auto* ap = CastField<FArrayProperty>(c.param_property(STR("OutAssetData")));
+        auto* sp = ap ? CastField<FStructProperty>(ap->GetInner()) : nullptr;
+        auto* arr = ap ? static_cast<FScriptArray*>(c.param_ptr(STR("OutAssetData"))) : nullptr;
+        FProperty* package = sp ? ue::struct_member(sp->GetStruct(), STR("PackageName")) : nullptr;
+        FProperty* asset = sp ? ue::struct_member(sp->GetStruct(), STR("AssetName")) : nullptr;
+        if (!arr || !package || !asset) break;
+        auto* data = static_cast<uint8_t*>(arr->GetData());
+        seen = arr->Num();
+        for (int32 i = 0; i < arr->Num(); ++i) {
+            uint8_t* item = data + static_cast<size_t>(i) * static_cast<size_t>(sp->GetSize());
+            std::string name = ue::to_utf8(asset->ContainerPtrToValuePtr<FName>(item)->ToString());
+            if (name.rfind("BP_LU_", 0) != 0) continue;
+            if (name.ends_with("_C")) name.resize(name.size() - 2);   // jeu empaqueté : l'asset peut être la classe elle-même
+            const std::string path = ue::to_utf8(package->ContainerPtrToValuePtr<FName>(item)->ToString()) + "." + name + "_C";
+            if (g_class_paths.emplace(name + "_C", path).second) ++found;
+        }
+        if (found) break;
+    }
+    log().write("coop_picto_classes", JsonObj().add("registry", registry != nullptr).add("function", f != nullptr).add("assets", seen).add("found", found));
+    return found;
+}
 
 // Chargement d'une classe par son chemin (picto que ce joueur ne possède pas : jamais chargée ici, 2026-10-24) :
 // KismetSystemLibrary MakeSoftClassPath -> Conv_SoftClassPathToSoftClassRef -> LoadClassAsset_Blocking.

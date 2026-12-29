@@ -65,6 +65,7 @@ bool is_a(UObject* o, const wchar_t* class_short_name);
 class Call {
 public:
     Call(UObject* target, const wchar_t* function_name);
+    Call(UObject* target, UFunction* function);   // fonction d'une interface (absente de la chaîne de classes de l'objet)
     explicit operator bool() const { return fn_ != nullptr; }
 
     Call& set_object(const wchar_t* param, UObject* v);

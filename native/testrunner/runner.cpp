@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <vector>
 
@@ -96,6 +97,8 @@ struct Scenario {
     // (remove) ou faussé (edit : cumuls, durée, source), au premier tour d'un héros à partir de n.
     struct Status { int turn = 1; std::string unit, buff, source, what; int stacks = 1, turns = 3; bool done = false; };
     std::vector<Status> statuses;
+    std::map<std::string, std::vector<std::string>> pictos;   // {"<Héros>": ["Cheater", …]} : pictos (BP_LU_<nom>_C) donnés à la mise en place du combat
+    bool heal_enemies = false;            // ennemis soignés à chaque début de tour : les pictos rendent les coups bien plus forts
     struct Kick { int turn = 1; int spot = 0; bool back = false; bool done = false; };
     std::vector<std::pair<int, double>> tutorial_hold;   // [{"n": 1, "s": 20}] : la n-ième carte de tutoriel reste ouverte s secondes (joueur qui lit)
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
@@ -274,6 +277,9 @@ bool load_scenario(const std::wstring& path, std::string& err)
         s.statuses.push_back({static_cast<int>(k["turn"].as_int(1)), k["unit"].as_string("E0"), k["buff"].as_string(""), k["source"].as_string(""), k["do"].as_string("add"),
                               static_cast<int>(k["stacks"].as_int(1)), static_cast<int>(k["turns"].as_int(3)), false});
     }
+    for (const auto& [hero, list] : v["pictos"].obj)
+        for (size_t i = 0; i < list.size(); ++i) s.pictos[hero].push_back(list[i].as_string(""));
+    s.heal_enemies = v["heal_enemies"].as_bool(false);
     s.hero_hp = v["hero_hp"].as_number(0);
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
         s.tutorial_hold.push_back({static_cast<int>(v["tutorial_hold"][i]["n"].as_int(1)), v["tutorial_hold"][i]["s"].as_number(20)});
@@ -672,6 +678,31 @@ void apply_setup()
     }
 }
 
+// Pictos donnés à un héros, une seule fois par combat : juste après l'équipement posé par le jeu (les effets de début de
+// combat partent alors normalement), sinon au tour 1. Même liste, même ordre, même moment sur chaque instance.
+void give_pictos(UObject* hero, const char* when)
+{
+    static std::set<UObject*> done;
+    static UObject* battle = nullptr;
+    UObject* st = game::stats(hero);
+    const auto it = hero ? g.sc.pictos.find(game::hardcoded_name(hero)) : g.sc.pictos.end();
+    if (it == g.sc.pictos.end() || !st || !ue::get_object(st, STR("BattleBuffComponent"))) return;
+    if (battle != game::battle_manager()) { battle = game::battle_manager(); done.clear(); }
+    if (!done.insert(st).second) return;
+    const int known = game::find_picto_classes();
+    int ok = 0;
+    std::string failed;
+    for (const auto& name : it->second) {
+        std::string err;
+        if (game::add_buff(st, "BP_LU_" + name + "_C", 1, 0, true, err)) ++ok;
+        else failed += (failed.empty() ? "" : " ; ") + name + ": " + err;
+    }
+    g.metrics["pictos_given"] += ok;
+    g.metrics["pictos_not_given"] += static_cast<int>(it->second.size()) - ok;
+    log().write("tr_pictos", JsonObj().add("hero", it->first).add("when", when).add("known", known).add("wanted", static_cast<int64_t>(it->second.size()))
+                                 .add("given", ok).add("active", static_cast<int64_t>(game::buffs(st).size())).add("failed", failed), g.turn);
+}
+
 // Carte de tutoriel (premier effet de statut jamais vu par la save…) : elle attend un appui et bloque le combat du test.
 // Fermée comme par un joueur (touche Espace envoyée à la fenêtre du jeu) ; si elle reste, DeactivateWidget.
 void tick_tutorial_card()
@@ -777,6 +808,9 @@ void apply_sustain(UObject* actor)
     if (game::is_player(actor))
         for (auto& k : g.sc.statuses)
             if (!k.done && g.turn >= k.turn) { k.done = true; apply_status(k); }
+    if (g.sc.heal_enemies)
+        for (UObject* e : game::enemies())
+            if (const double max = game::max_hp(e); max > 0 && !game::is_dead_fast(e)) ue::set_double(game::stats(e), STR("CurrentHP"), max);
     if (g.sc.immortal_heroes) {
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
@@ -990,6 +1024,7 @@ void subscribe()
         const bool counter = ue::get_bool(bm, STR("HasActiveCounterAttack"));
         ++g.turn;
         if (g.turn == 1) { log().write("tr_inventory", JsonObj().raw("inventory", game::battle_inventory_json())); apply_setup(); }
+        if (g.turn == 1) for (UObject* h : game::players()) give_pictos(h, "turn 1");
         apply_sustain(ch);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.turn > g.sc.max_turns) { fail("max_turns exceeded"); return; }
@@ -1009,6 +1044,11 @@ void subscribe()
     });
 
     // Vérification de parade : le contexte est le composant de stats du DÉFENSEUR.
+    if (!g.sc.pictos.empty()) {
+        // InitBattleGear : classe exacte jamais relevée, les deux possibles sont essayées (l'autre donne une ligne hook_error).
+        bus.post(fn(game::path::Stats, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ue::component_owner(ctx.Context), "gear"); });
+        bus.post(fn(game::path::BattleChar, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ctx.Context, "gear"); });
+    }
     bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         if (g.phase != Phase::Battle) return;
         UObject* stats = ctx.Context;
