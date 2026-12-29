@@ -12,6 +12,7 @@
 #include <Unreal/Property/FStrProperty.hpp>
 
 #include "../common/jsonlog.hpp"
+#include "../common/skill_text.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
@@ -85,7 +86,7 @@ void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     }
     const std::string game = read(s.game);   // in the game's language of the moment
     if (game.empty()) return;
-    const std::string want = game + "\n" + ui::text(e.key);
+    const std::string want = skill_text::with_effect(game, ui::text(std::string(e.key) + "_word"), ui::text(std::string(e.key) + "_join"), ui::text(std::string(e.key) + "_line"));
     if (ours_in && s.shown == want) return;
     const Bytes made = make(want);
     if (made.size() != n) return;

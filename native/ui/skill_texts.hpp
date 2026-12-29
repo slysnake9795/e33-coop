@@ -1,4 +1,4 @@
-// Our co-op effects in the game's own skill descriptions (skill menu and battle), as one more paragraph under what the game says.
+// Our co-op effects in the game's own skill descriptions (skill menu and battle), in the sentence they belong to or as one more paragraph.
 // Only while the game is open for co-op, since the effects exist only there; otherwise the game's text comes back.
 #pragma once
 

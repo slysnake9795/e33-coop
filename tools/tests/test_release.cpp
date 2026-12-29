@@ -8,6 +8,7 @@
 #include "../../native/common/balance.hpp"
 #include "../../native/common/duel.hpp"
 #include "../../native/common/hero_skills.hpp"
+#include "../../native/common/skill_text.hpp"
 #include "../../native/common/skills.hpp"
 #include "../../native/common/release.hpp"
 
@@ -220,6 +221,12 @@ static void test_settings()
 
 static void test_hero_skills()
 {
+    {   // a co-op effect goes into the game's own sentence, icon tag and all
+        using e33::skill_text::with_effect;
+        CHECK(with_effect("Deals Ice damage. 1 hit.\nConsumes <img id=\"a.b\"/> to deal more damage.", "Consumes", "and X", "L.") == "Deals Ice damage. 1 hit.\nConsumes <img id=\"a.b\"/> to deal more damage and X.");
+        CHECK(with_effect("Consumes A. Next.\r\n", "Consumes", "and X", "L.") == "Consumes A and X. Next.\r\n");
+        CHECK(with_effect("Can Break.\r\n", "", "", "L.") == "Can Break.\nL." && with_effect("Bricht.", "Consumes", "and X", "L.") == "Bricht.\nL.");
+    }
     using namespace e33::hero_skills;
     using V = std::vector<int>;
     // Seen in the logs of 2026-12-29.
