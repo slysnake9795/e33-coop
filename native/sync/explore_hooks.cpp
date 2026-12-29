@@ -1,5 +1,7 @@
 // Abonnements aux fonctions du jeu (hooks) de l'exploration.
 #include "explore_internal.hpp"
+#include "coop.hpp"
+#include "../common/duel.hpp"
 
 namespace e33::explore {
 
@@ -172,7 +174,30 @@ void subscribe()
         bump("scene_skips_published");
         log().write("coop_scene_skip", JsonObj().add("scene", sc.local_scene));
     });
-    bus.post(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:EndDialogue", [](HookCtx&, UFunction*) { s.choice_pending = false; });
+    bus.post(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:EndDialogue", [](HookCtx&, UFunction*) { s.choice_pending = false; s.pick_open = false; });
+    // A dialogue that asks for a hero (arena fights): only the leader picks, the pick is made on the other side too (hero_pick_tick), so
+    // both dialogues start the fight and go on after it.
+    bus.post(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:OpenCharacterSelectorWindow", [](HookCtx&, UFunction*) {
+        s.pick_open = true;
+        s.pick_locked = -1;
+        log().write("coop_hero_pick_asked", JsonObj().add("pilot", is_pilot()));
+        if (s.active && !s.ended && sharing()) e33::coop::detail::duel_hint();
+    });
+    auto picked = [](std::vector<std::string> heroes, bool canceled) {
+        s.pick_open = false;
+        if (s.replaying || !s.active || s.ended || !sharing()) return;
+        std::string names;
+        for (auto& h : heroes) names += (names.empty() ? "" : " ") + h;
+        const int code = canceled ? 0 : duel::pick_code(heroes);
+        const bool send = is_pilot() && (canceled || code != 0);
+        log().write("coop_hero_pick", JsonObj().add("heroes", names).add("canceled", canceled).add("pilot", is_pilot()).add("sent", send));
+        if (!is_pilot()) bump("local_actions_on_follower");
+        if (!send) return;
+        s.net.publish(proto::DialogueChoice{++s.seq, code, static_cast<uint8_t>(canceled ? 6 : 5)}, true);
+        bump("hero_picks_published"); touch();
+    };
+    bus.pre(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:OnCharacterSelectionDone", [picked](HookCtx& ctx, UFunction* f) { picked(game::picked_heroes(ctx, f), false); });
+    bus.pre(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:OnCharacterSelectionCanceled", [picked](HookCtx&, UFunction*) { picked({}, true); });
     // Nouvelle partie ensemble : l'hôte lance une nouvelle partie -> les clients qui attendent au menu suivent.
     bus.pre(L"/Game/Gameplay/Save/BP_SaveManager.BP_SaveManager_C:StartNewGame", [](HookCtx&, UFunction*) {
         if (!s.active || s.ended) return;

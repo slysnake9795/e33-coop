@@ -580,6 +580,15 @@ inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     {"Merchant_GestralVillage2", "Merchant_GestralVillage3_Minions Merchant_GestralVillage3_Minions"},   // Eesda, an ambush
     {"Merchant_SeaCliff", "GA_GestralBuff"},                              // Jerijeri
     {"Merchant_YellowForest", "GA_GestralChad Merchant_GestralVillage3_Minions"},   // Pinabby
+    // Act 1, Gestral arena, hidden one and story tournament: a partner each, from easy to hard in the tournament's order. Its last fight,
+    // against Sciel (GV_Sciel*1), has none: a story scene hangs on it.
+    {"QUEST_BertrandBigHands*1", "Merchant_GestralVillage3_Minions"},
+    {"QUEST_DominiqueGiantFeet*1", "GA_GestralSkinny"},
+    {"QUEST_MatthieuTheColossus*1", "GA_GestralTall"},
+    {"QUEST_JulienTinyHead*1", "GA_GestralBaby"},
+    // Petanks: one small helper each, which weakens the heroes it hits (common/skills.hpp). Orange calls in its own.
+    {"Petank_Blue", "SM_Volester"},
+    {"Petank_Yellow", "GO_Demineur"},
     // Act 1, mimes: one Orphelin each, always another one, from small to big. Free for later: RE_OrphelinSpoon_Big
     {"SM_Mime*1", "RE_OrphelinNail"},
     {"GO_Mime*1", "RE_OrphelinSpoon"},

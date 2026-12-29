@@ -97,9 +97,9 @@ void host_turn_start(UObject* actor)
                 bump("world_battles");
             }
         }
-        // A fight with its own list of heroes (merchants): exactly that list, in its order. Compared with the team it could look like
+        // A fight with its own list of heroes (duels): exactly that list, in its order. Compared with the team it could look like
         // "everyone" when the picked heroes are the first ones, and the other player got the whole team.
-        if (duel::is_merchant(bs.encounter)) bs.world_enemy.clear();
+        if (duel::is_duel(bs.encounter)) bs.world_enemy.clear();
         if (auto own = game::battle_party(); bs.world_enemy.empty() && !own.empty()) bs.party = own;
         // Graine choisie au lancement du combat (mise en place, D30) ; repli : tirée ici comme avant.
         if (setup_window() && s.setup.seeded) {

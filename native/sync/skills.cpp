@@ -3,6 +3,7 @@
 //  - the punches: each one that lands takes 1 AP;
 //  - the flowers Goblu takes in: a blue one gives two shields instead of one, a red one also makes Goblu Powerful;
 //  - the slam: 50 % more damage; below 30 % health Goblu is faster (the game's own Speed status, for the rest of the fight).
+// Petanks: the enemy beside one makes the heroes it hits Slow or Powerless (common/skills.hpp).
 // Every change hangs on something that happens on both PCs in the same turn with the same result (a hit whose defense is already shared,
 // a shield gained), so nothing is sent. What the host has at the start of the next turn still wins, as for everything else.
 #include "skills.hpp"
@@ -32,9 +33,12 @@ const char* const kDefenseless = "BP_BattleBuff_Defenseless_C";
 const char* const kPowerful = "BP_BattleBuff_Powerful_125_C";   // the plain name doesn't exist (logs of 2026-12-29)
 const char* const kRedFlower = "BP_GobluPowerBuff_C";   // the game's own effect of a red flower, one each (logs of 2026-12-29)
 constexpr int kPowerfulTurns = 3;
+constexpr int kHelperTurns = 2;       // the hero's own next two turns
+const char* const kSlow = "BP_BattleBuff_Slow_C";
+const char* const kPowerless = "BP_BattleBuff_Powerless_C";
 const char* const kSpeed = "BP_BattleBuff_Speed_C";
 
-struct Hit { Skill skill = Skill::Unknown; std::string names; double final_mult = 0, power_mult = 0; };
+struct Hit { Skill skill = Skill::Unknown; std::string names; double final_mult = 0, power_mult = 0; UObject* helper = nullptr; };   // helper: stats of an enemy beside a Petank
 std::map<UObject*, Hit> g_hits;                     // stats of the hero -> the hit being worked out
 struct Jumped { int hits = 0; bool landed = false; };
 std::map<UObject*, Jumped> g_jumped;                // this turn
@@ -101,6 +105,24 @@ void take_ap(UObject* stats)
     log().write("skill_ap", JsonObj().add("unit", game::char_class(ue::component_owner(stats))).add("before", ap).add("after", ue::get_double(stats, STR("CurrentAP"))), coop::s.battle.turn);
 }
 
+std::string encounter()
+{
+    std::string name, id;
+    int engage = 0;
+    return game::battle_params(name, id, engage) ? name : std::string();
+}
+
+bool petank_helper(UObject* who) { return who && !game::is_player(who) && !petank_helper_effect(encounter(), game::char_class(who), false).empty(); }
+
+void weaken(UObject* stats, UObject* source)
+{
+    bool slow = false;
+    for (const auto& b : game::buffs(stats)) slow = slow || b.cls == kSlow || b.cls == "BP_BattleBuff_GreaterSlow_C";
+    const std::string_view what = petank_helper_effect(encounter(), game::char_class(ue::component_owner(source)), slow);
+    if (what == "Slow") give(stats, kSlow, "ParentClasses/", kHelperTurns, false, source, "petank helper");
+    else if (what == "Powerless") give(stats, kPowerless, "StatsBuffs/", kHelperTurns, false, source, "petank helper");
+}
+
 void hit_landed(UObject* stats, Skill skill, bool landed, UObject* source)
 {
     if (skill == Skill::Jumps) {
@@ -121,7 +143,16 @@ void init(HookBus& bus)
         UObject* who = ue::component_owner(ctx.Context);
         if (!who || !game::is_player(who)) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
-        if (!is_goblu(ue::component_owner(game::damage_source_character(builder)))) return;   // what the game gives is the attacker's stats
+        UObject* attacker_stats = game::damage_source_character(builder);   // stats, not the character
+        UObject* attacker = ue::component_owner(attacker_stats);
+        if (petank_helper(attacker)) {
+            new_turn();
+            Hit h;
+            h.helper = attacker_stats;
+            g_hits[ctx.Context] = h;
+            return;
+        }
+        if (!is_goblu(attacker)) return;
         new_turn();
         Hit h;
         const auto names = callers(ctx.TheStack.PreviousFrame());
@@ -149,6 +180,12 @@ void init(HookBus& bus)
         const bool parried = ue::read_out_bool(ctx, f, STR("ParrySuccess")).value_or(false);
         const bool dodged = ue::read_out_bool(ctx, f, STR("DodgeSuccess")).value_or(false);
         const bool hit = ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false);
+        if (h.helper) {
+            const bool landed = hit && !parried && !dodged && !game::is_dead_fast(who);
+            log().write("skill_helper_hit", JsonObj().add("spot", game::spot(who)).add("by", game::char_class(ue::component_owner(h.helper))).add("landed", landed), coop::s.battle.turn);
+            if (landed) weaken(ctx.Context, h.helper);
+            return;
+        }
         const auto* dealt = static_cast<double*>(ue::out_param_address(ctx, f, STR("DamageDealt")));
         log().write("skill_hit", JsonObj().add("skill", name(h.skill)).add("spot", game::spot(who)).add("hit", hit).add("parried", parried).add("dodged", dodged)
                                      .add("damage", dealt ? *dealt : -1.0).add("final_mult", h.final_mult).add("power_mult", h.power_mult).add("from", h.names), coop::s.battle.turn);

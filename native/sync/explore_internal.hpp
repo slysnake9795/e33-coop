@@ -147,6 +147,9 @@ struct S {
     bool choice_pending = false;                  // question posée (StartChoice), pas encore répondue
     int choice_hover_sent = -1, choice_hover_want = -1, choice_hover_shown = -1;   // choix survolé (pilote / voulu / affiché ici)
     int choice_diag = 0;
+    bool pick_open = false;                       // a dialogue asks for a hero here (arena fights)
+    int pick_locked = -1;                         // that window's buttons: -1 not set yet, 0 on, 1 off (the other player picks)
+    std::deque<std::pair<int, double>> picks;     // the leader's picks still to be made here (common/duel.hpp, 0: canceled)
     bool merchant_open = false, merchant_locked = false, merchant_close = false;   // fenêtre du marchand (pilote : ouverte ; suiveur : miroir posé, fermeture demandée)
     int merchant_sent = -1, merchant_want = -1, merchant_shown = -1;
     int merchant_diag = 0;
@@ -479,6 +482,7 @@ UObject* merchant_window();
 std::vector<UObject*> merchant_entries(UObject* win);
 void merchant_tick();
 void choice_hover_tick();
+void hero_pick_tick();
 void apply_pause();
 bool others_in_narrative();
 std::vector<uint8_t> narrative_players();

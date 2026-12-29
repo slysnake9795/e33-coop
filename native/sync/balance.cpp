@@ -187,9 +187,9 @@ constexpr const char* kTemplate =
     "# extra SC_LampMaster = SC_Hexga, SC_CultistHeavy\r\n"
     "# No extra enemies:\r\n"
     "# extra off\r\n"
-    "# Goblu's own skills as in the game:\r\n"
+    "# Goblu's own skills and the hits of the Petanks' helpers as in the game:\r\n"
     "# skills off\r\n"
-    "# Merchant fights with one hero, as in the game:\r\n"
+    "# Merchant and arena fights with one hero, as in the game:\r\n"
     "# duo off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";

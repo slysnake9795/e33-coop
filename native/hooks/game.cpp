@@ -1410,6 +1410,47 @@ bool choose_dialogue(int index)
     return c.invoke();
 }
 
+std::vector<std::string> picked_heroes(UnrealScriptFunctionCallableContext& ctx, UFunction* fn)
+{
+    std::vector<std::string> out;
+    auto* ap = fn ? CastField<FArrayProperty>(fn->FindProperty(FName(STR("CharacterDatas"), FNAME_Find))) : nullptr;
+    if (!ap || !CastField<FObjectProperty>(ap->GetInner())) return out;
+    auto* arr = static_cast<FScriptArray*>(ap->HasAnyPropertyFlags(EPropertyFlags::CPF_OutParm) ? ue::out_param_address(ctx, fn, STR("CharacterDatas"))
+                                                                                                : ue::param_address(ctx, fn, STR("CharacterDatas")));
+    if (!arr) return out;
+    auto** data = static_cast<UObject**>(arr->GetData());
+    for (int32 i = 0; i < arr->Num() && i < 8; ++i)
+        if (auto* id = data[i] ? ue::value_ptr<FName>(data[i], STR("HardcodedNameID")) : nullptr) out.push_back(ue::to_utf8(id->ToString()));
+    return out;
+}
+
+bool pick_heroes(const std::vector<std::string>& heroes)
+{
+    std::vector<UObject*> data;
+    for (auto& h : heroes) if (UObject* d = character_data(h)) data.push_back(d);
+    ue::Call c(dialogue_system(), STR("OnCharacterSelectionDone"));
+    if (!c || data.empty() || data.size() != heroes.size()) return false;
+    return c.set_object_array(STR("CharacterDatas"), data).invoke();
+}
+
+bool cancel_hero_pick()
+{
+    ue::Call c(dialogue_system(), STR("OnCharacterSelectionCanceled"));
+    return c && c.invoke();
+}
+
+bool set_hero_pick_enabled(bool on)
+{
+    UObject* win = ue::get_object(dialogue_system(), STR("CharacterSelectorWindow"));
+    if (!win) return false;
+    for (const wchar_t* b : {STR("ConfirmButton"), STR("CancelButton")}) {
+        ue::Call c(ue::get_object(win, b), STR("SetIsInteractionEnabled"));
+        if (c) c.set_bool(STR("bInIsInteractionEnabled"), on).invoke();
+    }
+    ue::Call c(win, STR("SetIsEnabled"));
+    return c && c.set_bool(STR("bInIsEnabled"), on).invoke();
+}
+
 bool playing_cinematic() { return ue::get_bool(ue::get_object(controller(), STR("BP_CinematicSystem")), STR("IsPlayingCinematic")); }
 
 namespace {

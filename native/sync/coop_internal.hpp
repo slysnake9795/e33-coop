@@ -455,7 +455,8 @@ std::string player_name(uint8_t id);
 uint8_t character_owner(const std::string& name);
 // Merchant fights for two (duel.cpp).
 void duel_prepare(HookCtx& ctx, UFunction* f);                       // before StartBattleNEW: adds the second hero
-bool duel_request(uint8_t player, const proto::BattleStart& rq);      // host: false if it isn't about a merchant
+void duel_notice();                                                 // host, right after it: tells the others about a duel that starts from a dialogue
+bool duel_request(uint8_t player, const proto::BattleStart& rq);      // host: false if it isn't about a duel
 void duel_choice(uint8_t player, const std::string& hero);
 void duel_send_choices(Peer& p);
 void duel_reset();

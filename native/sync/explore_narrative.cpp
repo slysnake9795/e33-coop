@@ -337,6 +337,7 @@ void poll_tick()
     movement_lock_tick();
     pilot_stuck_tick();
     choice_hover_tick();
+    hero_pick_tick();
     merchant_tick();
     // Narration locale
     if (s.intro && s.now - s.intro_since > kIntroMax) { s.intro = false; log().write("coop_intro_timeout", JsonObj()); }

@@ -1,10 +1,11 @@
-// Merchant fights for two. In the game one hero fights a merchant alone, so the other player would only watch. Here the hero that was picked
+// Duels for two. In the game one hero fights a merchant or a fighter of the Gestral arena alone, so the other player would only watch. Here the hero that was picked
 // gets a second one, from the other player: the one that player chose for it (F3), otherwise their first in the team.
 // Only the choice, without the game: sync/duel.cpp does the rest.
 #pragma once
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <string>
 #include <string_view>
@@ -15,6 +16,36 @@ namespace e33::duel {
 struct Member { std::string name; uint8_t owner = 0; };   // the team outside the fight, in its order
 
 inline bool is_merchant(std::string_view encounter) { return encounter.starts_with("Merchant_"); }
+
+// The Gestral arenas of Act 1, the hidden one and the story's tournament: a dialogue asks for a hero and starts the fight, on both sides.
+// Left as in the game: Golgra, the fight that teaches Sciel's skills, and the duels that a scene is built around (prologue, Gustave's last).
+inline constexpr std::string_view kArena[] = {"QUEST_BertrandBigHands*1", "QUEST_DominiqueGiantFeet*1", "QUEST_MatthieuTheColossus*1", "QUEST_JulienTinyHead*1", "GV_Sciel*1"};
+inline bool is_arena(std::string_view encounter) { return std::find(std::begin(kArena), std::end(kArena), encounter) != std::end(kArena); }
+inline bool is_duel(std::string_view encounter) { return is_merchant(encounter) || is_arena(encounter); }
+
+// Heroes picked in a dialogue, as one number of a byte: 0 for none or for a hero that isn't known here. At most two.
+inline constexpr std::string_view kHeroes[] = {"Frey", "Lune", "Maelle", "Sciel", "Verso", "Monoco"};
+inline int pick_code(const std::vector<std::string>& heroes)
+{
+    if (heroes.empty() || heroes.size() > 2) return 0;
+    int code = 0;
+    for (size_t i = 0; i < heroes.size(); ++i) {
+        const auto it = std::find(std::begin(kHeroes), std::end(kHeroes), heroes[i]);
+        if (it == std::end(kHeroes)) return 0;
+        code |= static_cast<int>(it - std::begin(kHeroes) + 1) << (4 * i);
+    }
+    return code;
+}
+inline std::vector<std::string> pick_heroes(int code)
+{
+    std::vector<std::string> out;
+    for (int c = code; c > 0; c >>= 4) {
+        const int i = c & 15;
+        if (i == 0 || i > static_cast<int>(std::size(kHeroes)) || out.size() == 2) return {};
+        out.emplace_back(kHeroes[i - 1]);
+    }
+    return out;
+}
 
 // The hero this player brings along. "" : has none in the team.
 inline std::string hero_of(uint8_t player, const std::vector<Member>& team, const std::map<uint8_t, std::string>& chosen)

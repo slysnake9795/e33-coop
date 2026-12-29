@@ -167,7 +167,7 @@ if ($Reuse) {
 }
 New-Item -ItemType Directory -Force $batch | Out-Null
 $peer = $null
-$planned = @{}
+$planned = @{}; $ended = @{}
 $fight = @{}   # launch -> turn -> what happened
 $party = @("Frey", "Lune", "Maelle", "Sciel")
 # One plan per enemy turn. Sciel is the target on every second one, so she goes through all five too.
@@ -242,7 +242,7 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
-        if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[[int]($stage -like "boss2*")]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
+        if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[$(if ($stage -match "^boss(\d)") { [int]$Matches[1] - 1 } else { 0 })]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         $defNow = $defPlan
         if ($boss -and $BossDefenses) { $defNow = @($BossDefenses.Split(",") | ForEach-Object { ,@($_.Trim().Split(" ")) }); $sc.defense_turns = $defNow }
@@ -312,7 +312,7 @@ try {
         else { Write-Host "   BAD no sign of the stronger enemies" }
         foreach ($b in @(& $ev '"ev":"balance_enemy"')) { $x = $b.data; Write-Host "   $(if ($x.changed) { 'OK ' } else { 'BAD' }) $($x.enemy) ($($x.kind)): HP $($x.hp_game) to $($x.hp), speed $($x.speed_game) to $($x.speed), attack $($x.attack_game) to $($x.attack)" }
         foreach ($b in @(& $ev '"ev":"balance_extra"')) { Write-Host "   $(if ($b.data.added) { 'OK ' } else { 'BAD' }) extra enemy: $($b.data.enemy) at place $($b.data.spot)" }
-        if ($Balance -and -not @(& $ev '"ev":"balance_extra"')) { Write-Host "   $(if ($sc.encounter -match 'Goblu') { 'OK  Goblu fights alone, as planned' } else { 'BAD no extra enemy in this fight' })" }
+        if ($Balance -and -not @(& $ev '"ev":"balance_extra"')) { Write-Host "   $(if ($sc.encounter -match 'Goblu|Petank_Orange') { 'OK  no extra enemy here, as planned' } else { 'BAD no extra enemy in this fight' })" }
         foreach ($b in @(& $ev '"ev":"balance_place"')) { Write-Host "   place of the extra enemy: $(if ($b.data.well) { 'the one of the arena' } else { 'moved next to the first enemy' })" }
         & $ev '"ev":"balance_error"' | ForEach-Object { Write-Host "   BAD $($_.data.enemy): $($_.data.what)" }
         # Hits of a grey-screen attack: only a gradient counter stops them, and this save hasn't learned it. The stand-in player can't tell and says "parried".
@@ -354,6 +354,15 @@ try {
                 "double shields from blue flowers" = @(& $ev '"ev":"skill_shield"').Count; "Powerful from red flowers" = (& $given "red flower"); "faster at low health" = (& $given "low health") }
             foreach ($k in $effects.Keys) { Write-Host "   $(if ($effects[$k]) { 'OK ' } else { 'BAD' }) Goblu, ${k}: $($effects[$k]) times" }
         }
+        if ($boss -and $sc.encounter -match "Petank") {
+            $by = @(& $ev '"ev":"skill_helper_hit"'); $on = @($by | Where-Object { $_.data.landed })
+            Write-Host "   hits by the Petank's helpers: $($by.Count), landed: $($on.Count) ($(($by | ForEach-Object { $_.data.by } | Sort-Object -Unique) -join ', '))"
+            $weak = @(& $ev '"ev":"skill_status"' | Where-Object { $_.data.why -eq "petank helper" })
+            if (-not $on.Count) { Write-Host "   none of them landed, so nobody could be weakened" } else { Write-Host "   $(if ($on.Count -and $weak.Count -eq $on.Count -and -not @($weak | Where-Object { -not $_.data.ok })) { 'OK ' } else { 'BAD' }) heroes weakened: $($weak.Count) times" }
+            $last = $turns | Select-Object -Last 1
+            $over = @(& $ev '"ev":"tr_battle_end"')
+            Write-Host "   $(if ($over) { "the fight ended by itself in turn $($over[0].turn), result $($over[0].data.result)" } else { "the fight was still going at turn $($last.turn)" }), enemies left: $((@($last.data.state.enemies | Where-Object { -not $_.dead }) | ForEach-Object { $_.name }) -join ', ')"
+        }
         $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.data.actor })   # not by turn: a skipped turn is logged after the next one started
         foreach ($h in $in) {
             $all = @($turns | Where-Object { $_.data.actor -eq $h.name })
@@ -385,6 +394,8 @@ try {
         if ($Gauntlet) { Show-Group $ev $turns $def $group $grey }
         $lost = @(& $ev '"ev":"tr_enemy_heal"')
         $fight[$stage] = @{}
+        $stop = @(& $ev '"ev":"tr_battle_end"' | Select-Object -First 1)
+        if ($stop) { $ended[$stage] = [int]$stop[0].turn }
         foreach ($t in $turns) {
             if ($t.turn -gt $limit) { continue }
             $d = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { $h = "$($_.data.spot):$($_.data.hit)"; "${h}:$(if ($grey -contains "$($_.turn):$h") { 'grey' } else { $_.data.result })" } | Sort-Object -Unique) -join " "
@@ -393,10 +404,11 @@ try {
             $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })"
         }
     }
-    foreach ($pre in "", "group-", "boss-", "boss2-") {
+    foreach ($pre in "", "group-", "boss-", "boss2-", "boss3-", "boss4-") {
         $x = $fight["${pre}host"]; $y = $fight["${pre}client"]
         if (-not $x -or -not $y) { continue }
         $limit = $(if ($pre -eq "group-") { $GroupTurns } else { $MaxTurns }); $skip = @($planned["${pre}client"])
+        if ($ended["${pre}host"] -and $ended["${pre}host"] -eq $ended["${pre}client"]) { $limit = [math]::Min($limit, $ended["${pre}host"]) }   # a Petank runs away
         $both = @($x.Keys | Where-Object { $y.ContainsKey($_) } | Sort-Object)
         $diff = @($both | Where-Object { $x[$_] -ne $y[$_] -and $skip -notcontains $_ })
         Write-Host "$(if ($both.Count -ge $limit - 1 -and -not $diff) { 'OK ' } else { 'BAD' }) both sides compared$(if ($pre) { " ($($pre.TrimEnd('-')))" }): $($both.Count) turns, $($diff.Count) different$(if ($skip) { " (left out, broken on purpose: turn $($skip -join ', '))" })"

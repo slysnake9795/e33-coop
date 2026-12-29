@@ -1,9 +1,13 @@
-// Merchant fights for two (choice of the second hero: common/duel.hpp).
+// Duels for two, merchants and arena (choice of the second hero: common/duel.hpp).
 // The game starts such a fight with its own list of heroes, holding the one that was picked. The other player's hero is added to that list
 // before the battle manager reads it, so a retry has both too. After that it is a fight like any other: the host sends the list to the other
 // player, whose game starts the same fight.
 // When the joining player leads, only their game starts the fight. They ask the host for it (a BattleStart without a number, as for the
 // enemies of the map, D34), and the host starts it as soon as its own merchant window is closed.
+// In the arena a dialogue asks for the hero and starts the fight, and that dialogue runs on both sides (explore_replay.cpp makes the same
+// pick there). So both games start the fight by themselves, and the dialogue gets the result on both sides: rounds, scenes and rewards go on
+// as in the game, which goes by the hero that was picked. The second hero is only in the fight. The joining player's game waits for the
+// host's notice, which has the seed, the numbers and the two heroes.
 #include "coop_internal.hpp"
 #include "../common/duel.hpp"
 
@@ -14,7 +18,9 @@ namespace {
 std::map<uint8_t, std::string> g_chosen;          // player -> hero
 std::optional<proto::BattleStart> g_request;      // host: fight asked for by the leading player
 double g_request_until = 0, g_request_next = 0;
-constexpr double kRequestWait = 20.0;
+constexpr double kRequestWait = 20.0, kArenaWait = 60.0, kNoticeWait = 10.0;
+double g_dialogue_at = -1e9;                      // host: last time a dialogue was seen here
+std::optional<proto::BattleStart> g_notice;       // host: duel that starts right now
 
 std::vector<duel::Member> team()
 {
@@ -25,6 +31,22 @@ std::vector<duel::Member> team()
 
 std::string shown(const std::string& hero) { return hero == "Frey" ? "Gustave" : hero; }   // the game's inner name
 
+// The heroes of this duel as the other side already knows them. nullptr: not known yet.
+const std::vector<std::string>* agreed_heroes(const std::string& encounter, const std::string& picked)
+{
+    const proto::BattleStart* p = nullptr;
+    if (s.role == Role::Host) p = g_request ? &*g_request : nullptr;
+    else if (s.pending_start) p = &*s.pending_start;
+    else if (s.early_start && s.now - s.early_start_at < 30.0) p = &*s.early_start;
+    return p && p->encounter == encounter && !p->party.empty() && p->party[0] == picked ? &p->party : nullptr;
+}
+
+void wait_for_notice(const std::string& encounter, const std::string& picked)
+{
+    if (s.role != Role::Client || !s.accepted || !duel::is_arena(encounter)) return;
+    if (!wait_for("duel_notice", [&] { return agreed_heroes(encounter, picked) != nullptr; }, kNoticeWait)) bump("duel_notices_missing");
+}
+
 } // namespace
 
 void duel_prepare(HookCtx& ctx, UFunction* f)
@@ -32,18 +54,31 @@ void duel_prepare(HookCtx& ctx, UFunction* f)
     if (s.role == Role::Solo) return;
     std::string encounter, id;
     std::vector<std::string> heroes;
-    if (!game::start_params(ctx, f, encounter, id, heroes) || !duel::is_merchant(encounter) || heroes.size() != 1) return;
+    if (!game::start_params(ctx, f, encounter, id, heroes) || heroes.size() != 1) return;
+    if (!duel::is_duel(encounter)) {   // left as in the game, but worth knowing: one player only watches this one
+        if (team().size() > 1) log().write("coop_one_hero_fight", JsonObj().add("encounter", encounter).add("hero", heroes[0]));
+        return;
+    }
+    const bool leads = explore::is_pilot();
+    if (!leads) wait_for_notice(encounter, heroes[0]);
+    const auto* agreed = agreed_heroes(encounter, heroes[0]);
     std::string second;
-    if (balance::duo_on()) {
-        second = duel::second_hero(heroes[0], team(), g_chosen);
+    if (agreed || balance::duo_on()) {
+        second = !agreed ? duel::second_hero(heroes[0], team(), g_chosen) : agreed->size() == 2 ? (*agreed)[1] : std::string{};
         if (!second.empty() && !game::start_params_add_hero(ctx, f, second)) {
-            log().write("coop_error", JsonObj().add("what", "second hero not added to the merchant fight: " + second));
+            log().write("coop_error", JsonObj().add("what", "second hero not added to the duel: " + second));
             second.clear();
         }
     }
-    log().write("coop_duel", JsonObj().add("encounter", encounter).add("enemy_id", id).add("picked", heroes[0]).add("second", second));
+    log().write("coop_duel", JsonObj().add("encounter", encounter).add("enemy_id", id).add("picked", heroes[0]).add("second", second).add("agreed", agreed != nullptr));
     if (!second.empty()) { bump("duels_for_two"); heroes.push_back(second); }
-    if (s.role != Role::Client || !explore::is_pilot() || s.pending_start || s.battle.active || s.now - s.battle_request_at < 10.0) return;
+    if (s.role == Role::Host && duel::is_arena(encounter)) {
+        g_notice.emplace();
+        g_notice->encounter = encounter;
+        g_notice->enemy_global_id = id;
+        g_notice->party = heroes;
+    }
+    if (s.role != Role::Client || !leads || s.pending_start || s.battle.active || s.now - s.battle_request_at < 10.0) return;
     proto::BattleStart rq;
     rq.encounter = encounter;
     rq.enemy_global_id = id;
@@ -52,11 +87,25 @@ void duel_prepare(HookCtx& ctx, UFunction* f)
     s.battle_request_at = s.now;
     bump("battle_requests_sent");
     log().write("coop_duel_request", JsonObj().add("encounter", encounter));
+    wait_for_notice(encounter, heroes[0]);
+}
+
+void duel_notice()
+{
+    if (!g_notice) return;
+    proto::BattleStart n = *g_notice;
+    g_notice.reset();
+    n.battle_id = 0;
+    n.balance = balance::mine();
+    n.rng_seed = s.setup.seed;
+    broadcast(n);
+    bump("battle_notices_sent");
+    log().write("coop_battle_notice", JsonObj().add("enemy", "").add("why", "duel").add("encounter", n.encounter));
 }
 
 bool duel_request(uint8_t player, const proto::BattleStart& rq)
 {
-    if (!rq.world_enemy.empty() || !duel::is_merchant(rq.encounter)) return false;
+    if (!rq.world_enemy.empty() || !duel::is_duel(rq.encounter)) return false;
     std::string why;
     if (player != explore::pilot()) why = "not_pilot";
     else if (s.battle.active || game::in_battle()) why = "in_battle";
@@ -65,7 +114,7 @@ bool duel_request(uint8_t player, const proto::BattleStart& rq)
     bump(why.empty() ? "duel_requests_accepted" : "battle_requests_refused");
     if (!why.empty()) return true;
     g_request = rq;
-    g_request_until = s.now + kRequestWait;
+    g_request_until = s.now + (duel::is_arena(rq.encounter) ? kArenaWait : kRequestWait);
     g_request_next = s.now;
     // Early notice, as for the enemies of the map: the leading player's game is already on its way into the fight and needs the seed and the numbers.
     proto::BattleStart n = rq;
@@ -88,7 +137,7 @@ void duel_send_choices(Peer& p)
     for (auto& [player, hero] : g_chosen) send_to(p, proto::DuelHero{player, hero});
 }
 
-void duel_reset() { g_chosen.clear(); g_request.reset(); }
+void duel_reset() { g_chosen.clear(); g_request.reset(); g_notice.reset(); }
 
 void duel_hint()
 {
@@ -120,13 +169,19 @@ void duel_tick()
     g_request_next = s.now + 0.5;
     if (s.battle.active || game::in_battle()) { g_request.reset(); return; }
     std::string err = "the game here is not ready";
+    // Arena: the dialogue here starts the fight. Only if there is none (any more) does the mod do it.
+    if (duel::is_arena(g_request->encounter) && game::in_dialogue()) g_dialogue_at = s.now;
+    if (s.now - g_dialogue_at < 5.0) {
+        if (s.now > g_request_until) g_request.reset();
+        return;
+    }
     if (game::explore_pawn() && !game::map_change_in_progress() && !game_menu_open()
         && game::trigger_battle(ue::from_utf8(g_request->encounter), party_wide(g_request->party), err, g_request->enemy_global_id)) {
         bump("duels_started_for_leader");
         log().write("coop_duel_started_for_leader", JsonObj().add("encounter", g_request->encounter));
         g_request.reset();
     } else if (s.now > g_request_until) {
-        log().write("coop_error", JsonObj().add("what", "merchant fight not started: " + err));
+        log().write("coop_error", JsonObj().add("what", "duel not started: " + err));
         ui::toast("duel_not_started");
         g_request.reset();
     } else if (err != "the game here is not ready") {

@@ -226,6 +226,12 @@ UObject* dialogue_system();
 bool in_dialogue();
 int dialogue_choices();                  // nombre de réponses proposées (0 = aucune attente de choix)
 bool choose_dialogue(int index);
+// The window in which a dialogue asks for a hero (arena fights): who was picked (before OnCharacterSelectionDone), the same pick made here,
+// no pick, and the window's buttons on or off.
+std::vector<std::string> picked_heroes(RC::Unreal::UnrealScriptFunctionCallableContext& ctx, RC::Unreal::UFunction* fn);
+bool pick_heroes(const std::vector<std::string>& heroes);
+bool cancel_hero_pick();
+bool set_hero_pick_enabled(bool on);
 // Cinématique en cours (BP_CinematicSystem.IsPlayingCinematic).
 bool playing_cinematic();
 // Combat d'exploration : paramètres du combat courant (CurrentBattleStartParams du gestionnaire).

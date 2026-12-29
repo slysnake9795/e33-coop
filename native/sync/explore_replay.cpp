@@ -1,6 +1,7 @@
 // Interactions et choix de dialogue rejoués, miroir du marchand.
 #include "explore_internal.hpp"
 #include "coop.hpp"
+#include "../common/duel.hpp"
 
 namespace e33::explore::detail {
 
@@ -271,6 +272,36 @@ void merchant_tick()
             s.merchant_shown = s.merchant_want;
         }
     }
+}
+
+// The window in which a dialogue asks for a hero: only the leader's works, and what they pick is picked here too.
+void hero_pick_tick()
+{
+    if (!s.picks.empty()) {
+        const auto [code, at] = s.picks.front();
+        if (!sharing() || is_pilot() || s.now - at > 120) {
+            bump("hero_picks_dropped");
+            log().write("coop_hero_pick_dropped", JsonObj().add("code", code).add("waited_s", s.now - at).add("pilot", is_pilot()));
+            s.picks.pop_front();
+        } else if (s.pick_open && s.choices.empty() && !s.choice_pending) {
+            s.picks.pop_front();
+            const auto heroes = duel::pick_heroes(code);
+            s.replaying = true;
+            const bool ok = code == 0 ? game::cancel_hero_pick() : !heroes.empty() && game::pick_heroes(heroes);
+            s.replaying = false;
+            bump(ok ? "hero_picks_replayed" : "hero_pick_errors"); touch();
+            log().write("coop_hero_pick_replayed", JsonObj().add("hero", heroes.empty() ? std::string() : heroes[0]).add("canceled", code == 0).add("ok", ok).add("waited_s", s.now - at));
+            return;
+        }
+    }
+    static double next = 0;
+    if (!s.pick_open || s.now < next) return;
+    next = s.now + 0.2;
+    const int lock = sharing() && !is_pilot() ? 1 : 0;
+    if (lock == s.pick_locked || (lock == 0 && s.pick_locked == -1)) return;
+    if (!game::set_hero_pick_enabled(lock == 0)) return;   // the window isn't there yet
+    s.pick_locked = lock;
+    log().write("coop_hero_pick_window", JsonObj().add("on", lock == 0));
 }
 
 void choice_hover_tick()

@@ -75,7 +75,7 @@ void subscribe()
     // de la mise en place (D30), avant le BeginPlay des héros (roue de Monoco) et l'équipement de début de combat.
     bus.pre(fn(game::path::BattleMgr, L"StartBattleNEW"), [](HookCtx& ctx, UFunction* f) {
         duel_prepare(ctx, f);
-        if (s.role == Role::Host) host_setup_open(false);
+        if (s.role == Role::Host) { host_setup_open(false); duel_notice(); }
         else if (s.role == Role::Client) client_setup_open();
     });
 

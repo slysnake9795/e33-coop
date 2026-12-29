@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace e33::skills {
@@ -36,6 +37,18 @@ inline Skill goblu_skill(const std::vector<std::string>& names)
     if (has("combo")) return Skill::Punches;
     for (const char* other : {"flower", "summon", "counter", "weakpoint"}) if (has(other)) return Skill::Unknown;
     return has("goblu") ? Skill::Slam : Skill::Unknown;
+}
+
+// The Petanks of Act 1 (Dan's choice, 2026-12-29: "helpers that just" debuff "the players"): whoever fights beside one weakens the heroes it
+// hits. Blue has a Volester with Slow, Yellow a Demineur with Powerless (common/lineups.hpp). Orange calls in its own helpers and only takes
+// damage once they are gone, so it gets none; the ones it calls in give Slow first, then Powerless. The status without "BP_BattleBuff_", "" : none.
+inline std::string_view petank_helper_effect(std::string_view encounter, std::string_view attacker_class, bool has_slow)
+{
+    if (attacker_class.empty() || attacker_class.find("Petank") != std::string_view::npos) return "";
+    if (encounter == "Petank_Blue") return "Slow";
+    if (encounter == "Petank_Yellow") return "Powerless";
+    if (encounter == "Petank_Orange") return has_slow ? "Powerless" : "Slow";
+    return "";
 }
 
 } // namespace e33::skills

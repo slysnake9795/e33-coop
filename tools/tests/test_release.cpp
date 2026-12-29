@@ -60,7 +60,7 @@ static void test_balance()
     auto normal = [](const Rules& x, const char* e) { return extra_for(x, e, true, true); };
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
     CHECK(normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier"});
-    for (const char* e : {"MM_MirrorRenoir", "Petank_Blue", "SI_Mime*1", "GO_LusterAlpha", "Merchant_Reacher", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
+    for (const char* e : {"MM_MirrorRenoir", "Petank_Orange", "WM_Petank_Alpha", "SI_Mime*1", "GO_LusterAlpha", "Merchant_Reacher", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
     CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Eveque*1").empty());
     CHECK(extra_for(r, "SM_Portier*1", false, true).empty() && extra_for(r, "SM_Portier*1", true, false).size() == 1);
     CHECK(extra_for(r, "SM_Eveque*1", false, true) == V{"SM_Lancelier"} && extra_for(r, "SM_Eveque*1", true, false).empty() && normal(r, "GO_Goblu").empty());
@@ -74,6 +74,11 @@ static void test_balance()
         using namespace e33::duel;
         const std::vector<Member> four{{"Frey", 0}, {"Lune", 1}, {"Maelle", 0}, {"Sciel", 1}};
         CHECK(is_merchant("Merchant_SeaCliff") && !is_merchant("SM_Portier*1") && !is_merchant("QUEST_Merchant_"));
+        for (const char* e : {"QUEST_BertrandBigHands*1", "QUEST_DominiqueGiantFeet*1", "QUEST_MatthieuTheColossus*1", "QUEST_JulienTinyHead*1"}) CHECK(is_arena(e) && is_duel(e) && !is_merchant(e) && extra_for(r, e, false, true).size() == 1);
+        CHECK(is_duel("GV_Sciel*1") && extra_for(r, "GV_Sciel*1", false, true).empty() && is_duel("Merchant_SeaCliff") && !is_arena("Merchant_SeaCliff"));
+        for (const char* e : {"GV_Golgra", "QUEST_DominiqueGiantFeet_ScielTuto*1", "SC_MirrorRenoir_GustaveEnd", "L_MaelleTutorial*1", ""}) CHECK(!is_duel(e));
+        for (const std::vector<std::string>& h : {std::vector<std::string>{"Frey"}, {"Sciel"}, {"Monoco", "Lune"}}) CHECK(pick_heroes(pick_code(h)) == h && pick_code(h) <= 255);
+        CHECK(pick_code({}) == 0 && pick_code({"X"}) == 0 && pick_code({"Frey", "Lune", "Maelle"}) == 0 && pick_heroes(0).empty() && pick_heroes(7).empty() && pick_heroes(0x10).empty() && pick_heroes(255).empty());
         CHECK(second_hero("Frey", four, {}) == "Lune" && second_hero("Maelle", four, {{1, "Sciel"}}) == "Sciel" && second_hero("Sciel", four, {}) == "Frey" && second_hero("Lune", four, {{0, "Maelle"}}) == "Maelle");
         CHECK(second_hero("Frey", four, {{1, "Maelle"}, {0, "Lune"}}) == "Lune" && second_hero("Verso", four, {}).empty());   // a choice that isn't theirs (any more)
         CHECK(second_hero("Frey", {{"Frey", 0}}, {}).empty() && second_hero("Frey", {{"Frey", 0}, {"Lune", 0}}, {}) == "Lune" && second_hero("Frey", {{"Frey", 0}, {"Lune", 1}}, {}) == "Lune");
@@ -94,6 +99,11 @@ static void test_balance()
     CHECK(goblu_skill({"SEQ_Goblu_3AoECombo_DirectorBP_C"}) == Skill::Jumps && goblu_skill({"SEQ_Goblu_BigHit_DirectorBP_C"}) == Skill::Slam);
     CHECK(goblu_skill({"HitEventBigHit", "SEQ_Goblu_BigHit_DirectorBP"}) == Skill::Slam && goblu_skill({"HitEventParryableDrain", "SEQ_Goblu_2hitCombox2_DirectorBP"}) == Skill::Punches);
     CHECK(goblu_skill({"PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "HighJumpAttackEvent"}) == Skill::Slam && goblu_skill({"ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "FlowerExplodes"}) == Skill::Unknown && goblu_skill({}) == Skill::Unknown);
+    using e33::skills::petank_helper_effect;
+    CHECK(extra_for(r, "Petank_Blue", false, true) == V{"SM_Volester"} && extra_for(r, "Petank_Yellow", false, true) == V{"GO_Demineur"} && extra_for(r, "Petank_Blue", true, false).empty());
+    CHECK(petank_helper_effect("Petank_Blue", "BP_EnemyBattle_Volester_C", true) == "Slow" && petank_helper_effect("Petank_Yellow", "BP_EnemyBattle_Demineur_C", false) == "Powerless");
+    CHECK(petank_helper_effect("Petank_Orange", "BP_EnemyBattle_Luster_C", false) == "Slow" && petank_helper_effect("Petank_Orange", "BP_EnemyBattle_Luster_C", true) == "Powerless");
+    CHECK(petank_helper_effect("Petank_Blue", "BP_EnemyBattle_Petank_Blue_C", false).empty() && petank_helper_effect("WM_Petank_Alpha", "X", false).empty() && petank_helper_effect("SM_Portier*1", "X", false).empty());
     for (size_t i = 1; i < std::size(kExtra); ++i) CHECK(kExtra[i - 1].first < kExtra[i].first);
     const std::vector<Standing> boss{{0, 0, 300}};
     CHECK(!stands_well({100, 0, 50}, boss) && !stands_well({50000, 0, 50}, boss) && stands_well({0, 500, 50}, boss));

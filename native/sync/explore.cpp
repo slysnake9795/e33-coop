@@ -145,6 +145,7 @@ void reset()
     S fresh;
     fresh.sequence_playing = s.sequence_playing;
     fresh.choice_pending = s.choice_pending;
+    fresh.pick_open = s.pick_open;
     s = std::move(fresh);
     fstats = FollowStats{};
     fc = FollowCtl{};
@@ -183,6 +184,7 @@ void on_session_end()
     s.remote_paused_game = false;
     s.interactions.clear();
     s.choices.clear();
+    s.picks.clear();
     s.last_pilot.reset();
     sprint_release();
     follow_stats_flush(true);
@@ -334,6 +336,7 @@ bool handle(uint8_t from, const proto::Message& m)
         if (dc->hover == 2) { s.merchant_want = dc->index; if (s.merchant_seen_at < 0) s.merchant_seen_at = s.now; return true; }   // article du marchand sélectionné par le pilote
         if (dc->hover == 3) { s.merchant_close = true; s.merchant_want = -1; s.merchant_buy = -1; s.merchant_seen_at = -1; s.merchant_open_tried = false; return true; }   // le pilote a fermé la fenêtre
         if (dc->hover == 4) { bump("merchant_buys_seen"); s.merchant_buy = dc->index; return true; }   // achat du pilote, rejoué ici
+        if (dc->hover == 5 || dc->hover == 6) { s.picks.emplace_back(dc->hover == 5 ? dc->index : 0, s.now); touch(); return true; }   // hero picked in a dialogue, or none
         if (dc->hover) return true;
         s.choices.emplace_back(*dc, s.now);
         touch();
