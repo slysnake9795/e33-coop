@@ -172,7 +172,11 @@ try {
         $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
         $out = @($team | Where-Object { $_.data.need -gt 1.01 })
         $left = @($out | Where-Object { $_.data.need -gt $_.data.wider + 0.02 })
-        Write-Host "   $(if ($left) { 'BAD' } else { 'OK ' }) enemy attack cameras that show the team: $($team.Count), $($out.Count) of them left Sciel out and were opened wider, $($left.Count) still leave her out"
+        Write-Host "   enemy attack cameras that show the team: $($team.Count), $($out.Count) of them left Sciel out and were opened wider, $($left.Count) still leave her out"
+        foreach ($c in @(& $ev '"ev":"four_counter"')) { Write-Host "   $(if ($c.data.attached) { 'OK ' } else { 'BAD' }) group counter: $($c.data.hero) placed next to $($c.data.next_to)" }
+        if (-not (Select-String -Path $log.FullName -Pattern '"ev":"four_counter"' -Quiet)) { Write-Host "   BAD no group counter with all four seen" }
+        $away = @(& $ev '"ev":"four_counter_back"')
+        if ($away) { $far = @($away | Where-Object { $_.data.off -gt 100 -or $_.data.held }); Write-Host "   $(if ($far) { 'BAD' } else { 'OK ' }) after it, heroes back at their own place: $($away.Count - $far.Count) of $($away.Count)" }
         $fixes = @(& $ev '"ev":"coop_resync"')
         Write-Host "   turns the mod had to correct: $($fixes.Count)$(if ($fixes) { ' (turn ' + (@($fixes | ForEach-Object { $_.turn }) -join ', ') + ')' })"
         $lost = @(& $ev '"ev":"tr_enemy_heal"')
