@@ -1836,6 +1836,93 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
 
 UObject* inventory_manager() { return ue::get_object(controller(), STR("AC_jRPG_InventoryManager")); }
 
+// Test only: rows of a data table (key text -> row memory) and the row struct. RowMap is not reflected; it follows RowStruct
+// (UDataTable, UE 5.4): TMap<FName, uint8*> = sparse array of 24-byte elements + bit array of the used ones.
+namespace {
+std::vector<std::pair<std::string, uint8_t*>> table_rows(UObject* dt, UStruct*& row_struct)
+{
+    std::vector<std::pair<std::string, uint8_t*>> out;
+    auto** rs = ue::value_ptr<UStruct*>(dt, STR("RowStruct"));
+    row_struct = rs ? *rs : nullptr;
+    if (!row_struct) return out;
+    const auto* map = reinterpret_cast<const uint8_t*>(rs) + sizeof(void*);
+    auto* data = *reinterpret_cast<uint8_t* const*>(map);
+    const int32_t num = *reinterpret_cast<const int32_t*>(map + 8);
+    const auto* bits = *reinterpret_cast<const uint32_t* const*>(map + 32);   // more than 128 rows: bits on the heap
+    if (!bits) bits = reinterpret_cast<const uint32_t*>(map + 16);
+    if (!data || num <= 0 || num > 4096) return out;
+    for (int32_t i = 0; i < num; ++i) {
+        if (!(bits[i / 32] & (1u << (i % 32)))) continue;
+        uint8_t* e = data + static_cast<size_t>(i) * 24;
+        out.emplace_back(ue::to_utf8(reinterpret_cast<FName*>(e)->ToString()), *reinterpret_cast<uint8_t**>(e + 8));
+    }
+    return out;
+}
+} // namespace
+
+bool add_story_hero(const std::string& name, int level, std::string& err)
+{
+    UObject* mgr = ue::get_object(controller(), STR("AC_jRPG_CharactersManager"));
+    if (!mgr) { err = "no characters manager"; return false; }
+    std::string rows_seen, from;
+    bool items_added = false;
+    if (!character_data(name)) {
+        // The game's own starting state of each hero. This table comes with the action that swaps two heroes in the story.
+        load_asset(STR("/Game/Gameplay/GameActionsSystem/ReplaceCharacter/BP_GameActionInstance_ReplaceCharacter.BP_GameActionInstance_ReplaceCharacter_C"));
+        std::vector<UObject*> tables;
+        UObjectGlobals::FindAllOf(STR("DataTable"), tables);
+        UObject* dt = nullptr;
+        for (UObject* t : tables) if (t && ue::to_utf8(t->GetName()) == "DT_jRPG_CharacterSaveStates") { dt = t; break; }
+        if (!dt) { err = "DT_jRPG_CharacterSaveStates not loaded (" + std::to_string(tables.size()) + " tables)"; return false; }
+        UStruct* st = nullptr;
+        const auto rows = table_rows(dt, st);
+        FProperty* id = ue::struct_member(st, STR("CharacterHardcodedName"));
+        uint8_t* row = nullptr;
+        for (const auto& [key, mem] : rows) {
+            const std::string who = id && mem ? ue::to_utf8(static_cast<FName*>(id->ContainerPtrToValuePtr<void>(mem))->ToString()) : std::string();
+            rows_seen += (rows_seen.empty() ? "" : ",") + key + "=" + who;
+            if (who == name && (!row || key == name)) { row = mem; from = key; }
+        }
+        if (!row) { err = "no starting state for " + name + " (rows: " + rows_seen + ")"; return false; }
+        auto pass_state = [&](UObject* target, const wchar_t* function) {
+            ue::Call c(target, function);
+            FProperty* p = c ? c.param_property(STR("CharacterSaveState")) : nullptr;
+            if (!p) return false;
+            void* dst = c.param_ptr(STR("CharacterSaveState"));
+            p->InitializeValue(dst);
+            p->CopyCompleteValue(dst, row);
+            const bool ok = c.invoke();
+            if (UObject* cd = ok ? character_data(name) : nullptr) fix_equipment(cd, name, p, dst);
+            p->DestroyValue(dst);
+            return ok;
+        };
+        items_added = pass_state(inventory_manager(), STR("AddMissingItemsFromCharacterSave"));   // the starting weapon
+        if (!pass_state(mgr, STR("AddNewCharacterToCollection"))) { err = "AddNewCharacterToCollection not found"; return false; }
+    }
+    UObject* cd = character_data(name);
+    if (!cd) { err = name + " not in the collection after AddNewCharacterToCollection"; return false; }
+    ue::Call ex(cd, STR("SetIsExcluded"));
+    if (ex) ex.set_bool(STR("Excluded"), false).invoke();
+    ue::Call sl(cd, STR("SetLevel"));
+    if (sl && level > 0) sl.set_int(STR("NewLevel"), level).invoke();
+    ue::Call heal(mgr, STR("FullHealAllCharacters"));
+    if (heal) heal.invoke();
+    ue::Call w(cd, STR("GetEquippedWeaponItemInstance"));
+    if (w) w.invoke();
+    UObject* weapon = w ? w.out_object(STR("ReturnValue")) : nullptr;
+    log().write("story_hero_added", JsonObj().add("hero", name).add("row", from).add("rows", rows_seen).add("items", items_added)
+                                        .add("level", ue::get_int(cd, STR("CurrentLevel"), -1)).add("hp", ue::get_double(cd, STR("CurrentHP"), -1))
+                                        .add("weapon", weapon ? ue::short_name(weapon) : std::string("none")));
+    return true;
+}
+
+int64_t hero_level(const std::string& name) { return ue::get_int(character_data(name), STR("CurrentLevel"), -1); }
+
+bool allow_party_size(int n)
+{
+    return ue::set_int(ue::get_object(controller(), STR("AC_jRPG_CharactersManager")), STR("MaxCharactersAmountInParty"), n);
+}
+
 void economy_sample(std::map<std::string, int64_t>& out)
 {
     out.clear();

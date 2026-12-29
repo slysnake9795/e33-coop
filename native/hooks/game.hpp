@@ -250,6 +250,10 @@ bool run_zone_action(const std::string& name_part, std::string& err);
 bool skip_cinematic();
 
 // --- Builds des personnages (phase 5, D13) ---
+// Test only: a hero the story has not given yet, with the game's own starting state and weapon (memory only, never saved here).
+bool add_story_hero(const std::string& name, int level, std::string& err);
+int64_t hero_level(const std::string& name);   // -1 if not in the save
+bool allow_party_size(int n);                  // the game's own limit (3)
 std::vector<std::string> character_names();   // personnages connus (GI.CharactersCollection), triés
 std::vector<std::string> party_names();       // équipe courante, dans l'ordre (GI.CurrentParty)
 // Remplace l'équipe courante (CharactersManager du contrôleur : SetParty).
