@@ -72,7 +72,7 @@ try {
             add_heroes = @("Maelle", "Sciel"); party = $party; target_hero = "Sciel"
             timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0
             actions = @(@{ type = "attack"; target = 0 }); defense_turns = $defPlan
-            immortal_heroes = $true; heal_enemies = $true; enemy_hp_x = 100
+            immortal_heroes = $true; heal_enemies = $true; enemy_hp_x = 100; hero_hp = 99999
             expect = @{ battle_end = "any" }
         }
         if ($isHost) {
@@ -86,7 +86,11 @@ try {
         } else {
             $sc.max_turns = $MaxTurns
             $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off")
-            $peerArgs = @("host", "--port", "7777", "--replay", $rec)
+            # Without the two added heroes being sent over as a menu change: the joining side adds them itself, and the
+            # recording does not hold the file that would go with that message.
+            $replay = Join-Path $dir "replay.jsonl"
+            [IO.File]::WriteAllLines($replay, [string[]]@([IO.File]::ReadAllLines($rec) | Where-Object { $_ -notmatch '"type":\s?"(BuildOffer|BuildChunk|EconomyDelta)"' }))
+            $peerArgs = @("host", "--port", "7777", "--replay", $replay)
         }
         $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
         $scenario = Join-Path $dir "scenario.json"
@@ -120,6 +124,8 @@ try {
         Select-String -Path $log.FullName -Pattern '"ev":"story_hero_added"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   added $($e.data.hero): level $($e.data.level), $($e.data.hp) HP, weapon $($e.data.weapon)" }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line | ConvertFrom-Json }) }
         & $ev '"ev":"four_limit"' | ForEach-Object { Write-Host "   $(if ($_.data.found -eq 2) { 'OK ' } else { 'BAD' }) limit of three found and raised: $($_.data.what)" }
+        $refused = @(& $ev '"ev":"coop_defense_verdict_mismatch"')
+        Write-Host "   $(if ($refused) { 'BAD' } else { 'OK ' }) dodges and parries of the other player that did not count here: $($refused.Count)$(if ($refused) { ' (turn ' + (@($refused | ForEach-Object { $_.turn }) -join ', ') + ')' })"
         $turns = @(& $ev '"ev":"tr_turn"')
         $in = @(); if ($turns) { $in = @($turns[0].data.state.players) }
         Write-Host "   $(if ($in.Count -eq 4) { 'OK ' } else { 'BAD' }) $($in.Count) of 4 heroes in the fight, $($turns.Count) turns"

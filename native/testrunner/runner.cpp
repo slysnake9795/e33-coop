@@ -16,6 +16,7 @@
 #include "../common/jsonlog.hpp"
 #include "../common/minijson.hpp"
 #include "../hooks/game.hpp"
+#include "../sync/builds.hpp"
 #include "../hooks/hookbus.hpp"
 #include "../hooks/log.hpp"
 #include "../hooks/reflect.hpp"
@@ -1886,6 +1887,14 @@ void tick(float dt)
                 added = true;
                 for (const auto& n : g.sc.add_heroes)
                     if (!game::add_story_hero(n, static_cast<int>(game::hero_level("Lune")), err)) { fail("add hero: " + err); return; }
+                // Same party outside the fight as in it, like a real game: the split between the players goes by it.
+                std::vector<std::string> names;
+                for (const auto& n : g.sc.party) names.push_back(ue::to_utf8(n));
+                if (!names.empty() && !game::set_party_names(names, err)) { fail("set_party: " + err); return; }
+                std::string party;
+                for (const auto& n : game::party_names()) party += (party.empty() ? "" : ",") + n;
+                builds::rebaseline();   // part of the save for this test, not a change made in a menu during the session
+                log().write("tr_party", JsonObj().add("party", party));
                 log().write("tr_team_menu", JsonObj().add("found", four::raise_team_menu()));   // only checks that the menu's limit is where the mod looks for it
             }
             if (g.phase_t > 8.0) set_phase(g.sc.explore.empty() ? Phase::Trigger : Phase::Explore);
