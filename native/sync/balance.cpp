@@ -69,10 +69,9 @@ void choose_extra(UObject* bm)
     if (!g_now.on || !game::battle_params(encounter, id, engage)) return;
     const std::string enemy = extra_for(g_now, encounter);
     const auto taken = regular_spots(bm);
-    // The highest free place: enemies that are called in later take the low ones first.
-    int spot = kSpots - 1;
-    while (spot >= 0 && std::find(taken.begin(), taken.end(), spot) != taken.end()) --spot;
-    const bool fits = !enemy.empty() && !taken.empty() && taken.size() < static_cast<size_t>(kSpots) && spot >= 0;
+    int spot = 0;
+    while (spot < kSpots && std::find(taken.begin(), taken.end(), spot) != taken.end()) ++spot;
+    const bool fits = !enemy.empty() && !taken.empty() && taken.size() < static_cast<size_t>(kSpots) && spot < kSpots;
     if (fits) { g_extra = enemy; g_mixed = true; g_left = taken.size(); g_extra_spot = spot; }
     log().write("balance_lineup", JsonObj().add("encounter", encounter).add("regular", static_cast<int64_t>(taken.size())).add("extra", fits ? enemy : "").add("spot", static_cast<int64_t>(fits ? spot : -1)));
 }
@@ -154,12 +153,20 @@ void add_extra(UObject* bm)
 {
     const std::string enemy = g_extra;
     g_extra.clear();   // before the call: it comes back through the same hook
+    bool boss = false;
+    std::vector<int> taken;
+    for (UObject* e : game::enemies()) { taken.push_back(game::spot(e)); boss = boss || ue::get_bool(game::stats(e), STR("IsBoss")); }
+    if (boss) {   // the highest free place: enemies that are called in later take the low ones first
+        int spot = kSpots - 1;
+        while (spot > 0 && std::find(taken.begin(), taken.end(), spot) != taken.end()) --spot;
+        g_extra_spot = spot;
+    }
     ue::Call c(bm, STR("SpawnEnemyOnSpot"));
     c.set_int(STR("BattleSpotIndex"), g_extra_spot).set_fname(STR("CharacterHardcodedName"), ue::from_utf8(enemy).c_str()).set_bool(STR("NotifyBattleStart"), false);
     const bool called = c.invoke();
     UObject* made = called ? c.out_object(STR("SpawnedEnemy")) : nullptr;
     log().write("balance_extra", JsonObj().add("enemy", enemy).add("spot", static_cast<int64_t>(g_extra_spot)).add("added", made != nullptr).add("class", ue::short_name(made)));
-    check_place(bm, made);
+    if (boss) check_place(bm, made);   // elsewhere the game lines them all up right after this
 }
 
 constexpr const char* kTemplate =

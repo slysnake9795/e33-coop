@@ -56,7 +56,7 @@ static void test_balance()
     CHECK(kind("DT_EnemyArchetype_Weak", "X") == "normal" && kind("", "X") == "normal" && kind("DT_EnemyArchetype_Boss", "SM_Petank").empty());
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
     CHECK(extra_for(r, "SM_Portier*1Lancelier*1Volester*1") == "SM_Abbest" && extra_for(r, "SM_Portier*1") == "SM_Lancelier");
-    CHECK(extra_for(r, "MM_MirrorRenoir") == "YF_GaultA" && extra_for(r, "LU_Act1_Sophie").empty() && extra_for(r, "").empty() && extra_for({}, "SM_Portier*1").empty());
+    CHECK(extra_for(r, "MM_MirrorRenoir").empty() && extra_for(r, "Petank_Blue").empty() && extra_for(r, "AS_Mime*1").empty() && extra_for(r, "GO_LusterAlpha").empty() && extra_for(r, "Merchant_SeaCliff").empty() && extra_for(r, "LU_Act1_Sophie").empty() && extra_for(r, "").empty() && extra_for({}, "SM_Portier*1").empty());
     CHECK(extra_for(parse("extra off", defaults()), "SM_Portier*1").empty());
     const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra MM_MirrorRenoir = MM_Danseuse", defaults(), &bad)));
     CHECK(extra_for(own, "SM_Portier*1").empty() && extra_for(own, "MM_MirrorRenoir") == "MM_Danseuse" && extra_for(own, "SM_Abbest*2") == "SM_Volester");
