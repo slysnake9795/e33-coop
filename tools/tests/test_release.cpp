@@ -56,12 +56,19 @@ static void test_balance()
     CHECK(kind("DT_EnemyArchetype_Weak", "X") == "normal" && kind("", "X") == "normal" && kind("DT_EnemyArchetype_Boss", "SM_Petank").empty());
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
     CHECK(extra_for(r, "SM_Portier*1Lancelier*1Volester*1") == "SM_Abbest" && extra_for(r, "SM_Portier*1") == "SM_Lancelier");
-    CHECK(extra_for(r, "MM_MirrorRenoir").empty() && extra_for(r, "").empty() && extra_for({}, "SM_Portier*1").empty());
+    CHECK(extra_for(r, "MM_MirrorRenoir") == "YF_GaultA" && extra_for(r, "LU_Act1_Sophie").empty() && extra_for(r, "").empty() && extra_for({}, "SM_Portier*1").empty());
     CHECK(extra_for(parse("extra off", defaults()), "SM_Portier*1").empty());
     const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra MM_MirrorRenoir = MM_Danseuse", defaults(), &bad)));
     CHECK(extra_for(own, "SM_Portier*1").empty() && extra_for(own, "MM_MirrorRenoir") == "MM_Danseuse" && extra_for(own, "SM_Abbest*2") == "SM_Volester");
-    CHECK((*find(own, "normal", "X", true) == Change{5, 10, 5}) && (*find(own, "boss", "X", true) == Change{25, 15, 15}) && (*find(own, "normal", "X") == Change{15, 10, 10}));
+    CHECK((*find(own, "normal", "X", true) == Change{5, 10, 5}) && (*find(own, "boss", "X", true) == Change{15, 10, 10}) && (*find(own, "boss", "X") == Change{25, 15, 15}) && !find(own, "", "X", true) && (*find(own, "normal", "X") == Change{15, 10, 10}));
     for (size_t i = 1; i < std::size(kExtra); ++i) CHECK(kExtra[i - 1].first < kExtra[i].first);
+    const std::vector<Standing> boss{{0, 0, 300}};
+    CHECK(!stands_well({100, 0, 50}, boss) && !stands_well({50000, 0, 50}, boss) && stands_well({0, 500, 50}, boss));
+    const Standing beside = place_beside({100, 0, 50}, boss, 1000, 0);
+    CHECK(beside.x == 0 && beside.y == 410 && stands_well(beside, boss));
+    const Standing other = place_beside({100, 0, 50}, {{0, 0, 300}, {0, 400, 80}}, 1000, 0);
+    CHECK(other.y == -410);
+    CHECK(free_spot({0, 3}, 5) == 1 && free_spot({0, 3, 1, 2}, 5) == 4 && free_spot({0, 1, 2, 3, 4}, 5) == -1);
     CHECK(scaled(100, 25) == 125 && scaled(45, 10) == 50 && scaled(200, 0) == 200);
 }
 

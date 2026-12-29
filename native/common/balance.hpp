@@ -1,7 +1,7 @@
 // Balance for four heroes: how much stronger each enemy is, in percent. Only the numbers and their text form (balance.txt, messages).
 // One rule per line (or per ';'): "name hp speed attack". Names: boss, mini, normal (kinds of enemy), or one enemy's own name
-// (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "mixed" is for the enemies of a fight that gets one more enemy (common/lineups.hpp), bosses aside: smaller
-// numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or "none"): another
+// (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "mixed" (normal enemies) and "mixed_boss" (bosses, Elite, Alpha) are for a fight that gets one more enemy
+// (common/lineups.hpp): smaller numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or "none"): another
 // one there. "off" anywhere: no change at all.
 #pragma once
 
@@ -29,7 +29,7 @@ struct Rules {
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}}, true, {}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -112,9 +112,48 @@ inline const Change* find(const Rules& r, const std::string& kind, const std::st
 {
     if (!r.on) return nullptr;
     auto it = r.by_name.find(enemy);
-    if (it == r.by_name.end() && mixed && (kind == "normal" || kind == "mini")) it = r.by_name.find("mixed");
+    if (it == r.by_name.end() && mixed && !kind.empty()) it = r.by_name.find(kind == "normal" ? "mixed" : "mixed_boss");
     if (it == r.by_name.end()) it = r.by_name.find(kind);
     return it == r.by_name.end() ? nullptr : &it->second;
+}
+
+// Where to put an enemy whose place in the arena is missing or taken by a big one: next to "main" (the fight's first enemy), on the line
+// across the direction to the heroes, on the first side and at the first distance where nobody else stands.
+struct Standing { double x = 0, y = 0, radius = 0; };
+inline constexpr double kGap = 60, kFar = 2500;
+
+inline bool stands_well(const Standing& a, const std::vector<Standing>& others)
+{
+    for (size_t i = 0; i < others.size(); ++i) {
+        const double d = std::hypot(a.x - others[i].x, a.y - others[i].y);
+        if (d < a.radius + others[i].radius || (i == 0 && d > kFar + others[i].radius)) return false;   // others[0] : main
+    }
+    return true;
+}
+
+inline Standing place_beside(Standing a, const std::vector<Standing>& others, double heroes_x, double heroes_y)
+{
+    if (others.empty()) return a;
+    const Standing& m = others[0];
+    double dx = heroes_x - m.x, dy = heroes_y - m.y;
+    const double len = std::hypot(dx, dy);
+    if (len < 1) { dx = 1; dy = 0; } else { dx /= len; dy /= len; }
+    for (int step = 0; step < 12; ++step)
+        for (int side : {1, -1}) {
+            const double d = side * (m.radius + a.radius + kGap + step * 100.0);
+            const Standing at{m.x - dy * d, m.y + dx * d, a.radius};
+            if (stands_well(at, others)) return at;
+        }
+    const double d = m.radius + a.radius + kGap;
+    return {m.x - dy * d, m.y + dx * d, a.radius};
+}
+
+// The place for an enemy called in during the fight, when the one it asks for is taken: the lowest free one, -1 for none. Place 0 is the boss's.
+inline int free_spot(const std::vector<int>& taken, int spots)
+{
+    for (int i = 1; i < spots; ++i)
+        if (std::find(taken.begin(), taken.end(), i) == taken.end()) return i;
+    return -1;
 }
 
 // Whole numbers, like the game's own tables.

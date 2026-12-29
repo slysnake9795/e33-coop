@@ -2,9 +2,12 @@
 // enemy, difficulty and level). The result is changed there, before the enemy gets it: max HP, HP, speed and attack all follow.
 // XP and money are separate results of the same function and stay as they are.
 // The extra enemy (common/lineups.hpp) is put in the arena right after the last regular one, by the game's own function, while the game
-// is still placing enemies: it then goes through all the later steps with the others (sorting, places on the line, first turn).
+// is still placing enemies: it then goes through all the later steps with the others (sorting, places on the line, first turn). Two things only bosses need: in their fights the
+// game doesn't line the enemies up, so the extra one is moved next to a boss that is too big for the arena's places; and an enemy that a
+// boss calls in later always asks for the same place, so it gets a free one when the extra enemy stands there.
 #include "balance.hpp"
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -36,8 +39,12 @@ std::string g_extra;     // still to be put in the arena in this fight ("" : non
 bool g_mixed = false;    // this fight has an extra enemy
 size_t g_left = 0;       // regular enemies still to come
 int g_extra_spot = 0;
+bool g_filling = false;  // the game is placing the fight's own enemies
+bool g_moved_summon = false;   // the enemy being called in got another place
 
-constexpr int kSpots = 4;   // places for enemies in the arenas; the game's own fights have four at most
+constexpr int kSpots = 4;         // enemies at the start of a fight at most, as in the game's own fights
+constexpr int kSpotsCalled = 5;   // with those called in later: Goblu's Lusters take places 2 to 4
+constexpr double kMaxRadius = 700;   // of the biggest bosses only a part counts, so that the extra enemy stays in the picture
 
 // Places taken by the fight's regular enemies.
 std::vector<int32> regular_spots(UObject* bm)
@@ -62,11 +69,85 @@ void choose_extra(UObject* bm)
     if (!g_now.on || !game::battle_params(encounter, id, engage)) return;
     const std::string enemy = extra_for(g_now, encounter);
     const auto taken = regular_spots(bm);
-    int spot = 0;
-    while (spot < kSpots && std::find(taken.begin(), taken.end(), spot) != taken.end()) ++spot;
-    const bool fits = !enemy.empty() && !taken.empty() && taken.size() < static_cast<size_t>(kSpots) && spot < kSpots;
+    // The highest free place: enemies that are called in later take the low ones first.
+    int spot = kSpots - 1;
+    while (spot >= 0 && std::find(taken.begin(), taken.end(), spot) != taken.end()) --spot;
+    const bool fits = !enemy.empty() && !taken.empty() && taken.size() < static_cast<size_t>(kSpots) && spot >= 0;
     if (fits) { g_extra = enemy; g_mixed = true; g_left = taken.size(); g_extra_spot = spot; }
     log().write("balance_lineup", JsonObj().add("encounter", encounter).add("regular", static_cast<int64_t>(taken.size())).add("extra", fits ? enemy : "").add("spot", static_cast<int64_t>(fits ? spot : -1)));
+}
+
+double radius(UObject* bm, UObject* who)
+{
+    ue::Call c(bm, STR("GetCharacterRadiusForPlacement"));
+    if (!c) return 100;
+    c.set_object(STR("Character"), who).invoke();
+    const double r = c.out_double(STR("ReturnValue"), 100);
+    return std::isfinite(r) ? std::clamp(r, 50.0, kMaxRadius) : 100;
+}
+
+double half_height(UObject* who)
+{
+    ue::Call c(ue::get_object(who, STR("CapsuleComponent")), STR("GetScaledCapsuleHalfHeight"));
+    if (!c || !c.invoke() || c.param_size(STR("ReturnValue")) != 4) return 90;
+    const float h = *static_cast<float*>(c.param_ptr(STR("ReturnValue")));
+    return h > 1 && h < 5000 ? h : 90;
+}
+
+// Next to the fight's first enemy if this one stands inside another one or nowhere near.
+void check_place(UObject* bm, UObject* who)
+{
+    double at[3], p[3];
+    if (!who || !game::location(who, at)) return;
+    std::vector<UObject*> foes;
+    for (UObject* e : game::enemies()) if (e != who) foes.push_back(e);
+    std::sort(foes.begin(), foes.end(), [](UObject* a, UObject* b) { return game::spot(a) < game::spot(b); });
+    std::vector<Standing> others;
+    double main_z = 0;
+    for (UObject* e : foes) {
+        if (!game::location(e, p)) continue;
+        if (others.empty()) main_z = p[2] - half_height(e);
+        others.push_back({p[0], p[1], radius(bm, e)});
+    }
+    double hx = 0, hy = 0;
+    int n = 0;
+    for (UObject* h : game::players()) if (game::location(h, p)) { hx += p[0]; hy += p[1]; ++n; }
+    const Standing now{at[0], at[1], radius(bm, who)};
+    const bool well = others.empty() || n == 0 || stands_well(now, others);
+    JsonObj o;
+    o.add("spot", static_cast<int64_t>(game::spot(who))).add("well", well).add("radius", now.radius).add("main_radius", others.empty() ? 0.0 : others[0].radius)
+        .add("from_x", at[0]).add("from_y", at[1]).add("from_z", at[2]);
+    if (!others.empty()) o.add("main_x", others[0].x).add("main_y", others[0].y).add("main_feet_z", main_z);
+    if (!well) {
+        const Standing to = place_beside(now, others, hx / n, hy / n);
+        double spot[3]{to.x, to.y, main_z};
+        ue::Call g(bm, STR("AdaptSpawnedCharacterLocation"));   // the ground there
+        if (g && g.param_size(STR("BaseLocation")) == sizeof spot && g.param_size(STR("GroundLocation")) == sizeof spot) {
+            foes.push_back(who);
+            g.set_raw(STR("BaseLocation"), spot).set_object_array(STR("ActorsToIgnore"), foes);
+            if (g.invoke()) std::copy_n(static_cast<double*>(g.param_ptr(STR("GroundLocation"))), 3, spot);
+        }
+        spot[2] += half_height(who);
+        ue::Call mv(who, STR("K2_SetActorLocation"));
+        if (mv && mv.param_size(STR("NewLocation")) == sizeof spot) mv.set_raw(STR("NewLocation"), spot).set_bool(STR("bSweep"), false).set_bool(STR("bTeleport"), true).invoke();
+        o.add("x", spot[0]).add("y", spot[1]).add("z", spot[2]);
+    }
+    log().write("balance_place", o);
+}
+
+// An enemy called in during the fight asks for a place that is taken: without this the game leaves it out, and the boss waits for it.
+void redirect_summon(HookCtx& ctx, UFunction* f)
+{
+    auto* spot = static_cast<int32*>(ue::param_address(ctx, f, STR("BattleSpotIndex")));
+    if (!spot) return;
+    std::vector<int> taken;
+    for (UObject* e : game::enemies()) taken.push_back(game::spot(e));
+    if (std::find(taken.begin(), taken.end(), *spot) == taken.end()) return;
+    const int to = free_spot(taken, kSpotsCalled);
+    log().write("balance_summon", JsonObj().add("enemy", ue::read_param_fname(ctx, f, STR("CharacterHardcodedName"))).add("asked", static_cast<int64_t>(*spot)).add("got", static_cast<int64_t>(to)));
+    if (to < 0) return;
+    *spot = to;
+    g_moved_summon = true;
 }
 
 void add_extra(UObject* bm)
@@ -78,6 +159,7 @@ void add_extra(UObject* bm)
     const bool called = c.invoke();
     UObject* made = called ? c.out_object(STR("SpawnedEnemy")) : nullptr;
     log().write("balance_extra", JsonObj().add("enemy", enemy).add("spot", static_cast<int64_t>(g_extra_spot)).add("added", made != nullptr).add("class", ue::short_name(made)));
+    check_place(bm, made);
 }
 
 constexpr const char* kTemplate =
@@ -88,8 +170,11 @@ constexpr const char* kTemplate =
     "# normal = 15, 10, 10\r\n"
     "# One enemy only, by its name in the game's files:\r\n"
     "# MM_MirrorRenoir = 30, 15, 15\r\n"
-    "# Normal fights get one more enemy. These are the numbers for those fights:\r\n"
+    "# Nearly every fight gets one more enemy. These are the numbers for those fights, normal enemies and bosses:\r\n"
     "# mixed = 5, 10, 5\r\n"
+    "# mixed_boss = 15, 10, 10\r\n"
+    "# No extra enemy, or another one, in one fight:\r\n"
+    "# extra MM_MirrorRenoir = none\r\n"
     "# No extra enemies:\r\n"
     "# extra off\r\n"
     "# No change at all:\r\n"
@@ -142,16 +227,22 @@ void init(HookBus& bus)
         if (heroes != 4) g_now = {};
         log().write("balance_fight", JsonObj().add("heroes", static_cast<int64_t>(heroes)).add("on", g_now.on).add("from", from).add("rules", rules));
         choose_extra(ctx.Context);
+        g_filling = true;
     });
     bus.post(fn(game::path::BattleMgr, L"SpawnEnemies"), [](HookCtx&, UFunction*) {
         if (!g_extra.empty()) log().write("balance_error", JsonObj().add("enemy", g_extra).add("what", "extra enemy not added"));
         g_extra.clear();
+        g_filling = false;
     });
     bus.pre(fn(game::path::BattleMgr, L"SpawnEnemyOnSpot"), [](HookCtx& ctx, UFunction* f) {
         g_enemy = ue::read_param_fname(ctx, f, STR("CharacterHardcodedName"));
+        g_moved_summon = false;
+        if (!g_filling && g_mixed) redirect_summon(ctx, f);
     });
-    bus.post(fn(game::path::BattleMgr, L"SpawnEnemyOnSpot"), [](HookCtx& ctx, UFunction*) {
+    bus.post(fn(game::path::BattleMgr, L"SpawnEnemyOnSpot"), [](HookCtx& ctx, UFunction* f) {
         g_enemy.clear();
+        if (g_moved_summon) check_place(ctx.Context, ue::read_out_object(ctx, f, STR("SpawnedEnemy")));
+        g_moved_summon = false;
         if (!g_extra.empty() && g_left > 0 && --g_left == 0) add_extra(ctx.Context);
     });
     static const wchar_t* compute = L"/Game/Gameplay/Battle/ScalingSystem/FL_EnemyScalingHelpers.FL_EnemyScalingHelpers_C:ComputeCharacterStats";

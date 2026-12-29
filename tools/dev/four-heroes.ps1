@@ -12,7 +12,7 @@
 # statuses are broken on purpose: the mod must put them right, and those turns are left out of the comparison.
 # Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
 # -Balance: the plain fight, then the same against one boss (boss-host, boss-client), to see the stronger enemies for four heroes:
-# their HP, speed and attack before and after, and the extra enemy in the plain fight, the same on both sides.
+# their HP, speed and attack before and after, and the extra enemy, the same on both sides.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -307,7 +307,8 @@ try {
         else { Write-Host "   BAD no sign of the stronger enemies" }
         foreach ($b in @(& $ev '"ev":"balance_enemy"')) { $x = $b.data; Write-Host "   $(if ($x.changed) { 'OK ' } else { 'BAD' }) $($x.enemy) ($($x.kind)): HP $($x.hp_game) to $($x.hp), speed $($x.speed_game) to $($x.speed), attack $($x.attack_game) to $($x.attack)" }
         foreach ($b in @(& $ev '"ev":"balance_extra"')) { Write-Host "   $(if ($b.data.added) { 'OK ' } else { 'BAD' }) extra enemy: $($b.data.enemy) at place $($b.data.spot)" }
-        if ($Balance -and -not $boss -and -not @(& $ev '"ev":"balance_extra"')) { Write-Host "   BAD no extra enemy in this fight" }
+        if ($Balance -and -not @(& $ev '"ev":"balance_extra"')) { Write-Host "   BAD no extra enemy in this fight" }
+        foreach ($b in @(& $ev '"ev":"balance_place"')) { Write-Host "   place of the extra enemy: $(if ($b.data.well) { 'the one of the arena' } else { 'moved next to the first enemy' })" }
         & $ev '"ev":"balance_error"' | ForEach-Object { Write-Host "   BAD $($_.data.enemy): $($_.data.what)" }
         # Hits of a grey-screen attack: only a gradient counter stops them, and this save hasn't learned it. The stand-in player can't tell and says "parried".
         $grey = @(& $ev '"ev":"tr_gradient_hit"' | ForEach-Object { "$($_.turn):$($_.data.spot):$($_.data.hit)" })
