@@ -38,7 +38,9 @@ if (-not (Test-Path $info)) {
     & $gh auth status --hostname github.com *> $null
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Sign in to GitHub: copy the code shown below, press Enter, and type it in the browser."
-        & $gh auth login --hostname github.com --git-protocol https --skip-ssh-key --web
+        # "ssh" only so that gh doesn't set itself up in Git, which fails where Git isn't installed. No key is made or sent.
+        & $gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+        & $gh auth status --hostname github.com *> $null   # gh can report an error after it has saved the sign-in
         if ($LASTEXITCODE -ne 0) { Stop-Here "the GitHub sign-in did not finish. Paste the block again." }
     }
     Write-Host "Downloading $Name..."
