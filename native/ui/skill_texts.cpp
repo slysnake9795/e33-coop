@@ -37,6 +37,7 @@ constexpr Entry kSkills[] = {
     {"skill_ice_lance", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust"},
     {"skill_healing_light", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_HealingLight.DA_Skill_Lune_HealingLight"},
     {"skill_thunderfall", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Thunderfall.DA_Skill_Lune_Thunderfall"},
+    {"skill_electrify", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Electrify.DA_Skill_Lune_Electrify"},
     {"skill_earth_rising", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthQuake.DA_Skill_Lune_EarthQuake"},
 };
 constexpr const wchar_t* kFields[] = {L"Description", L"ShortDescription"};

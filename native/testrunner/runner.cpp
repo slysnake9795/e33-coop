@@ -91,8 +91,8 @@ struct Scenario {
     std::vector<std::wstring> battle_party;   // heroes of this fight only, like the one picked at a merchant (default: party)
     std::vector<std::string> add_heroes;  // ["Maelle", "Sciel"]: heroes the save does not have yet, added in memory before the fight, at Lune's level
     std::vector<std::pair<std::string, std::string>> learn;   // [{"hero": "Lune", "skill": "/Game/…"}]: skills learned and equipped in memory before the fight
-    std::string sure_crits;               // hero skill whose hits are all critical, on every instance
-    std::vector<int> lune_stains;         // [5, 5]: stains (EAttackType) Lune gets once, at the start of her first turn, on every instance
+    std::vector<std::string> sure_crits;  // hero skills whose hits are all critical, on every instance
+    std::vector<std::vector<int>> lune_stains;   // [[5, 5], [], [3]]: stains (EAttackType) Lune gets at the start of her first, second… turn, on every instance
     std::string target_hero;              // every second enemy turn, an enemy that picks a hero at random picks this one (same on every instance); "low": the hero_low one
     double timeout_s = 600;
     double action_delay_s = 1.5;
@@ -300,8 +300,11 @@ bool load_scenario(const std::wstring& path, std::string& err)
     for (size_t i = 0; i < v["battle_party"].size(); ++i) s.battle_party.push_back(ue::from_utf8(v["battle_party"][i].as_string()));
     for (size_t i = 0; i < v["add_heroes"].size(); ++i) s.add_heroes.push_back(v["add_heroes"][i].as_string(""));
     for (size_t i = 0; i < v["learn"].size(); ++i) s.learn.emplace_back(v["learn"][i]["hero"].as_string(""), v["learn"][i]["skill"].as_string(""));
-    s.sure_crits = v["sure_crits"].as_string("");
-    for (size_t i = 0; i < v["lune_stains"].size(); ++i) s.lune_stains.push_back(static_cast<int>(v["lune_stains"][i].as_int(0)));
+    for (size_t i = 0; i < v["sure_crits"].size(); ++i) s.sure_crits.push_back(v["sure_crits"][i].as_string(""));
+    for (size_t i = 0; i < v["lune_stains"].size(); ++i) {
+        s.lune_stains.emplace_back();
+        for (size_t k = 0; k < v["lune_stains"][i].size(); ++k) s.lune_stains.back().push_back(static_cast<int>(v["lune_stains"][i][k].as_int(0)));
+    }
     s.target_hero = v["target_hero"].as_string("");
     s.timeout_s = v["timeout_s"].as_number(600);
     s.action_delay_s = v["action_delay_s"].as_number(1.5);
@@ -1024,13 +1027,13 @@ void apply_sustain(UObject* actor)
         game::ModCall mod;
         for (UObject* c : ue::get_object_array(actor, STR("BlueprintCreatedComponents"))) {
             if (!c || game::char_class(c).find("StainHolder") == std::string::npos) continue;
-            for (int type : g.sc.lune_stains) {
+            for (int type : g.sc.lune_stains.front()) {
                 ue::Call add(c, STR("CreateStainByType"));
                 if (add) { add.set_int(STR("StainType"), type).set_bool(STR("PlayAnim"), true).set_int(STR("Reason"), 0).invoke(); ++made; }
             }
         }
         log().write("tr_lune_stains", JsonObj().add("made", made), g.turn);
-        g.sc.lune_stains.clear();
+        g.sc.lune_stains.erase(g.sc.lune_stains.begin());
     }
     if (!g.sc.fill_break.empty() && game::is_player(actor) && game::hardcoded_name(actor) == g.sc.fill_break)
         for (UObject* e : game::enemies()) {

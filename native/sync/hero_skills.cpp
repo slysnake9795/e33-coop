@@ -1,10 +1,10 @@
-// Co-op effects of the starting skills, Healing Light, Thunderfall and Earth Rising (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills, Healing Light, Thunderfall, Electrify and Earth Rising (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
-//  - Thunderfall, when it spends a Fire or Light Stain: every critical hit gives all heroes 1 AP;
+//  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP;
 //  - Earth Rising, when it spends a Lightning or Light Stain: a random ally gets the game's own Shell.
 // As in skills.cpp, each one hangs on something that happens on both PCs in the same turn with the same result (a critical hit, a break,
 // a stain spent, an enemy's choice), so nothing is sent.
@@ -56,7 +56,7 @@ struct Fight {
 };
 Fight g;
 std::vector<int> g_before;          // stains before the game takes the ones a skill spends
-std::string g_sure_crits;           // test only: hero skill whose hits are all critical
+std::vector<std::string> g_sure_crits;   // test only: hero skills whose hits are all critical
 std::wstring g_damages_class;       // path of BP_BattleDamages_C
 
 bool on()
@@ -224,7 +224,7 @@ void more_crit(UObject* damages, UObject* attacker, double points, const char* e
 void before_crit_roll(UObject* damages)
 {
     if (!on()) return;
-    const bool sure = !g_sure_crits.empty() && g.skill == g_sure_crits;
+    const bool sure = std::find(g_sure_crits.begin(), g_sure_crits.end(), g.skill) != g_sure_crits.end();
     if (g.marked.empty() && !sure) return;
     UObject* target = ue::get_object(damages, STR("TargetCharacter"));
     UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
@@ -236,7 +236,7 @@ void before_crit_roll(UObject* damages)
     if (sure && !game::is_player(ue::component_owner(target))) more_crit(damages, attacker, 100, "hs_sure_crit");
 }
 
-// ---- Thunderfall
+// ---- Thunderfall, Electrify
 
 void crit_ap()
 {
@@ -404,7 +404,7 @@ void stains_spent(UObject* hero)
 
 } // namespace
 
-void test_sure_crits(const std::string& skill) { g_sure_crits = skill; }
+void test_sure_crits(const std::vector<std::string>& skills) { g_sure_crits = skills; }
 
 int taunted_spot() { return on() && g.taunter >= 0 ? keep_target(team(), g.taunt_to, g.taunt_owner) : -1; }
 
@@ -486,7 +486,7 @@ void init(HookBus& bus)
         UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
         if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || game::spot(attacker) != g.actor) return;
         if (g.skill == kImmolation && g.hit.insert(ctx.Context).second) mark_burning();
-        if (g.skill == kThunderfall && g.stain_effect && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_ap(); }
+        if ((g.skill == kThunderfall || g.skill == kElectrify) && g.stain_effect && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_ap(); }
         if (g.skill == kLumiereAssault && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_shield(); }
     });
     bus.pre(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction*) { if (on()) g_hp[ctx.Context] = ue::get_double(ctx.Context, STR("CurrentHP")); });
