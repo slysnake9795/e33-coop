@@ -19,11 +19,14 @@
 # Each acts at the first hero turn from that number.
 # -Pictos: pictos test, no special save needed. Gustave gets 89 pictos (not More4ApDamageBonus: it eats 4 AP a turn, so he could not afford his shots and skills) and Lune 47 (sets seen on real late-game heroes, without the ones
 # made for another hero). host and fixed start with the same ones and must play the same fight; in bare the joining player starts without
-# any, and the mod must give them all back at the start of the first turn. The boss has -BossHealth times its health, refilled every turn
+# any, and the mod must give them all before the fight starts. The boss has -BossHealth times its health, refilled every turn
 # and before a hit when it is low, or it would die too soon. Heroes use skills, the gun and basic attacks, and parry, dodge or miss by a fixed plan.
 # -Weak: weak points, revives and low-health pictos, in one short fight. Every gunshot aims at a weak point of an enemy (each open one in turn).
 # On each enemy turn one hero takes the hits with 80%, 55% or 1% of the health and no shield, the other dodges. The first death of
 # each hero is undone by a picto; after the next ones the test raises the hero 3 turns later. From turn 8 one weak point is switched off on the joining side only: the mod must put it back (one "parts" line).
+# -Weak -Full: the same fight with every picto of -Pictos on top, in three launches: host, some (every third picto missing on the joining side)
+# and bare (none there). The mod must give the missing ones before the fight, in the host's order.
+# If the host's launch crashes in these tests, the others are skipped and the game's crash file is copied into the zip.
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(

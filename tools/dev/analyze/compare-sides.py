@@ -22,7 +22,7 @@ for st in('host','fixed'):
         elif e['ev']=='coop_hero_hit': H.setdefault((e['turn'],d['hero']),[]).append(d['enemy'])
         elif full and e['ev']=='coop_enemy_state' and (d['fields']): print(T,'   state',d['enemy'][15:45],d['spot'],round(d['hp_pct'],1),'first' if d['first'] and st=='fixed' else {k:v for k,v in d['fields'].items() if '__' not in k and '~' not in k})
         elif e['ev']=='coop_resync': print(T,'   resync',[(y['u'][:30],y['f'],y['local'][:110],y['host'][:110]) for y in d['diff']],'fixed',d['fixed'],'left',d['remaining'][:3])
-        elif e['ev'] in('coop_wait_long','coop_turn_dep_timeout','coop_turn_wait_timeout','desync','coop_skill_targets_mismatch','tr_death','coop_middle_hero','coop_unsynced_targeting','coop_repair_error','hook_exception','coop_actor_mismatch'): print(T,'  ',e['ev'],json.dumps(d)[:230])
+        elif e['ev'] in('coop_wait_long','coop_turn_dep_timeout','coop_turn_wait_timeout','desync','coop_skill_targets_mismatch','tr_death','coop_unsynced_targeting','coop_repair_error','hook_exception','coop_actor_mismatch'): print(T,'  ',e['ev'],json.dumps(d)[:230])
 h,c=R['host'],R['fixed']
 for t in sorted(set(h[2])|set(c[2])):
     a=[x[:2] for x in h[0].get(t,[])]; b=[x[:2] for x in c[0].get(t,[])]

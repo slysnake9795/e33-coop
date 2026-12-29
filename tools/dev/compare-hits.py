@@ -54,7 +54,7 @@ def attack_of(hit):
     return montage if montage and not UNNAMED_MONTAGE.match(montage) else "?"
 
 
-NOTES = {"coop_middle_hero": "GetMiddleHero", "coop_unsynced_targeting": "GetRandomCharacterByBuffCritera"}
+NOTES = {"coop_unsynced_targeting": "GetRandomCharacterByBuffCritera"}
 
 
 def load(path):

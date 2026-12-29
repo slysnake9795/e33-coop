@@ -805,13 +805,6 @@ void tick_tutorial_card()
         }, reinterpret_cast<LPARAM>(&win));
         if (win) { PostMessageW(win, WM_KEYDOWN, VK_SPACE, 0x00390001); PostMessageW(win, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0390001)); }
     }
-    static bool logged = false;
-    if (!logged) {
-        logged = true;
-        std::string names;
-        for (const auto& n : game::function_names(card, {"discard", "close", "confirm", "dismiss", "tutorial", "input", "card"}, 60)) names += (names.empty() ? "" : " ") + n;
-        log().write("tr_tutorial_functions", JsonObj().add("functions", names), g.turn);
-    }
     ++g.metrics["tutorial_cards_closed"];
     log().write("tr_tutorial_card", JsonObj().add("how", how).add("try", tries).add("shown_s", g.t - since), g.turn);
 }
