@@ -579,8 +579,26 @@ std::string battle_inventory_json()
     return JsonObj().raw("heroes", heroes + "]").raw("items", items + "}").str();
 }
 
+// Attaque de groupe : dès la première parade réussie, le jeu lance le contre de tout le groupe et marque chaque héros
+// IsPerformingCounterAttack ; CanDoDefensiveMove refuse alors toute défense, alors que les autres héros vont être testés dans
+// la même image. En solo, un seul appui a déjà lancé toutes les parades. Une défense lancée au moment du coup (héros d'un
+// autre joueur) arrive trop tard : refusée, donc des dégâts malgré une parade réussie chez son joueur (vu le 2026-12-29,
+// tour 7). La marque est levée le temps du lancement, puis remise : le contre continue.
+struct DefendDuringCounter {
+    UObject* hero;
+    bool countering;
+    explicit DefendDuringCounter(UObject* h) : hero(h), countering(ue::get_bool(h, STR("IsPerformingCounterAttack")))
+    {
+        if (countering) ue::set_bool(hero, STR("IsPerformingCounterAttack"), false);
+    }
+    ~DefendDuringCounter() { if (countering) ue::set_bool(hero, STR("IsPerformingCounterAttack"), true); }
+    DefendDuringCounter(const DefendDuringCounter&) = delete;
+    DefendDuringCounter& operator=(const DefendDuringCounter&) = delete;
+};
+
 bool start_parry(UObject* character)
 {
+    DefendDuringCounter during(character);
     ue::Call c(character, STR("TryStartParry"));
     if (!c || !c.invoke()) return false;
     return c.out_bool(STR("Success"));
@@ -589,6 +607,7 @@ bool start_parry(UObject* character)
 bool start_jump(UObject* character)
 {
     if (ue::get_bool(character, STR("IsJumping"))) return true;
+    DefendDuringCounter during(character);
     ue::Call c(character, STR("TryStartJump"));
     if (!c || !c.invoke()) return false;
     return c.out_bool(STR("Success"));
@@ -596,6 +615,7 @@ bool start_jump(UObject* character)
 
 bool start_dodge(UObject* character)
 {
+    DefendDuringCounter during(character);
     ue::Call c(character, STR("TryStartDodge"));
     if (!c || !c.invoke()) return false;
     return c.out_bool(STR("Success"));
@@ -603,6 +623,7 @@ bool start_dodge(UObject* character)
 
 bool start_gradient_parry(UObject* character)
 {
+    DefendDuringCounter during(character);
     ue::Call c(character, STR("TryStartGradientParry"));
     if (!c || !c.invoke()) return false;
     return c.out_bool(STR("Success"));
