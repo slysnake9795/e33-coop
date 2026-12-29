@@ -224,6 +224,7 @@ void load()
 const std::string& mine() { return g_text; }
 bool duo_on() { return g_mine.on && g_mine.duo; }
 bool skills_on() { return g_now.on && g_now.skills; }
+bool skills_planned() { return game::in_battle() ? skills_on() : g_mine.on && g_mine.skills; }
 
 void init(HookBus& bus)
 {

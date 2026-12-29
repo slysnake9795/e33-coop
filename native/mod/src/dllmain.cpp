@@ -29,6 +29,7 @@
 #include "../../sync/update.hpp"
 #include "../../ui/options.hpp"
 #include "../../ui/owners_ui.hpp"
+#include "../../ui/skill_texts.hpp"
 
 using namespace RC;
 using namespace RC::Unreal;
@@ -149,6 +150,7 @@ private:
             { e33::prof::Scope p("update"); e33::update::tick(dt); }
             { e33::prof::Scope p("options"); e33::options::tick(dt); }
             { e33::prof::Scope p("owners_ui"); e33::owners_ui::tick(dt); }
+            { e33::prof::Scope p("skill_texts"); e33::ui::skill_texts::tick(dt); }
             { e33::prof::Scope p("testrunner"); e33::testrunner::tick(dt); }
             { e33::prof::Scope p("remote"); e33::remote::tick(dt); }
             e33::prof::frame_end();

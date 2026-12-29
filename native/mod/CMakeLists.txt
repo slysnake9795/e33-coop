@@ -48,6 +48,7 @@ add_library(${TARGET} SHARED
     ../remote/remote.cpp
     ../remote/remote_proto.cpp
     ../ui/owners_ui.cpp
+    ../ui/skill_texts.cpp
     ../ui/joinbutton.cpp
 )
 
