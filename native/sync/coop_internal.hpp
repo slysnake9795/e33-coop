@@ -128,7 +128,7 @@ struct FreeAimOwner {                                      // visée libre d'un 
 struct FreeAimReplay {                                     // visée libre rejouée (héros d'un autre joueur)
     std::pair<uint32_t, int> key{0, -1};
     bool started = false, done = false;
-    SteadyClock::time_point t0;
+    SteadyClock::time_point t0, seen;                      // début du rejeu (repoussé d'autant pendant une pause) ; dernier passage
     size_t next = 0;
     uint16_t raycasts = 0;
     bool have_override = false;

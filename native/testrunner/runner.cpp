@@ -576,6 +576,12 @@ bool aim_point(UObject* target, double out[3])
 
 void play_action(UObject* actor, const Action* a);
 
+// Jeu arrêté ici : aucune action du « joueur » avant la reprise. local_paused est vrai dès l'ouverture d'une carte, card_open un peu après.
+bool game_stopped()
+{
+    return g.card_open || g.pause_until > 0 || explore::remote_paused() || explore::local_paused() || game::pause_menu_visible() || coop::holding();
+}
+
 void play_turn(UObject* actor) { play_action(actor, next_action(actor)); }
 
 // Visée libre (action "freeaim") : début, tirs toutes les 1,2 s sur la cible, annulation, puis action "then".
@@ -583,7 +589,10 @@ void play_turn(UObject* actor) { play_action(actor, next_action(actor)); }
 void tick_free_aim()
 {
     auto& fa = g.fa;
-    if (!fa.active || g.t < fa.next) return;
+    if (!fa.active) return;
+    // Jeu en pause (carte de tutoriel, pause de l'autre joueur) : le jeu ignore les tirs, et la visée ne s'installe qu'à la reprise.
+    if (game_stopped()) { fa.next = std::max(fa.next, g.t + (fa.step == 0 ? 0.5 : 1.5)); return; }
+    if (g.t < fa.next) return;
     UObject* bm = game::battle_manager();
     if (fa.step == 0) {
         ue::Call c(bm, STR("StartFreeAimFromUI"));
@@ -1816,7 +1825,7 @@ void tick(float dt)
                 log().write("tr_takeover_turn", JsonObj().add("actor", game::char_class(cur)), g.turn);
             }
         }
-        if (g.pending_action_at >= 0 && g.t >= g.pending_action_at && (g.card_open || g.pause_until > 0 || explore::remote_paused() || game::pause_menu_visible() || coop::holding())) {
+        if (g.pending_action_at >= 0 && g.t >= g.pending_action_at && game_stopped()) {
             g.pending_action_at = g.t + 0.5;
             break;
         }

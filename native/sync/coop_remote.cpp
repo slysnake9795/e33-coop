@@ -110,12 +110,15 @@ bool replay_free_aim(const std::pair<uint32_t, int>& key, UObject* hero)
         ue::Call off(game::battle_manager(), STR("DisableFreeAimControls"));
         if (off) { off.invoke(); bump("free_aim_controls_locked"); }
         r.started = true;
-        r.t0 = SteadyClock::now();
+        r.t0 = r.seen = SteadyClock::now();
         bump("free_aims_replayed");
         log().write("coop_free_aim_start", JsonObj().add("spot", key.second), b.turn);
         return true;
     }
-    const auto elapsed = static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - r.t0).count());
+    // Jeu en pause ici (carte de tutoriel, pause d'un joueur) : un tir rejoué serait perdu. L'horloge du rejeu s'arrête aussi.
+    const auto seen = std::exchange(r.seen, SteadyClock::now());
+    if (explore::remote_paused() || explore::local_paused() || game::pause_menu_visible()) { r.t0 += r.seen - seen; return true; }
+    const auto elapsed = static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(r.seen - r.t0).count());
     const auto& events = ev->second;
     // Point visé (affichage) : le plus récent déjà atteint.
     const proto::FreeAimEvent* aim = nullptr;
