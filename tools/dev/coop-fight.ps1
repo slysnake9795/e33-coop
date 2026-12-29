@@ -170,6 +170,9 @@ foreach ($stage in $Stages.Split(",")) {
             $sc.pictos = @{ Frey = @($GustavePictos.Split(",")); Lune = @($LunePictos.Split(",")) }
             $sc.expect.pictos_not_given = "0"
         }
+        # Lune misses every other wave of hits, so that pictos about damage, low health and revival go off too. Only on the host:
+        # the joining player gets her defenses from the recording.
+        if ($isHost) { $sc.defense = @("dodge", "fail") }
         if (-not $isHost) { $sc.expect.repair_failures = "0"; if ($stage -eq "bare") { $sc.expect.raw_hash_diffs = ">=1" } }
     }
     if ($Popup) {
@@ -230,6 +233,17 @@ foreach ($stage in $Stages.Split(",")) {
             Select-String -Path $log.FullName -Pattern '"ev":"tr_status"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.ok) { 'OK ' } else { 'BAD' }) turn $($e.turn): $($e.data.do) $($e.data.buff) on $($e.data.unit) $($e.data.err)" }
             Select-String -Path $log.FullName -Pattern '"ev":"tr_pictos"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.given -eq $e.data.wanted) { 'OK ' } else { 'BAD' }) $($e.data.hero): $($e.data.given) of $($e.data.wanted) pictos given $($e.data.failed)" }
             if ($Pictos -and $stage -ne "bare" -and -not (Select-String -Path $log.FullName -Pattern '"ev":"tr_pictos"' -Quiet)) { Write-Host "   BAD no pictos were given" }
+            if ($Pictos) {
+                $seen = @{}
+                Select-String -Path $log.FullName -Pattern '"ev":"tr_turn"' | ForEach-Object {
+                    $e = $_.Line | ConvertFrom-Json
+                    foreach ($p in $e.data.state.players) { if (-not $p.dead) { if (-not $seen[$p.name]) { $seen[$p.name] = @() }; $seen[$p.name] += @{ turn = $e.turn; n = [int]$p.pictos } } }
+                }
+                foreach ($h in $seen.Keys) {
+                    $first = $seen[$h][0]; $last = $seen[$h][-1]
+                    Write-Host "   $(if ($last.n -ge 40) { 'OK ' } else { 'BAD' }) ${h}: $($first.n) pictos active on turn $($first.turn), $($last.n) on turn $($last.turn)"
+                }
+            }
             Select-String -Path $log.FullName -Pattern '"ev":"coop_resync",' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.fixed) { 'fixed    ' } else { 'NOT FIXED' }) turn $($e.turn): $((@($e.data.diff) | ForEach-Object { "$($_.u.Split(':')[0]) $($_.f)" }) -join ', ')" }
         }
     }

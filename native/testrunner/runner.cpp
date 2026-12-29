@@ -308,12 +308,16 @@ bool load_scenario(const std::wstring& path, std::string& err)
 std::string char_json(UObject* ch)
 {
     UObject* st = game::stats(ch);
+    int64_t pictos = 0;
+    for (const auto& b : game::buffs(st)) pictos += b.cls.rfind("BP_LU_", 0) == 0;
     return JsonObj()
         .add("name", game::char_class(ch))
         .add("spot", game::spot(ch))
         .add("player", game::is_player(ch))
         .add("dead", game::is_dead(ch))
         .add("hp", ue::get_double(st, STR("CurrentHP"), -1))
+        .add("max_hp", game::max_hp(ch))
+        .add("pictos", pictos)
         .add("ap", ue::get_double(st, STR("CurrentAP"), -1))
         .add("shield", ue::get_int(st, STR("CurrentShieldPoints"), -1))
         .add("initiative", ue::get_double(st, STR("CurrentInitiative"), -1))
@@ -694,7 +698,8 @@ void give_pictos(UObject* hero, const char* when)
     std::string failed;
     for (const auto& name : it->second) {
         std::string err;
-        if (game::add_buff(st, "BP_LU_" + name + "_C", 1, 0, true, err)) ++ok;
+        // 9999 tours, comme le jeu : avec 0, permanent ou pas, ils partaient tous à la fin du premier tour du héros (2026-12-28).
+        if (game::add_buff(st, "BP_LU_" + name + "_C", 1, 9999, true, err)) ++ok;
         else failed += (failed.empty() ? "" : " ; ") + name + ": " + err;
     }
     g.metrics["pictos_given"] += ok;
