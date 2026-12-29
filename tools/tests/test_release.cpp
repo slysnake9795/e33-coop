@@ -246,6 +246,7 @@ static void test_hero_skills()
         for (int own = 1; own <= 6; ++own) all += mayhem_added(n, own) + (own <= kMayhemOwnHits);
         CHECK(all == n && std::abs(n * mayhem_share(n) - 6.0) < 1e-9);
     }
+    CHECK(skill_name("ThunderFall") == kThunderfall && skill_name("Thunderfall") == kThunderfall && skill_name("EarthQuake") == kEarthRising && skill_name("Thunder") == "Thunder" && skill_name("").empty());
     CHECK(stain_effect(kMayhem, {Ice, Ice, Ice, Ice}) && !stain_effect(kMayhem, {Ice, Ice, Ice}) && !stain_effect(kMayhem, {Fire, Fire, Ice, Ice}) && !stain_effect(kMayhem, {}));
     CHECK(!stain_effect(kHealingLight, {Light}) && !stain_effect(kHealingLight, {Ice, Light}) && !stain_effect(kHealingLight, {}));
     // Lune (0) and Sciel (3) are the second player's (1), Maelle (1) and Gustave (2) the host's (0).

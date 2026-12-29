@@ -218,8 +218,25 @@ function Show-Mayhem($ev, $turns, $def, $kind) {
     Write-Host "   health the enemies lost (turn it was seen in, place: amount): $(@($lost | ForEach-Object { "$($_.turn), $($_.data.spot): $([math]::Round([double]$_.data.lost))" }) -join ' | ')"
 }
 
+# Thunderfall and Electrify: 1 AP for everybody per critical hit; Thermal Transfer: what the doubled Burn takes by the game's own sum.
+function Show-Ap($ev) {
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    $stains = @(& $ev '"ev":"hs_stains"'); $ap = @(& $ev '"ev":"hs_ap"')
+    foreach ($s in "Thunderfall", "Electrify") {
+        $m = @($stains | Where-Object { $_.data.skill -eq $s }); $on = @($m | Where-Object { $_.data.effect })
+        $got = @($ap | Where-Object { $_.turn -in @($on | ForEach-Object { $_.turn }) })
+        & $say ($on.Count -and $got.Count) "${s}: Stain spent $($on.Count) of $($m.Count) times, 1 AP for everybody $($got.Count) times$(if ($got) { " (spot:AP $($got[0].data.before) to $($got[-1].data.after))" })"
+    }
+    $mb = @(& $ev '"ev":"hs_mayhem_burn"')
+    foreach ($b in $mb) { & $say $b.data.ok "Mayhem: Burn $($b.data.before) to $($b.data.after), takes $([math]::Round($b.data.damage_after)) HP a turn" }
+    $burn = @(& $ev '"ev":"hs_burn"')
+    & $say ($burn.Count -ge 2 -and $mb.Count) "Thermal Transfer: Burn doubled $($burn.Count) times"
+    foreach ($b in $burn) { & $say ($b.data.ok -and $b.data.damage_before -gt 0) "   $($b.data.before) to $($b.data.after) Burn: $([math]::Round($b.data.damage_before)) to $([math]::Round($b.data.damage_after)) HP a turn" }
+}
+
 # The co-op effects of the starting skills. One that never came on leaves no line of its own, so each one is looked for.
 function Show-HeroSkills($ev, $turns, $def, $only) {
+    if ($only -eq "ap") { Show-Ap $ev; return }
     if ($only -and $only -ne "skills") { Show-Mayhem $ev $turns $def $only; return }
     $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
     $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
@@ -345,10 +362,11 @@ try {
         $hostDir = Join-Path $batch ($stage -replace "client$", "host")
         $rec = Join-Path $hostDir "recording.jsonl"
         # Short launches of -HeroSkills, on the host's side only: Lune's first skill is Mayhem with four Stains of one kind, or ("skills") the other new skills one after another.
-        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills)-host$') { $Matches[1] } else { "" })
-        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
+        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap)-host$') { $Matches[1] } else { "" })
+        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
         $useActs = $skillActs
         if ($only -eq "skills") { $useActs = @($skillActs | Where-Object { $_.skill -ne "Mayhem" }) + @(@{ hero = "Lune"; type = "skill"; skill = "Electrify"; combo = @("perfect", "success") }) }
+        elseif ($only -eq "ap") { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Immolation", "ThermalTransfer", "Thunderfall", "Mayhem", "ThermalTransfer", "Electrify" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         elseif ($only) { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Mayhem", "Immolation" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
         if (-not $old -and (Test-Path $dir)) { Remove-Item $dir -Recurse -Force }
@@ -386,6 +404,10 @@ try {
                 $sc.sure_crits = @("Thunderfall", "Electrify"); $sc.Remove("light_down")
                 $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Electrify", "ThermalTransfer" | ForEach-Object { & $asset $_ })
                 $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(2))
+            } elseif ($only -eq "ap") {   # Thunderfall and Electrify, and Thermal Transfer on a little Burn and on Mayhem's 100
+                $sc.sure_crits = @("Thunderfall", "Electrify"); $sc.Remove("light_down"); $sc.Remove("fill_break")
+                $sc.learn = @("Thunderfall", "Electrify", "ThermalTransfer", "Mayhem" | ForEach-Object { & $asset $_ })
+                $sc.lune_stains = @(@(3), @(5, 5), @(2), @(2, 2, 2, 2), @(5, 5), @(2))
             } else {
                 $n = @{ fire = 2; ice = 3; lightning = 4; earth = 5; light = 7 }[$only]
                 $sc.sure_crits = @($(if ($only -eq "lightning") { "Mayhem" } else { "None" })); $sc.learn = @(& $asset "Mayhem"); $sc.Remove("unequip"); $sc.Remove("fill_break")   # no Overcharge: a Break would Stun the target before Mayhem does

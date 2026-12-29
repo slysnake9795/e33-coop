@@ -54,6 +54,7 @@ struct Fight {
     std::string skill;              // "" : none
     uint16_t crits = 0;             // this turn
     bool stain_effect = false;      // this skill spent the right stain
+    int owed = 0;                   // Thunderfall, Electrify: critical hits before the stain was spent (the game spends it after the first hits)
     std::vector<UObject*> targets;  // heroes (stats) that this skill was aimed at
     bool healed = false;            // Regen given for this skill
     std::vector<int> stains_at_start;   // Mayhem: the stains when the skill was chosen
@@ -336,12 +337,24 @@ int burn_stacks(UObject* stats)
     return n;
 }
 
+// What all its Burn takes at once at the start of its turn, by the game's own sum (kept in one "aggregator" for all of them). Only for the log.
+double burn_damage(UObject* stats)
+{
+    for (const auto& b : game::buffs(stats)) {
+        if (b.cls != kBurn) continue;
+        ue::Call c(ue::get_object(b.instance, STR("AggregatorBuffInstance")), STR("Compute Burn Damage Total"));
+        return c && c.invoke() ? c.out_double(STR("TotalDamage")) : -1;
+    }
+    return 0;
+}
+
 void double_burn(UObject* stats)
 {
     if (g.doubled) return;
     g.doubled = true;
     game::ModCall mod;
     const int before = burn_stacks(stats);
+    const double damage = burn_damage(stats);
     for (const auto& b : game::buffs(stats)) {   // each Burn keeps its own length
         if (b.cls != kBurn || b.stacks <= 0) continue;
         auto now = [&] { return static_cast<int>(ue::get_int(b.instance, STR("StackCount"))); };
@@ -351,7 +364,7 @@ void double_burn(UObject* stats)
         if (now() != 2 * b.stacks) ue::set_int(b.instance, STR("StackCount"), 2 * b.stacks);
     }
     const int after = burn_stacks(stats);
-    log().write("hs_burn", JsonObj().add("enemy", game::char_class(ue::component_owner(stats))).add("before", before).add("after", after).add("ok", after == 2 * before), turn());
+    log().write("hs_burn", JsonObj().add("damage_before", damage).add("damage_after", burn_damage(stats)).add("enemy", game::char_class(ue::component_owner(stats))).add("before", before).add("after", after).add("ok", after == 2 * before), turn());
 }
 
 // ---- Earth Rising
@@ -485,7 +498,7 @@ void mayhem_burn(UObject* stats)
     game::add_buff(stats, kBurn, kMayhemBurn, kMayhemBurnTurns, false, err, game::stats(game::find_unit(true, g.actor)), &made, true);   // one status with 100 stacks, not 100 statuses
     if (made) for (const auto& [name, v] : game::all_buff_fields(made)) fields += (fields.empty() ? "" : " ") + name + "=" + std::to_string(v);
     const int after = burn_stacks(stats);   // the picto that doubles Burn may add more
-    log().write("hs_mayhem_burn", JsonObj().add("enemy", game::char_class(enemy)).add("before", before).add("after", after).add("ok", after >= before + kMayhemBurn).add("err", err).add("fields", fields), turn());
+    log().write("hs_mayhem_burn", JsonObj().add("damage_after", burn_damage(stats)).add("enemy", game::char_class(enemy)).add("before", before).add("after", after).add("ok", after >= before + kMayhemBurn).add("err", err).add("fields", fields), turn());
 }
 
 void mayhem_damage(UObject* builder, int to, double times)
@@ -640,6 +653,7 @@ void stains_spent(UObject* hero)
     if (g.skill == kIceLance) taunt_start();
     else if (g.skill == kEarthRising) ally_shell();
     else if (g.skill == kThermalTransfer) { if (!g.hit.empty()) double_burn(*g.hit.begin()); }   // else at the hit
+    else if (g.skill == kThunderfall || g.skill == kElectrify) { game::ModCall mod; for (; g.owed > 0; --g.owed) give_ap(1); }
     else if (g.skill == kImmolation) mark_burning();   // already hit; else at the hit
 }
 
@@ -696,10 +710,11 @@ void init(HookBus& bus)
         g.actor = -1;
         g.skill.clear();
         g.stain_effect = false;
+        g.owed = 0;
         g.hit.clear();
         if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;
         g.actor = game::spot(cur);
-        g.skill = ue::get_name_string(bm, STR("SelectedSecondaryAction"));
+        g.skill = skill_name(ue::get_name_string(bm, STR("SelectedSecondaryAction")));
         g.targets.clear();
         g.healed = g.doubled = g.burned = g.finished = false;
         g.mayhem = g.hits = g.own_hits = g.landed = g.planned = g.brought_two = g.bonus = g.adding = 0;
@@ -762,7 +777,10 @@ void init(HookBus& bus)
         if (g.mayhem == Lightning) mayhem_more_hits(ue::read_param_object(ctx, f, STR("DamageBuilder")), ue::get_bool(damages, STR("IsCriticalHit")));
         if (g.own_hits >= kMayhemOwnHits) mayhem_finish();
         if (g.skill == kThermalTransfer) { g.hit.insert(ctx.Context); if (g.stain_effect) double_burn(ctx.Context); }
-        if ((g.skill == kThunderfall || g.skill == kElectrify) && g.stain_effect && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; give_ap(1); }
+        if ((g.skill == kThunderfall || g.skill == kElectrify) && ue::get_bool(damages, STR("IsCriticalHit"))) {
+            if (g.stain_effect) { game::ModCall mod; give_ap(1); }
+            else ++g.owed;
+        }
         if (g.skill == kLumiereAssault && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_shield(); }
     });
     bus.pre(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction*) { if (on()) g_hp[ctx.Context] = ue::get_double(ctx.Context, STR("CurrentHP")); });

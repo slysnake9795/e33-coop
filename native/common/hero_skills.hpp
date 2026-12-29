@@ -20,6 +20,16 @@ inline constexpr std::string_view kElectrify = "Electrify";
 inline constexpr std::string_view kThermalTransfer = "ThermalTransfer";
 inline constexpr std::string_view kEarthRising = "Earthquake";
 inline constexpr std::string_view kMayhem = "Mayhem";
+
+// The game's name of a skill as written above. Upper and lower case don't count in the game's names: which spelling comes back depends on who used
+// it first ("ThunderFall" in the logs of build 74).
+inline std::string skill_name(std::string_view game)
+{
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    for (auto ours : {kLumiereAssault, kOvercharge, kImmolation, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
+        if (std::equal(ours.begin(), ours.end(), game.begin(), game.end(), [&](char a, char b) { return low(a) == low(b); })) return std::string(ours);
+    return std::string(game);
+}
 inline constexpr double kMayhemVeryHigh = 1.5;   // from the game's "high" to its "very high"
 inline constexpr double kMayhemExtreme = 2.5;    // to its "extreme": Elemental Genesis does 2400 to 3360 %, Mayhem at most 1008 % (turnbasedlovers.com)
 inline constexpr int kMayhemOwnShields = 4, kMayhemAllyShields = 2;
