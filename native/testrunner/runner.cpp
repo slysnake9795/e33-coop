@@ -613,7 +613,8 @@ void tick_free_aim()
     if (g.t < fa.next) return;
     UObject* bm = game::battle_manager();
     if (fa.step == 0) {
-        g.aim_parts = fa.action.parts ? coop::aim_parts() : std::vector<coop::AimPart>{};
+        g.aim_parts = fa.action.parts && g.turn > 1 ?   // tour 1 : zones pas encore dans l'état de l'hôte, que lit le faux client
+             coop::aim_parts() : std::vector<coop::AimPart>{};
         ue::Call c(bm, STR("StartFreeAimFromUI"));
         if (c) c.invoke();
         fa.step = 1;
@@ -1182,8 +1183,8 @@ void subscribe()
     // Vérification de parade : le contexte est le composant de stats du DÉFENSEUR.
     if (!g.sc.pictos.empty()) {
         // InitBattleGear : classe exacte jamais relevée, les deux possibles sont essayées (l'autre donne une ligne hook_error).
-        bus.post(fn(game::path::Stats, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ue::component_owner(ctx.Context), "gear"); });
-        bus.post(fn(game::path::BattleChar, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ctx.Context, "gear"); });
+        bus.post_first(fn(game::path::Stats, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ue::component_owner(ctx.Context), "gear"); });
+        bus.post_first(fn(game::path::BattleChar, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ctx.Context, "gear"); });
     }
     bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         if (g.phase != Phase::Battle) return;

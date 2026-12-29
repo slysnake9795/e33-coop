@@ -23,6 +23,8 @@ public:
     // Abonne un callback avant (pre) / après (post) l'exécution de la fonction.
     void pre(const std::wstring& path, HookFn fn);
     void post(const std::wstring& path, HookFn fn);
+    // Passe avant les abonnés déjà inscrits (test runner : pictos du test posés avant que le mod les compare).
+    void post_first(const std::wstring& path, HookFn fn);
 
     // À appeler régulièrement : enregistre les hooks dont la fonction est désormais chargée.
     // Renvoie true quand tout est enregistré.

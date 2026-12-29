@@ -58,6 +58,7 @@ HookBus::Entry& HookBus::entry(const std::wstring& path)
 // enregistrée au prochain try_register.
 void HookBus::pre(const std::wstring& path, HookFn fn) { Entry& e = entry(path); e.pre.push_back(std::move(fn)); if (!e.registered) pending_ = true; }
 void HookBus::post(const std::wstring& path, HookFn fn) { Entry& e = entry(path); e.post.push_back(std::move(fn)); if (!e.registered) pending_ = true; }
+void HookBus::post_first(const std::wstring& path, HookFn fn) { Entry& e = entry(path); e.post.insert(e.post.begin(), std::move(fn)); if (!e.registered) pending_ = true; }
 
 bool HookBus::try_register()
 {
