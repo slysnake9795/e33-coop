@@ -226,7 +226,9 @@ void check_builds()
         return;
     }
     std::vector<std::string> mine, foreign;
-    for (auto& n : changed) (s.net.owner_of(n) == s.me ? mine : foreign).push_back(n);
+    // Hôte : un personnage qui vient de rejoindre l'équipe n'a pas d'état accepté auquel revenir, même s'il va à un autre
+    // joueur. Il part d'ici comme état de départ ; avant, « annulé » sans effet et signalé à chaque relevé, sans fin.
+    for (auto& n : changed) (s.net.owner_of(n) == s.me || (s.host && !s.baseline.count(n)) ? mine : foreign).push_back(n);
     if (!s.host) {
         // Client : seuls ses personnages partent à l'hôte. Un personnage d'un autre joueur changé ici sans menu
         // (effet d'un événement rejoué) prend sa nouvelle référence : l'hôte, lui, le corrige par ses propres offres.
