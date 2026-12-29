@@ -12,8 +12,10 @@ inline std::string with_effect(std::string game, std::string_view word, std::str
 {
     if (!word.empty() && !join.empty())
         if (const size_t at = game.rfind(word); at != std::string::npos)
-            for (size_t p = game.find('.', at); p != std::string::npos; p = game.find('.', p + 1))
-                if (p + 1 == game.size() || game[p + 1] == ' ' || game[p + 1] == '\r' || game[p + 1] == '\n') return game.insert(p, " " + std::string(join));
+            for (size_t p = game.find_first_of(".\r\n", at);; p = game.find_first_of(".\r\n", p + 1)) {
+                if (p == std::string::npos) return game + " " + std::string(join);   // many of the game's sentences end without a full stop
+                if (game[p] != '.' || p + 1 == game.size() || game[p + 1] == ' ' || game[p + 1] == '\r' || game[p + 1] == '\n') return game.insert(p, " " + std::string(join));
+            }
     while (!game.empty() && (game.back() == '\n' || game.back() == '\r' || game.back() == ' ')) game.pop_back();
     return game + "\n" + std::string(line);
 }
