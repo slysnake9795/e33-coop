@@ -2,7 +2,8 @@
 //  - the battle manager refuses a fourth hero and has three spots to give: two constants in the bytecode, raised to four;
 //  - the party (a variable of the characters manager) and the team menu (two constants too);
 //  - the arenas have three places: the fourth is put past the end of the line that the other three form;
-//  - the overview camera is framed for three: moved to the middle of the four and back.
+//  - the overview camera is framed for three: moved to the middle of the four and back;
+//  - so are the cameras of the enemies' attacks (each attack brings its own): opened wider when they show the other three but not the fourth.
 // If a constant isn't where it is expected (game update, another mod that changes the party size), nothing is touched and the game keeps three.
 #include "four.hpp"
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include "../hooks/log.hpp"
 #include "../hooks/reflect.hpp"
 #include "../hooks/ue.hpp"
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include <Windows.h>
 
 using namespace RC;
@@ -130,6 +132,132 @@ void frame_overview_camera()
     }
 }
 
+// --- Cameras of the enemies' attacks -------------------------------------------------------
+// Most come from the attack's own sequence, which moves them all the time, so they aren't moved here: only their angle is opened. A sequence
+// camera computes its angle from its sensor size, which the sequences leave alone; the others have it as a plain value.
+
+constexpr double kMaxWider = 1.7;      // times the shot's own width: beyond that everyone gets too small
+constexpr double kEdge = 0.90;         // the fourth hero's outer side ends up at this part of the half width
+constexpr double kBody = 60;           // half the width of a hero (cm)
+
+struct Shot {
+    UObject* actor = nullptr;          // camera being shown
+    float own_width = 0, own_height = 0;   // sensor, or the plain angle in own_width
+    bool sensor = false;
+    double wider = 1, want = 1;        // applied now, wanted
+    double need_max = 0, fov = 0, seconds = 0;
+    int frames = 0, team_frames = 0;   // team_frames: the other three were all in view
+    double at[3]{};
+    std::string cls;
+};
+Shot g_shot;
+
+float* sensor_size(UObject* comp)   // width, height, aspect ratio
+{
+    auto* p = CastField<FStructProperty>(ue::prop(comp, STR("Filmback")));
+    return p && p->GetSize() >= 12 ? static_cast<float*>(p->ContainerPtrToValuePtr<void>(comp)) : nullptr;
+}
+
+void set_width(UObject* actor, const Shot& s, double wider)
+{
+    UObject* comp = ue::get_object(actor, STR("CameraComponent"));
+    if (!comp) return;
+    if (s.sensor) {
+        if (float* f = sensor_size(comp)) { f[0] = static_cast<float>(s.own_width * wider); f[1] = static_cast<float>(s.own_height * wider); }
+    } else if (auto* f = ue::value_ptr<float>(comp, STR("FieldOfView")))
+        *f = static_cast<float>(std::atan(std::tan(s.own_width * 3.14159265358979 / 360) * wider) * 360 / 3.14159265358979);
+}
+
+// The shot is over. Its camera gets its own angle back if the game still has it: the cameras of a sequence are gone by now, and must not be touched.
+void end_shot()
+{
+    Shot s = g_shot;
+    g_shot = Shot{};
+    if (!s.actor) return;
+    bool there = ue::get_object(ue::get_object(game::controller(), STR("DynamicCameraManagerReference")), STR("CameraActor")) == s.actor;
+    for (const auto& side : {game::players(), game::enemies()})
+        for (UObject* u : side) there = there || ue::get_object(ue::get_object(u, STR("ChildActor_TargetingCamera")), STR("ChildActor")) == s.actor;
+    if (there && s.wider != 1) set_width(s.actor, s, 1);
+    if (s.frames > 2)
+        log().write("four_shot", JsonObj().add("camera", s.cls).add("sensor", s.sensor).add("seconds", s.seconds).add("frames", s.frames).add("team_frames", s.team_frames)
+                                     .add("need", s.need_max).add("wider", s.wider).add("fov", s.fov).add("given_back", there));
+}
+
+bool call_vector(UObject* o, const wchar_t* fn, double out[3])
+{
+    ue::Call c(o, fn);
+    if (!c || !c.invoke() || c.param_size(STR("ReturnValue")) != 24) return false;
+    std::copy_n(static_cast<const double*>(c.param_ptr(STR("ReturnValue"))), 3, out);
+    return true;
+}
+
+void attack_camera_tick(double dt)
+{
+    UObject* actor_now = nullptr;
+    UObject* pc = nullptr;
+    if (g_places.size() == static_cast<size_t>(kHeroes) && game::in_battle()) {
+        UObject* turn = game::current_character();
+        if (turn && !game::is_player(turn)) {
+            pc = game::controller();
+            ue::Call c(pc, STR("GetViewTarget"));
+            if (c && c.invoke()) actor_now = c.out_object(STR("ReturnValue"));
+        }
+    }
+    double at[3]{}, rot[3]{};
+    UObject* cm = actor_now ? ue::get_object(pc, STR("PlayerCameraManager")) : nullptr;
+    if (!cm || !call_vector(cm, STR("GetCameraLocation"), at) || !call_vector(cm, STR("GetCameraRotation"), rot)) { end_shot(); return; }
+    // Another camera, or the same one that jumped: a new shot.
+    if (g_shot.actor != actor_now || (g_shot.frames > 1 && std::hypot(at[0] - g_shot.at[0], at[1] - g_shot.at[1], at[2] - g_shot.at[2]) > 150)) {
+        end_shot();
+        g_shot.actor = actor_now;
+        g_shot.cls = ue::short_name(actor_now);
+        std::copy_n(at, 3, g_shot.at);
+        return;   // the camera manager still shows the previous shot: measured from the next frame on
+    }
+    Shot& s = g_shot;
+    std::copy_n(at, 3, s.at);
+    UObject* comp = ue::get_object(actor_now, STR("CameraComponent"));
+    if (!comp) return;
+    float* sensor = sensor_size(comp);
+    float* angle = ue::value_ptr<float>(comp, STR("FieldOfView"));
+    if (s.frames == 0) {
+        s.sensor = sensor && sensor[0] > 1 && sensor[1] > 1;
+        if (!s.sensor && !angle) return;
+        s.own_width = s.sensor ? sensor[0] : *angle;
+        s.own_height = s.sensor ? sensor[1] : 0;
+    }
+    ++s.frames;
+    s.seconds += dt;
+    ue::Call c(cm, STR("GetFOVAngle"));
+    s.fov = c && c.invoke() ? c.out_double(STR("ReturnValue"), 0) : 0;
+    if (!(s.fov > 5 && s.fov < 170)) return;
+    constexpr double rad = 3.14159265358979 / 180;
+    const double own = std::tan(s.fov * rad / 2) / s.wider;   // half width of the shot itself, one unit ahead
+    const double cp = std::cos(rot[0] * rad), sp = std::sin(rot[0] * rad), cy = std::cos(rot[1] * rad), sy = std::sin(rot[1] * rad);
+    int others = 0, others_seen = 0;
+    double fourth = 0;   // its outer side, in half widths of the shot; 0: dead, or behind the camera
+    for (UObject* h : game::players()) {
+        double p[3]{};
+        if (game::is_dead_fast(h) || !game::location(h, p)) continue;
+        const double x = p[0] - at[0], y = p[1] - at[1], z = p[2] - at[2];
+        const double ahead = (x * cy + y * sy) * cp + z * sp, side = std::fabs(y * cy - x * sy);
+        const bool last = game::spot(h) == kGameHeroes;
+        if (!last) ++others;
+        if (ahead < 50) continue;
+        if (last) fourth = (side + kBody) / ahead / own;
+        else if (side / ahead / own < 1.05) ++others_seen;
+    }
+    // Only shots that show the team. A close-up of one hero stays as the game made it.
+    if (others >= 2 && others_seen == others && fourth > 0) {
+        ++s.team_frames;
+        s.need_max = std::max(s.need_max, fourth / kEdge);
+        if (fourth / kEdge <= kMaxWider) s.want = std::max(s.want, fourth / kEdge);   // never narrower again within a shot
+    }
+    if (s.want <= 1.01) return;
+    s.wider = s.frames <= 3 ? s.want : s.wider + (s.want - s.wider) * std::min(1.0, dt * 6);   // at once on a cut, smoothly later
+    set_width(actor_now, s, s.wider);
+}
+
 } // namespace
 
 void init(HookBus& bus)
@@ -189,6 +317,7 @@ int raise_team_menu()
 void tick(double dt)
 {
     if (!g_wanted) return;
+    attack_camera_tick(dt);
     static double wait = 0;
     static int menu_misses = 0;
     if ((wait += dt) < 1.0) return;

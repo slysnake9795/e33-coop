@@ -15,7 +15,7 @@ param(
     [int]$MaxTurns = 30,
     [int]$Seed = 1234,
     [int]$TimeoutSec = 600,
-    [int]$PictureEvery = 5,
+    [int]$PictureEvery = 3,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -135,6 +135,10 @@ try {
         $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
         $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
         Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken"
+        $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
+        $out = @($team | Where-Object { $_.data.need -gt 1.01 })
+        $left = @($out | Where-Object { $_.data.need -gt $_.data.wider + 0.02 })
+        Write-Host "   $(if ($left) { 'BAD' } else { 'OK ' }) enemy attack cameras that show the team: $($team.Count), $($out.Count) of them left Sciel out and were opened wider, $($left.Count) still leave her out"
         $fixes = @(& $ev '"ev":"coop_resync"')
         Write-Host "   turns the mod had to correct: $($fixes.Count)$(if ($fixes) { ' (turn ' + (@($fixes | ForEach-Object { $_.turn }) -join ', ') + ')' })"
         $lost = @(& $ev '"ev":"tr_enemy_heal"')
