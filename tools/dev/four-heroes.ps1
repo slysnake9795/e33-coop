@@ -11,6 +11,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe (CI artifact e33coop-tools)
     [string]$Stages = "host,client",
+    [string]$Reuse = "",       # folder of an earlier run whose host launch finished: only the joining side is played
     [string]$Encounter = "SM_Portier*1Lancelier*1Volester*1",
     [int]$MaxTurns = 30,
     [int]$Seed = 1234,
@@ -39,6 +40,22 @@ $before = (Get-FileHash $dll).Hash
 $fakePeer = Get-ChildItem $Tools -Recurse -Filter "fakepeer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.FullName }
 if (-not $fakePeer) { Write-Host "STOP: fakepeer.exe not found in $Tools"; exit 1 }
 
+# A stand-in player left by a run that stopped halfway keeps the port and its files.
+function Stop-Peer {
+    $left = @(Get-Process "fakepeer" -ErrorAction SilentlyContinue)
+    foreach ($p in $left) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    for ($i = 0; $i -lt 20 -and (Get-Process "fakepeer" -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+}
+# Windows can keep a file locked for a moment after its program has been stopped.
+function Read-Lines($path) {
+    for ($i = 1; ; $i++) {
+        try {
+            $fs = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            try { $text = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+            return $text.Split("`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_.EndsWith("}") }   # a line cut off by the stop is left out
+        } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 500 }
+    }
+}
 function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 12)) }   # no BOM
 function Save-Picture($dir) {
     try {
@@ -51,7 +68,13 @@ function Save-Picture($dir) {
     } catch { }   # the game is closing or loading: no picture this time
 }
 
+Stop-Peer
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-four")
+if ($Reuse) {
+    $Reuse = $Reuse.TrimEnd("\")
+    if (-not (Test-Path (Join-Path $Reuse "host\recording.jsonl"))) { Write-Host "STOP: no finished host launch in $Reuse"; exit 1 }
+    $batch = $Reuse
+}
 New-Item -ItemType Directory -Force $batch | Out-Null
 $peer = $null
 $fight = @{}   # launch -> turn -> what happened
@@ -63,10 +86,13 @@ try {
     Copy-Item $new $dll -Force
     foreach ($stage in $Stages.Split(",")) {
         $dir = Join-Path $batch $stage
-        New-Item -ItemType Directory -Force $dir | Out-Null
         $isHost = $stage -eq "host"
+        $old = $Reuse -and $isHost   # already played: only read again, for the comparison
+        if (-not $old -and (Test-Path $dir)) { Remove-Item $dir -Recurse -Force }
+        New-Item -ItemType Directory -Force $dir | Out-Null
         $rec = Join-Path $batch "host\recording.jsonl"
         if (-not $isHost -and -not (Test-Path $rec)) { Write-Host "Launch '$stage' skipped: no recording from the host's launch."; continue }
+        Stop-Peer
         $sc = [ordered]@{
             name = "four_heroes_$stage"; save = "e33coop-test/REPEAT"; encounter = $Encounter
             add_heroes = @("Maelle", "Sciel"); party = $party; target_hero = "Sciel"
@@ -80,8 +106,8 @@ try {
             $sc.max_turns = $MaxTurns + 3; $sc.wait_players = 1
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off")
             $script = Join-Path $dir "fakeclient.json"
-            Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
-                actions = @(@{ type = "attack" }); defense_turns = $defPlan })
+            if (-not $old) { Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
+                actions = @(@{ type = "attack" }); defense_turns = $defPlan }) }
             $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec)
         } else {
             $sc.max_turns = $MaxTurns
@@ -89,36 +115,38 @@ try {
             # Without the two added heroes being sent over as a menu change: the joining side adds them itself, and the
             # recording does not hold the file that would go with that message.
             $replay = Join-Path $dir "replay.jsonl"
-            [IO.File]::WriteAllLines($replay, [string[]]@([IO.File]::ReadAllLines($rec) | Where-Object { $_ -notmatch '"type":\s?"(BuildOffer|BuildChunk|EconomyDelta)"' }))
+            [IO.File]::WriteAllLines($replay, [string[]]@(Read-Lines $rec | Where-Object { $_ -notmatch '"type":\s?"(BuildOffer|BuildChunk|EconomyDelta)"' }))
             $peerArgs = @("host", "--port", "7777", "--replay", $replay)
         }
         $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
-        $scenario = Join-Path $dir "scenario.json"
-        Save-Json $scenario $sc
-        if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
-        if (-not $isHost) { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
-        Write-Host "Launch '$stage': starting the game. Hands off until it closes by itself."
-        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
-        $t0 = Get-Date
-        $game = $null
-        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-        if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; break }
-        if ($isHost) { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
-        $log = $null; $started = $false
-        while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {
-            Start-Sleep $PictureEvery
-            if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
-            if ($log -and -not $started) { try { $started = Select-String -Path $log.FullName -Pattern '"ev":"(battle_trigger|tr_turn)"' -Quiet } catch { } }
-            if ($started) { Save-Picture $dir }
-        }
-        if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $TimeoutSec s, closing it."; Stop-Process -Name $proc -Force }
-        Start-Sleep 8   # let Steam notice that the game has closed, and the stand-in player finish its file
-        $res = Join-Path $dir "result.json"
-        if (-not (Test-Path $res)) {
-            $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
-            $dmp | ForEach-Object { Copy-Item $_.FullName $dir }
-            Write-Host "   no result written (crash, freeze or timeout). Crash files copied: $($dmp.Count)"
-        } else { Write-Host "   ended: $((Get-Content $res -Raw | ConvertFrom-Json).reason)" }
+        $log = $null
+        if (-not $old) {
+            $scenario = Join-Path $dir "scenario.json"
+            Save-Json $scenario $sc
+            if (-not $isHost) { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+            Write-Host "Launch '$stage': starting the game. Hands off until it closes by itself."
+            & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
+            $t0 = Get-Date
+            $game = $null
+            while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; break }
+            if ($isHost) { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+            $log = $null; $started = $false
+            while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {
+                Start-Sleep $PictureEvery
+                if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
+                if ($log -and -not $started) { try { $started = Select-String -Path $log.FullName -Pattern '"ev":"(battle_trigger|tr_turn)"' -Quiet } catch { } }
+                if ($started) { Save-Picture $dir }
+            }
+            if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $TimeoutSec s, closing it."; Stop-Process -Name $proc -Force }
+            Start-Sleep 8   # let Steam notice that the game has closed, and the stand-in player finish its file
+            $res = Join-Path $dir "result.json"
+            if (-not (Test-Path $res)) {
+                $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
+                $dmp | ForEach-Object { Copy-Item $_.FullName $dir }
+                Write-Host "   no result written (crash, freeze or timeout). Crash files copied: $($dmp.Count)"
+            } else { Write-Host "   ended: $((Get-Content $res -Raw | ConvertFrom-Json).reason)" }
+        } else { Write-Host "Launch 'host' from the earlier run, not played again:" }
         if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
         if (-not $log) { Write-Host "   BAD no log"; continue }
         Select-String -Path $log.FullName -Pattern '"ev":"story_hero_added"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   added $($e.data.hero): level $($e.data.level), $($e.data.hp) HP, weapon $($e.data.weapon)" }
@@ -162,8 +190,12 @@ try {
         Write-Host "$(if ($both.Count -ge $MaxTurns - 1 -and -not $diff) { 'OK ' } else { 'BAD' }) both sides compared: $($both.Count) turns, $($diff.Count) different"
         foreach ($t in $diff) { Write-Host "   turn ${t}, host:   $($fight['host'][$t])"; Write-Host "   turn ${t}, client: $($fight['client'][$t])" }
     }
+} catch {
+    # The logs so far are still worth reading: say what broke, then zip them as usual.
+    Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+    $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")
 } finally {
-    if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
+    Stop-Peer
     Get-Process $proc -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 2
     Copy-Item $keep $dll -Force
@@ -171,7 +203,10 @@ try {
     if ($back) { Remove-Item $keep }
 }
 $zip = "$batch.zip"
-Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force
+for ($i = 1; $i -le 10; $i++) {
+    try { Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force; break }
+    catch { if ($i -eq 10) { Write-Host "BAD no zip ($($_.Exception.Message)). Send me the files in $batch instead." } else { Start-Sleep 2 } }
+}
 Write-Host "Done, send me this file: $zip"
 Write-Host "Your normal build is back in the game: $back"
 Write-Host $back
