@@ -1,11 +1,12 @@
-// Co-op effects of the starting skills, Healing Light, Thunderfall, Electrify and Earth Rising (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills, Healing Light, Thunderfall, Electrify, Earth Rising and Thermal Transfer (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
 //  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP;
-//  - Earth Rising, when it spends a Lightning or Light Stain: a random ally gets the game's own Shell.
+//  - Earth Rising, when it spends a Lightning or Light Stain: a random ally gets the game's own Shell;
+//  - Thermal Transfer, when it spends two Earth or Light Stains: the target's Burn stacks double.
 // As in skills.cpp, each one hangs on something that happens on both PCs in the same turn with the same result (a critical hit, a break,
 // a stain spent, an enemy's choice), so nothing is sent.
 #include "hero_skills.hpp"
@@ -47,6 +48,8 @@ struct Fight {
     bool stain_effect = false;      // this skill spent the right stain
     std::vector<UObject*> targets;  // heroes (stats) that this skill was aimed at
     bool healed = false;            // Regen given for this skill
+    bool doubled = false;           // Burn doubled by this skill
+    int sure = 0;                   // test only: hits of this skill made critical
     std::set<UObject*> hit;         // enemies (stats) that this skill hit
     std::set<UObject*> marked;      // enemies (stats) that burn from an Immolation with an Ice Stain
     int taunter = -1;               // spot of the Lune who taunts
@@ -224,7 +227,7 @@ void more_crit(UObject* damages, UObject* attacker, double points, const char* e
 void before_crit_roll(UObject* damages)
 {
     if (!on()) return;
-    const bool sure = std::find(g_sure_crits.begin(), g_sure_crits.end(), g.skill) != g_sure_crits.end();
+    const bool sure = std::find(g_sure_crits.begin(), g_sure_crits.end(), g.skill) != g_sure_crits.end() && g.sure < 3;   // a critical hit of these skills brings one more hit: never without end
     if (g.marked.empty() && !sure) return;
     UObject* target = ue::get_object(damages, STR("TargetCharacter"));
     UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
@@ -233,7 +236,7 @@ void before_crit_roll(UObject* damages)
         if (burning(target)) more_crit(damages, attacker, kCritPoints, "hs_crit");
         else g.marked.erase(it);
     }
-    if (sure && !game::is_player(ue::component_owner(target))) more_crit(damages, attacker, 100, "hs_sure_crit");
+    if (sure && !game::is_player(ue::component_owner(target))) { ++g.sure; more_crit(damages, attacker, 100, "hs_sure_crit"); }
 }
 
 // ---- Thunderfall, Electrify
@@ -300,6 +303,33 @@ void retarget(HookCtx& ctx, UFunction* f, const wchar_t* out, const char* name)
     if (to) ue::write_out_object(ctx, f, out, to);
     log().write("hs_target", JsonObj().add("fn", name).add("enemy", game::char_class(game::current_character())).add("wanted", game::spot(natural)).add("now", to ? game::spot(to) : game::spot(natural))
                                  .add("from", frames), turn());
+}
+
+// ---- Thermal Transfer
+
+int burn_stacks(UObject* stats)
+{
+    int n = 0;
+    for (const auto& b : game::buffs(stats)) if (b.cls == kBurn) n += b.stacks;
+    return n;
+}
+
+void double_burn(UObject* stats)
+{
+    if (g.doubled) return;
+    g.doubled = true;
+    game::ModCall mod;
+    const int before = burn_stacks(stats);
+    for (const auto& b : game::buffs(stats)) {   // each Burn keeps its own length
+        if (b.cls != kBurn || b.stacks <= 0) continue;
+        auto now = [&] { return static_cast<int>(ue::get_int(b.instance, STR("StackCount"))); };
+        auto change = [&](int v) { ue::Call c(b.instance, STR("ChangeStackCount")); if (c) c.set_first_int(v), c.invoke(); };
+        change(2 * b.stacks);   // the game's own way, which also updates the number shown
+        if (now() == 3 * b.stacks) change(-b.stacks);   // it takes the difference, not the new number
+        if (now() != 2 * b.stacks) ue::set_int(b.instance, STR("StackCount"), 2 * b.stacks);
+    }
+    const int after = burn_stacks(stats);
+    log().write("hs_burn", JsonObj().add("enemy", game::char_class(ue::component_owner(stats))).add("before", before).add("after", after).add("ok", after == 2 * before), turn());
 }
 
 // ---- Earth Rising
@@ -399,6 +429,7 @@ void stains_spent(UObject* hero)
     g.stain_effect = true;
     if (g.skill == kIceLance) taunt_start();
     else if (g.skill == kEarthRising) ally_shell();
+    else if (g.skill == kThermalTransfer) { if (!g.hit.empty()) double_burn(*g.hit.begin()); }   // else at the hit
     else if (g.skill == kImmolation) mark_burning();   // already hit; else at the hit
 }
 
@@ -455,7 +486,8 @@ void init(HookBus& bus)
         g.actor = game::spot(cur);
         g.skill = ue::get_name_string(bm, STR("SelectedSecondaryAction"));
         g.targets.clear();
-        g.healed = false;
+        g.healed = g.doubled = false;
+        g.sure = 0;
         if (g.skill != kHealingLight) return;
         std::vector<UObject*> to;
         if (auto* arr = static_cast<FScriptArray*>(ue::param_address(ctx, f, STR("TargetedCharacters"))))
@@ -486,6 +518,7 @@ void init(HookBus& bus)
         UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
         if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || game::spot(attacker) != g.actor) return;
         if (g.skill == kImmolation && g.hit.insert(ctx.Context).second) mark_burning();
+        if (g.skill == kThermalTransfer) { g.hit.insert(ctx.Context); if (g.stain_effect) double_burn(ctx.Context); }
         if ((g.skill == kThunderfall || g.skill == kElectrify) && g.stain_effect && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_ap(); }
         if (g.skill == kLumiereAssault && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_shield(); }
     });

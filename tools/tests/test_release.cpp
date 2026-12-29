@@ -243,6 +243,7 @@ static void test_hero_skills()
     CHECK(stain_effect(kThunderfall, {Fire}) && stain_effect(kThunderfall, {Light}) && !stain_effect(kThunderfall, {Lightning}) && !stain_effect(kThunderfall, {}) && stain_effect(kElectrify, {Fire}) && !stain_effect(kElectrify, {Ice}));
     CHECK(stain_effect(kEarthRising, {Lightning}) && stain_effect(kEarthRising, {Light}) && !stain_effect(kEarthRising, {Earth}) && !stain_effect(kEarthRising, {}));
     CHECK(stain_effect(kHealingLight, {Earth, Earth}) && stain_effect(kHealingLight, {Earth, Light}) && stain_effect(kHealingLight, {Light, Light}));
+    CHECK(stain_effect(kThermalTransfer, {Earth, Light}) && !stain_effect(kThermalTransfer, {Earth}) && !stain_effect(kThermalTransfer, {Fire, Earth}));
     CHECK(!stain_effect(kHealingLight, {Light}) && !stain_effect(kHealingLight, {Ice, Light}) && !stain_effect(kHealingLight, {}));
     // Lune (0) and Sciel (3) are the second player's (1), Maelle (1) and Gustave (2) the host's (0).
     std::vector<Hero> t = {{0, 1, true, 900}, {1, 0, true, 100}, {2, 0, true, 160}, {3, 1, true, 900}};

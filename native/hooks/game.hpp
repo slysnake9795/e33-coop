@@ -283,6 +283,7 @@ bool set_party_names(const std::vector<std::string>& names, std::string& err);
 UObject* character_data(const std::string& name);
 // Test only: the hero learns and equips a skill (path of its data asset), in memory, the way the skill menu does it.
 bool learn_skill(const std::string& hero, const std::string& asset, std::string& info);
+void unequip_skill(const std::string& hero, const std::string& asset);   // test only: makes room, a hero has six places
 // Empreinte du build (SaveCharacterState sans PV/PM).
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary = nullptr);
 // États de tous les personnages, sérialisés par le jeu (save V8 ne contenant que CharactersCollection).

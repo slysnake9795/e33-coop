@@ -1885,6 +1885,12 @@ UObject* character_data(const std::string& wanted)
     return nullptr;
 }
 
+void unequip_skill(const std::string& hero, const std::string& asset)
+{
+    ue::Call c(ue::get_object(character_data(hero), STR("SkillGraphSystem")), STR("UnequipSkill"));
+    if (c) c.set_object(STR("SkillID"), load_asset(ue::from_utf8(asset).c_str())).invoke();
+}
+
 bool learn_skill(const std::string& hero, const std::string& asset, std::string& info)
 {
     UObject* graph = ue::get_object(character_data(hero), STR("SkillGraphSystem"));

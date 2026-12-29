@@ -91,6 +91,7 @@ struct Scenario {
     std::vector<std::wstring> battle_party;   // heroes of this fight only, like the one picked at a merchant (default: party)
     std::vector<std::string> add_heroes;  // ["Maelle", "Sciel"]: heroes the save does not have yet, added in memory before the fight, at Lune's level
     std::vector<std::pair<std::string, std::string>> learn;   // [{"hero": "Lune", "skill": "/Game/…"}]: skills learned and equipped in memory before the fight
+    std::vector<std::pair<std::string, std::string>> unequip; // same form: taken off first
     std::vector<std::string> sure_crits;  // hero skills whose hits are all critical, on every instance
     std::vector<std::vector<int>> lune_stains;   // [[5, 5], [], [3]]: stains (EAttackType) Lune gets at the start of her first, second… turn, on every instance
     std::string target_hero;              // every second enemy turn, an enemy that picks a hero at random picks this one (same on every instance); "low": the hero_low one
@@ -300,6 +301,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
     for (size_t i = 0; i < v["battle_party"].size(); ++i) s.battle_party.push_back(ue::from_utf8(v["battle_party"][i].as_string()));
     for (size_t i = 0; i < v["add_heroes"].size(); ++i) s.add_heroes.push_back(v["add_heroes"][i].as_string(""));
     for (size_t i = 0; i < v["learn"].size(); ++i) s.learn.emplace_back(v["learn"][i]["hero"].as_string(""), v["learn"][i]["skill"].as_string(""));
+    for (size_t i = 0; i < v["unequip"].size(); ++i) s.unequip.emplace_back(v["unequip"][i]["hero"].as_string(""), v["unequip"][i]["skill"].as_string(""));
     for (size_t i = 0; i < v["sure_crits"].size(); ++i) s.sure_crits.push_back(v["sure_crits"][i].as_string(""));
     for (size_t i = 0; i < v["lune_stains"].size(); ++i) {
         s.lune_stains.emplace_back();
@@ -2000,6 +2002,7 @@ void tick(float dt)
                 added = true;
                 for (const auto& n : g.sc.add_heroes)
                     if (!game::add_story_hero(n, static_cast<int>(game::hero_level("Lune")), err)) { fail("add hero: " + err); return; }
+                for (const auto& [hero, skill] : g.sc.unequip) game::unequip_skill(hero, skill);
                 for (const auto& [hero, skill] : g.sc.learn) {
                     std::string info;
                     const bool ok = game::learn_skill(hero, skill, info);
