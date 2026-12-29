@@ -71,6 +71,7 @@ struct S {
     double reload_at = -1;                       // RequestLoadGame vu, chargement pas encore commencé
     double reload_diag_at = -1;
     int reload_dropped_seen = 0;
+    bool reload_failed = false;                  // OnLoadOperationsFailed vu depuis la demande
     UObject* reload_ctrl = nullptr;              // contrôleur de ce moment (comparé seulement, jamais lu)
 } s;
 
@@ -110,9 +111,9 @@ void reload_tick()
     }
     const double waited = s.now - s.reload_at;
     s.reload_dropped_seen = !s.last_slot.empty() && reload_dropped() ? s.reload_dropped_seen + 1 : 0;
-    const bool dropped = s.reload_dropped_seen >= 2;
+    const bool dropped = !s.last_slot.empty() && (s.reload_failed || s.reload_dropped_seen >= 2);
     if (waited < 10.0 && !dropped) return;
-    if (dropped) log().write("coop_reload_dropped", JsonObj().add("after_s", waited).add("state", save_manager_state()));
+    if (dropped) log().write("coop_reload_dropped", JsonObj().add("after_s", waited).add("failed", s.reload_failed).add("state", save_manager_state()));
     s.reload_at = -1;
     s.reload_dropped_seen = 0;
     if (s.last_slot.empty()) { log().write("coop_reload_stuck", JsonObj().add("slot", "").add("ok", false)); return; }
@@ -354,10 +355,12 @@ void subscribe()
     });
     // Diagnostic (D33) : chemin de chargement du jeu (abandon après une défaite : quelle save est rechargée ?).
     // Étapes suivantes, pour savoir où il s'arrête (journal seulement).
-    for (const wchar_t* fn : {L"ProcessLoadRequest", L"AsyncLoadGameFromSlot", L"LoadGameSaveData", L"OnLoadOperationsDone", L"OnLoadOperationsFailed", L"IsSaveLoadable"}) {
+    for (const wchar_t* fn : {L"AsyncLoadGameFromSlot", L"LoadGameSaveData", L"OnLoadOperationsDone", L"OnLoadOperationsFailed", L"IsSaveLoadable"}) {
         bus.pre(std::wstring(kSaveMgr) + fn, [fn](HookCtx& ctx, UFunction* f) {
             const std::wstring name = fn;
             if (s.reload_at < 0 && name == L"IsSaveLoadable") return;   // interrogée par les menus
+            // Le chargement d'une partie coop par le jeu échoue aussitôt (AsyncLoadGameFromSlot puis ceci, même image) : à nous.
+            if (name == L"OnLoadOperationsFailed" && s.reload_at >= 0) { s.reload_failed = true; s.next_poll = s.now + 0.5; }
             const bool has_slot = name == L"AsyncLoadGameFromSlot" || name == L"IsSaveLoadable";
             log().write("save_trace", JsonObj().add("fn", ue::to_utf8(fn)).add("slot", has_slot ? str_of(str_param(ctx, f, STR("SlotName"))) : std::string()));
         });
@@ -369,6 +372,7 @@ void subscribe()
                 s.reload_at = s.now;
                 s.reload_diag_at = s.now + 5.0;
                 s.reload_dropped_seen = 0;
+                s.reload_failed = false;
                 s.reload_ctrl = game::controller();
                 std::string request;
                 void* locals = ctx.TheStack.Locals();

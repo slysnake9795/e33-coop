@@ -433,6 +433,19 @@ void enemy_ai_hooks_tick()
         if (b.skill_scan) { b.skill_scan = false; scan_skills = true; }
         if (b.ai_hooks_turn != b.turn) {
             b.ai_hooks_turn = b.turn;
+            // Secours : deux tours ennemis de suite sans aucune graine alors que des fonctions ont changé d'adresse.
+            static int misses = 0, seeds = 0;
+            static bool was_enemy = false;
+            const int n = counter("engine_rand_seeds");
+            if (was_enemy && b.turn > 1) misses = n == seeds ? misses + 1 : 0;
+            seeds = n;
+            was_enemy = b.turn_actor.kind == proto::ActorKind::Enemy;
+            if (misses >= 2) {
+                misses = 0;
+                const int again = HookBus::get().rebind_moved();
+                if (again) { changed = true; bump("enemy_hooks_rebound"); }
+                log().write("coop_enemy_hooks_silent", JsonObj().add("rebound", again), b.turn);
+            }
             if (b.turn == 1) { probe_engine_random(); probe_hero_kick(); scan_skills = true; }
             for (UObject* e : game::enemies()) changed |= watch_enemy(e);
         } else if (!scan_skills) return;

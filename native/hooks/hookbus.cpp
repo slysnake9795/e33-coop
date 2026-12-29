@@ -93,16 +93,28 @@ void HookBus::recheck(const std::wstring& path)
 {
     for (auto& up : entries_) {
         if (up->path != path || !up->registered) continue;
-        // Introuvable un instant (classe en cours de rechargement) : le crochet posé vaut toujours, on revérifiera. Avant, il
-        // était posé une seconde fois : chaque étape d'un ennemi comptée deux fois au deuxième combat contre lui, et d'un
-        // seul côté selon l'instant, donc des graines différentes d'un PC à l'autre (« Réessayer », 2026-12-28).
         UFunction* now = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, path.c_str());
         if (!now || now == up->fn) return;
-        up->registered = false;
-        up->fn = nullptr;
-        pending_ = true;
+        // Pas de nouvel accrochage : « Réessayer » (2026-12-28), l'ancien passait déjà sur la fonction rechargée avant qu'on
+        // l'ait reposé. Reposé, chaque étape comptait double, d'un seul côté selon l'instant : graines différentes.
+        if (!up->moved) log().write("hook_moved", JsonObj().add("path", ue::to_utf8(path)));
+        up->moved = true;
+        up->fn = now;
         return;
     }
+}
+
+int HookBus::rebind_moved()
+{
+    int n = 0;
+    for (auto& up : entries_) {
+        if (!up->moved || !up->registered) continue;
+        up->moved = false;
+        up->registered = false;
+        pending_ = true;
+        ++n;
+    }
+    return n;
 }
 
 void HookBus::unregister_all()

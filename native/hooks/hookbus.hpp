@@ -27,9 +27,11 @@ public:
     // À appeler régulièrement : enregistre les hooks dont la fonction est désormais chargée.
     // Renvoie true quand tout est enregistré.
     bool try_register();
-    // Classe d'un ennemi peut-être déchargée puis rechargée entre deux combats : la fonction de ce chemin a changé d'adresse
-    // -> à accrocher de nouveau. Sans effet si le chemin n'est pas suivi ou si rien n'a changé.
+    // Classe d'un ennemi rechargée entre deux combats : la fonction de ce chemin a changé d'adresse. Le crochet posé avant
+    // marche encore sur la nouvelle (vu le 2026-12-28) ; le poser de nouveau le ferait passer deux fois. Adresse mise à jour seulement.
     void recheck(const std::wstring& path);
+    // Secours, si les crochets de ces fonctions ne passent plus du tout : posés de nouveau. Renvoie leur nombre.
+    int rebind_moved();
     void unregister_all();
     // Abonnements pas encore enregistrés (ajoutés après coup : rôle décidé en jeu, D18).
     bool pending() const { return pending_; }
@@ -40,6 +42,7 @@ public:
         std::pair<int, int> ids{-1, -1};
         bool registered = false;
         bool error_logged = false;
+        bool moved = false;               // adresse changée depuis l'accrochage
         std::vector<RC::Unreal::UFunction*> hooked;   // fonctions déjà accrochées pour ce chemin : jamais deux fois la même (elle serait appelée deux fois)
         std::vector<HookFn> pre, post;
     };
