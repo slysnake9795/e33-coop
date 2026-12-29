@@ -862,12 +862,6 @@ void subscribe()
         log().write("coop_unsynced_targeting", JsonObj().add("fn", "GetRandomCharacterByBuffCritera"), s.battle.turn);
     });
 
-    // GetMiddleHero tire au hasard si le héros du milieu est mort, et n'est pas synchronisé : appels journalisés seulement.
-    bus.post(fn(game::path::Targeting, L"GetMiddleHero"), [](HookCtx& ctx, UFunction*) {
-        if (s.role == Role::Solo || !s.battle.active || !on_game_thread()) return;
-        log().write("coop_middle_hero", JsonObj().add("battle", s.battle.id).raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 5)), s.battle.turn);
-    });
-
     // Invocations : les nouveaux ennemis entrent dans le cache (leurs tirages d'IA sont de gameplay).
     for (const wchar_t* name : {L"SummonMinions", L"SummonSingleMinion"})
         bus.post(fn(game::path::BattleChar, name), [](HookCtx&, UFunction*) { if (s.battle.active) refresh_enemy_spots(); });

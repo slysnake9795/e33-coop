@@ -313,10 +313,6 @@ void probe_engine_random()
     log().write("coop_engine_rand", JsonObj().add("crt", engine_srand() != nullptr).add("seedable", ok).raw("values", vals + "]"), s.battle.turn);
 }
 
-} // namespace
-
-namespace {
-
 std::wstring function_path(UFunction* f)
 {
     const std::string full = ue::full_name(f);   // « Function /Game/…:Nom »
@@ -337,22 +333,19 @@ bool script_step(const std::string& name)
     return true;
 }
 
-// Accroche les fonctions voulues d'une classe et de ses parentes jusqu'à stop (exclue) ; journalise ses fonctions une fois.
+// Accroche les fonctions voulues d'une classe et de ses parentes jusqu'à stop (exclue).
 template <class Want, class Make>
 bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make make)
 {
     static std::set<std::wstring> watched;
-    static std::set<std::string> logged;
     bool changed = false;
     int depth = 0;
     for (RC::Unreal::UStruct* st = o->GetClassPrivate(); st && depth < 12; st = st->GetSuperStruct(), ++depth) {
         const std::string cls = ue::short_name(st);
         if (stop.count(cls)) break;
-        std::string names;
         std::vector<std::pair<std::string, UFunction*>> fns;
         for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(st, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) fns.emplace_back(ue::short_name(f), f);
         for (const auto& [name, f] : fns) {
-            if (names.size() < 6000) names += (names.empty() ? "" : " ") + name;
             if (!want(cls, name)) continue;
             const std::wstring path = function_path(f);
             if (path.empty()) continue;
@@ -360,38 +353,8 @@ bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make 
             if (watched.insert(path).second) HookBus::get().pre(path, make(name));
             else HookBus::get().recheck(path);
         }
-        if (logged.insert(cls).second && cls.rfind("BP_jRPG_", 0) != 0) log().write("coop_random_class", JsonObj().add("class", cls).add("functions", names), s.battle.turn);
     }
     return changed;
-}
-
-// Diagnostic : héros « effacé » par Renoir (Skill_5) = expulsé du combat (KickCharacterFromBattle, BM.KickedCharacters). Signatures
-// journalisées une fois, puis chaque appel du jeu ou du mod avec ses paramètres.
-void probe_hero_kick()
-{
-    static bool done = false;
-    if (done) return;
-    done = true;
-    UObject* hero = nullptr;
-    for (UObject* h : game::players()) { hero = h; break; }
-    for (UObject* o : {game::battle_manager(), hero, game::stats(hero)}) {
-        if (!o) continue;
-        std::string list;
-        for (const auto& name : game::function_names(o, {"kick", "reintegrat"}, 40)) {
-            list += (list.empty() ? "" : " ; ") + game::function_signature(o, name);
-            UFunction* f = o->GetFunctionByNameInChain(ue::from_utf8(name).c_str());
-            const std::wstring path = f ? function_path(f) : std::wstring();
-            if (path.rfind(L"/Game/", 0) != 0 || name.find("__") != std::string::npos) continue;
-            HookBus::get().pre(path, [name](HookCtx& ctx, UFunction*) {
-                auto& b = s.battle;
-                if (s.role == Role::Solo || !b.active || b.turn == 0 || !on_game_thread() || ++b.kick_logs > 60) return;
-                log().write("coop_kick_call", JsonObj().add("fn", name).add("self", game::char_class(ctx.Context)).add("repairing", s.repairing)
-                                                  .raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 6)), b.turn);
-            });
-        }
-        log().write("coop_kick_functions", JsonObj().add("class", game::char_class(o)).add("functions", list), s.battle.turn);
-    }
-    HookBus::get().try_register();
 }
 
 bool watch_enemy(UObject* e)
@@ -446,7 +409,7 @@ void enemy_ai_hooks_tick()
                 if (again) { changed = true; bump("enemy_hooks_rebound"); }
                 log().write("coop_enemy_hooks_silent", JsonObj().add("rebound", again), b.turn);
             }
-            if (b.turn == 1) { probe_engine_random(); probe_hero_kick(); scan_skills = true; }
+            if (b.turn == 1) { probe_engine_random(); scan_skills = true; changed |= HookBus::get().pending(); }
             for (UObject* e : game::enemies()) changed |= watch_enemy(e);
         } else if (!scan_skills) return;
     } else {

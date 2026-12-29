@@ -229,7 +229,6 @@ struct Battle {
     int stat_logs = 0;
     struct FreshBuff { proto::Unit unit; std::string cls; double at = 0; };
     std::vector<FreshBuff> fresh_buffs;                    // client : statuts posés par le jeu d'ici, instant compris (voir keep_early_buffs)
-    int kick_logs = 0;
     uint32_t ai_hooks_turn = 0;
     bool skill_scan = false;                               // compétence lancée : son script est peut-être nouveau
     std::map<uint32_t, uint16_t> engine_rank;              // rang des graines du moteur (remis à zéro à chaque tour et à chaque action)
