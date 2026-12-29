@@ -1,4 +1,4 @@
-# Shared by pack.ps1, install.ps1 and get-logs.ps1.
+# Shared by setup.ps1 and get-logs.ps1.
 
 # Gameplay mods that the co-op mod compares between the two PCs (same rule as read_gameplay_mods in native/sync/coop.cpp).
 function Get-ModList([string]$win64) {
