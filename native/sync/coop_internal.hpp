@@ -140,6 +140,7 @@ struct FreeAimReplay {                                     // visée libre rejou
     proto::Unit want{proto::ActorKind::Enemy, proto::kAutoSpot};
     int hit_spot = -1;
     uint16_t misses = 0;
+    int want_part = -1, hit_part = -1;                     // zone touchée chez le propriétaire, puis ici (-1 : corps)
     bool retrying = false;                                 // rayon relancé par le mod après un tir manqué ici seulement
 };
 

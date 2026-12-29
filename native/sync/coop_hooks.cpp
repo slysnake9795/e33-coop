@@ -546,6 +546,8 @@ void subscribe()
         r.in_raycast = true;
         r.want = shot->target;
         r.hit_spot = -1;
+        r.hit_part = -1;
+        r.want_part = shot->part < proto::kShotMissed ? shot->part : -1;
         bump("free_aim_shots_replayed");
         log().write("coop_free_aim_shot", JsonObj().add("spot", r.key.second).add("seq", static_cast<int>(seq)).add("x", p[0]).add("y", p[1]).add("z", p[2]), s.battle.turn);
     });
@@ -579,6 +581,11 @@ void subscribe()
                     log().write("coop_free_aim_retry", JsonObj().add("seq", static_cast<int>(r.raycasts)).add("tried", tried).add("hit_by", by).add("hit", r.hit_spot), s.battle.turn);
                 }
                 r.in_raycast = false;
+                // Bon combattant, autre zone (point faible chez l'un, corps chez l'autre) : dégâts différents.
+                if (r.hit_spot >= 0 && r.hit_spot == r.want.spot && r.hit_part != r.want_part) {
+                    bump("free_aim_part_differs");
+                    log().write("coop_free_aim_part_differs", JsonObj().add("seq", static_cast<int>(r.raycasts)).add("spot", r.hit_spot).add("owner_part", r.want_part).add("part", r.hit_part), s.battle.turn);
+                }
                 if (r.want.spot != proto::kAutoSpot && (r.hit_spot < 0 || r.hit_spot != r.want.spot)) {
                     ++r.misses;
                     bump("free_aim_replay_misses");
@@ -628,7 +635,10 @@ void subscribe()
         UObject* target = ue::read_param_object(ctx, f, STR("Character"));
         if (s.fa_own.in_raycast) s.fa_own.shot_touched = true;
         if (s.fa_own.in_raycast && !s.fa_own.shot_hit) { s.fa_own.shot_hit = target; s.fa_own.shot_part = ue::read_param_object(ctx, f, STR("TargetBodyPartBP")); }
-        if (s.fa_rep.in_raycast && s.fa_rep.hit_spot < 0 && target) s.fa_rep.hit_spot = game::spot(target);
+        if (s.fa_rep.in_raycast && s.fa_rep.hit_spot < 0 && target) {
+            s.fa_rep.hit_spot = game::spot(target);
+            s.fa_rep.hit_part = free_aim_part_index(target, ue::read_param_object(ctx, f, STR("TargetBodyPartBP")));
+        }
         bump("free_aim_hits");
         log().write("coop_free_aim_hit", JsonObj().add("target", game::char_class(target)).add("spot", game::spot(target))
                                           .add("body_part", ue::read_param_int(ctx, f, STR("BodyPart")).value_or(-1)), s.battle.turn);
