@@ -21,6 +21,7 @@ void init();                 // on_unreal_init : lit les arguments, ouvre le tra
 void tick(double dt);        // game thread
 Role role();
 bool active();
+bool alone();   // the mod is on in this game, but it isn't open for co-op yet (F7)
 // Partie normale sans -e33role (D18) : « prêt au coop » par Steam, rôle décidé en jeu (F7 dans une partie chargée :
 // hôte ; invitation, F7 ou « Rejoindre » au menu : client ; F10 au menu : hôte de la copie). Fin de session : neutre.
 bool neutral();              // mode neutre, aucun rôle pour l'instant

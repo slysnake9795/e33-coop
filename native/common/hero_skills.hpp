@@ -92,22 +92,24 @@ inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
 
 struct Hero { int spot = -1; int owner = 0; bool alive = true; double hp = 0; };
 
-// The other player's hero that takes the taunted attacks: the one with the most health. -1: nobody left there.
-inline int taunt_target(const std::vector<Hero>& team, int taunter_owner)
+// The other player's hero that takes the taunted attacks: the one with the most health. -1: nobody left there. In a team with one player only
+// (nobody has joined) it is another hero than the taunter.
+inline int taunt_target(const std::vector<Hero>& team, int taunter_owner, int taunter = -1)
 {
+    const bool alone = std::none_of(team.begin(), team.end(), [&](const Hero& h) { return h.owner != taunter_owner; });
     const Hero* best = nullptr;
     for (const auto& h : team) {
-        if (!h.alive || h.owner == taunter_owner) continue;
+        if (!h.alive || (alone ? taunter < 0 || h.spot == taunter : h.owner == taunter_owner)) continue;
         if (!best || h.hp > best->hp || (h.hp == best->hp && h.spot < best->spot)) best = &h;
     }
     return best ? best->spot : -1;
 }
 
 // A running taunt stays on its hero (Dan's choice, 2026-12-29) and moves only when that hero is down or gone.
-inline int keep_target(const std::vector<Hero>& team, int current, int taunter_owner)
+inline int keep_target(const std::vector<Hero>& team, int current, int taunter_owner, int taunter = -1)
 {
     for (const auto& h : team) if (h.spot == current && h.alive) return current;
-    return taunt_target(team, taunter_owner);
+    return taunt_target(team, taunter_owner, taunter);
 }
 
 // A living ally of "self", from a value in [0, 1) that both PCs share. -1: none.

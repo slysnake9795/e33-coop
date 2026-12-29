@@ -267,10 +267,39 @@ function Show-New($ev, $turns) {
     if ($up) { Write-Host "      turns after Rebirth: $(@($turns | Where-Object { $_.turn -gt $up[0].turn } | ForEach-Object { "$($_.data.actor)" -replace '^BP_(EnemyBattle_)?|(_Battle)?_C$', '' -replace 'Noah', 'Gustave' }) -join ', ')" }
 }
 
+# Without F7: the mod turns itself on, for nobody else to see, and everything that belongs to co-op works for one player.
+function Show-Solo($ev, $turns, $def) {
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
+    $init = @(& $ev '"ev":"coop_init"')
+    & $say ($init.Count -eq 1 -and $init[0].data.alone) "the mod turned itself on without F7: $($init.Count) times"
+    $open = @(& $ev '"ev":"(coop_steam_lobby|coop_opened_by_f7)"')
+    & $say (-not $open.Count) "the game stayed closed to others: $($open.Count) signs of a lobby"
+    $texts = @(& $ev '"ev":"skill_text"' | Where-Object { $_.data.on -and $_.data.text -like "*.Description" } | ForEach-Object { $_.data.text } | Select-Object -Unique)
+    & $say ($texts.Count -ge 7) "New descriptions: $($texts.Count)"
+    $help = @(& $ev '"ev":"balance_extra"' | Where-Object { $_.data.added })
+    & $say ($help.Count) "Boss helper: $(@($help | ForEach-Object { $_.data.enemy }) -join ', ')"
+    $sh = @(& $ev '"ev":"hs_shield"'); $wrong = @($sh | Where-Object { -not $_.data.ok })
+    & $say ($sh.Count -and -not $wrong) "Lumiere Assault: $($sh.Count) shields, $($wrong.Count) failed ($(@($sh | Where-Object { $_.data.ally } | Group-Object { $_.data.ally } | ForEach-Object { "$($_.Name.Split('_')[1]) $($_.Count)" }) -join ', '))"
+    $im = @(& $ev '"ev":"hs_stains"' | Where-Object { $_.data.skill -eq "Immolation" -and $_.data.effect }); $crit = @(& $ev '"ev":"hs_crit"')
+    & $say ($im.Count -and $crit.Count) "Immolation: spent the Ice Stain $($im.Count) times, +25% critical chance on $($crit.Count) hits"
+    $taunt = @(& $ev '"ev":"hs_taunt"'); $to = @($taunt | Where-Object { $_.data.on })
+    & $say ($to.Count -and -not @($to | Where-Object { $_.data.to -eq $_.data.by }).Count) "Ice Lance: $($to.Count) taunts, to $(@($to | ForEach-Object { $name[[int]$_.data.to] }) -join ', ')"
+    $cur = $null; $good = 0; $left = @()
+    foreach ($t in $turns) {
+        foreach ($x in @($taunt | Where-Object { $_.turn -le $t.turn } | Select-Object -Last 1)) { $cur = $(if ($x.data.on) { [int]$x.data.to } else { $null }) }
+        $spots = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { [int]$_.data.spot } | Sort-Object -Unique)
+        if ($null -eq $cur -or $t.data.player -or $spots.Count -ne 1) { continue }
+        if ($spots[0] -eq $cur) { $good++ } else { $left += "turn $($t.turn) $($t.data.actor) hit $($name[$spots[0]])" }
+    }
+    & $say ($good -and -not $left) "   attacks on one hero while the taunt was on: $good on the taunted hero, $($left.Count) on another$(if ($left) { ' (' + ($left -join ', ') + ')' })"
+}
+
 # The co-op effects of the starting skills. One that never came on leaves no line of its own, so each one is looked for.
 function Show-HeroSkills($ev, $turns, $def, $only) {
     if ($only -eq "ap") { Show-Ap $ev; return }
     if ($only -eq "new") { Show-New $ev $turns; return }
+    if ($only -eq "solo") { Show-Solo $ev $turns $def; return }
     if ($only -and $only -ne "skills") { Show-Mayhem $ev $turns $def $only; return }
     $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
     $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
@@ -397,14 +426,17 @@ try {
         $hostDir = Join-Path $batch ($stage -replace "client$", "host")
         $rec = Join-Path $hostDir "recording.jsonl"
         # Short launches of -HeroSkills, on the host's side only: Lune's first skill is Mayhem with four Stains of one kind, or ("skills") the other new skills one after another.
-        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap|new)-host$') { $Matches[1] } else { "" })
-        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "new") { 34 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
+        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap|new|solo)-host$') { $Matches[1] } else { "" })
+        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "new") { 34 } elseif ($only -eq "solo") { 30 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
         $useActs = $skillActs
         if ($only -eq "skills") { $useActs = @($skillActs | Where-Object { $_.skill -ne "Mayhem" }) + @(@{ hero = "Lune"; type = "skill"; skill = "Electrify"; combo = @("perfect", "success") }) }
         elseif ($only -eq "ap") { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Immolation", "ThermalTransfer", "Thunderfall", "Mayhem", "ThermalTransfer", "Electrify" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         elseif ($only -eq "new") {   # Maelle hits the second enemy, so that Wildfire's critical chance shows on more than one
             $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" } | ForEach-Object { $a = @{} + $_; if ($a.hero -eq "Maelle") { $a.target = "enemy:1" }; $a }) +
                        @("Wildfire", "RockSlide", "Rebirth" | ForEach-Object { $a = @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") }; if ($_ -eq "Rebirth") { $a.target = "hero:Frey" }; $a })
+        }
+        elseif ($only -eq "solo") {   # without F7 and without another player: one boss, Gustave's shields, Lune's two starting skills
+            $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Immolation", "IceGust", "IceGust" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } })
         }
         elseif ($only) { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Mayhem", "Immolation" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
@@ -451,6 +483,11 @@ try {
                 $sc.sure_crits = @("None"); $sc.Remove("fill_break")
                 $sc.learn = @("Wildfire", "EarthSpike", "Rebirth" | ForEach-Object { & $asset $_ })
                 $sc.lune_stains = @(@(3, 3), @(4, 3, 2), @(4, 4, 4))
+            } elseif ($only -eq "solo") {
+                $sc.encounter = "SM_Eveque*1"; $sc.unlock_jump = $true
+                $sc.sure_crits = @("Combo1_Gustave"); $sc.Remove("light_down"); $sc.Remove("fill_break"); $sc.Remove("unequip")
+                $sc.learn = @(& $asset "Mayhem")   # not used, only so that the descriptions are logged
+                $sc.lune_stains = @(@(3), @(5), @(5), @(3), @(5), @(5))
             } else {
                 $n = @{ fire = 2; ice = 3; lightning = 4; earth = 5; light = 7 }[$only]
                 $sc.sure_crits = @($(if ($only -eq "lightning") { "Mayhem" } else { "None" })); $sc.learn = @(& $asset "Mayhem"); $sc.Remove("unequip"); $sc.Remove("fill_break")   # no Overcharge: a Break would Stun the target before Mayhem does
@@ -466,6 +503,7 @@ try {
             # The host goes further than the joining player, so that the recording never ends first.
             $sc.max_turns = $limit + 3; $sc.wait_players = 1
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off")
+            if ($only -eq "solo") { $sc.wait_players = 0; $sc.launch_args = @("-e33solo=1", "-e33seed=$Seed", "-e33updates=off") }
             $script = Join-Path $dir "fakeclient.json"
             $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
                 actions = @(@{ type = "attack" }); defense_turns = $defNow }
@@ -502,7 +540,7 @@ try {
             $game = $null
             while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
             if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; break }
-            if ($isHost) { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+            if ($isHost -and $only -ne "solo") { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
             $log = $null; $started = $false
             while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {
                 Start-Sleep $PictureEvery
@@ -584,7 +622,7 @@ try {
         foreach ($h in $in) {
             $all = @($turns | Where-Object { $_.data.actor -eq $h.name })
             $here = @($mine | Where-Object { $_ -eq $h.name }).Count
-            $byHost = $h.name -match "Noah|Maelle"
+            $byHost = $only -eq "solo" -or $h.name -match "Noah|Maelle"
             $good = $all.Count -and $(if ($byHost -eq $isHost) { $here -ge $all.Count - 1 } else { $here -eq 0 })
             Write-Host "   $(if ($good) { 'OK ' } else { 'BAD' }) $($h.name): $($all.Count) turns, $here of them played by this game ($(if ($byHost) { 'host' } else { 'joining player' })'s hero)"
         }

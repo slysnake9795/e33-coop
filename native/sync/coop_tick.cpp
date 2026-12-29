@@ -239,7 +239,7 @@ void tick(double dt)
         }
         if (s.title_requested && game::main_menu() && s.now - s.ended_at > 20.0) ui::clear_status("session");
         // Session ouverte en jeu : de retour au menu principal, le joueur redevient « prêt au coop » (mode neutre).
-        if (s.runtime_session && s.now - s.ended_at > 3.0 && s.now >= s.next_place_check) {
+        if (s.runtime_session && s.now - s.ended_at > (s.alone ? 0.5 : 3.0) && s.now >= s.next_place_check) {
             s.next_place_check = s.now + 0.5;
             if (!game::controller() && game::main_menu()) back_to_neutral(s.end_key.empty() ? "quit to title" : s.end_key.c_str());
         }

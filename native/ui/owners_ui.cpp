@@ -951,12 +951,12 @@ void tick_pause()
         else opts.push_back(sel_rows[i]);
     }
     const std::string host_name = names.count(0) ? names.at(0) : coop::name_of(0);
-    const std::string sub = session ? ui::text("coop_session", {host_name, std::to_string(names.size()), ui::text(coop::steam_transport() ? "coop_transport_steam" : "coop_transport_udp")})
+    const std::string sub = session && !coop::alone() ? ui::text("coop_session", {host_name, std::to_string(names.size()), ui::text(coop::steam_transport() ? "coop_transport_steam" : "coop_transport_udp")})
                                     : ui::text("coop_session_none");
     const bool is_host = coop::role() == coop::Role::Host;
     const std::string foot = session ? ui::text(is_host ? "coop_change_host" : "coop_change_client") : std::string();
     std::vector<Hint> hints;
-    if ((is_host || !session) && coop::steam_transport()) hints.push_back({"F7", "hint_invite", !session && battle});
+    if ((is_host || !session) && coop::steam_transport()) hints.push_back({"F7", "hint_invite", (!session || coop::alone()) && battle});
     if (session) hints.push_back({"F8", "hint_take", false});
     if (is_host) { hints.push_back({"F5", "hint_pick", battle}); hints.push_back({"F6", "hint_give", battle}); }
     hints.push_back({"F9", "hint_row", false});
@@ -1103,7 +1103,7 @@ void tick(double dt)
     g_next = g_now + 0.25;   // ProcessEvent : pas à chaque image
     if (!coop::ready()) return;
     subscribe();
-    if (coop::active()) { tick_badges(); tick_taunt(); }
+    if (coop::active()) { if (!coop::alone()) tick_badges(); tick_taunt(); }
     tick_pause();
 }
 
