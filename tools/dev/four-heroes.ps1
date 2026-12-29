@@ -312,7 +312,7 @@ try {
         else { Write-Host "   BAD no sign of the stronger enemies" }
         foreach ($b in @(& $ev '"ev":"balance_enemy"')) { $x = $b.data; Write-Host "   $(if ($x.changed) { 'OK ' } else { 'BAD' }) $($x.enemy) ($($x.kind)): HP $($x.hp_game) to $($x.hp), speed $($x.speed_game) to $($x.speed), attack $($x.attack_game) to $($x.attack)" }
         foreach ($b in @(& $ev '"ev":"balance_extra"')) { Write-Host "   $(if ($b.data.added) { 'OK ' } else { 'BAD' }) extra enemy: $($b.data.enemy) at place $($b.data.spot)" }
-        if ($Balance -and -not @(& $ev '"ev":"balance_extra"')) { Write-Host "   BAD no extra enemy in this fight" }
+        if ($Balance -and -not @(& $ev '"ev":"balance_extra"')) { Write-Host "   $(if ($sc.encounter -match 'Goblu') { 'OK  Goblu fights alone, as planned' } else { 'BAD no extra enemy in this fight' })" }
         foreach ($b in @(& $ev '"ev":"balance_place"')) { Write-Host "   place of the extra enemy: $(if ($b.data.well) { 'the one of the arena' } else { 'moved next to the first enemy' })" }
         & $ev '"ev":"balance_error"' | ForEach-Object { Write-Host "   BAD $($_.data.enemy): $($_.data.what)" }
         # Hits of a grey-screen attack: only a gradient counter stops them, and this save hasn't learned it. The stand-in player can't tell and says "parried".
@@ -346,6 +346,14 @@ try {
         $taken = @(& $ev '"ev":"skill_ap"')
         if ($taken) { $wrong = @($taken | Where-Object { $_.data.after -ne $_.data.before - 1 }); Write-Host "   $(if ($wrong) { 'BAD' } else { 'OK ' }) AP taken by punches: $($taken.Count) times, $($wrong.Count) wrong" }
         foreach ($k in @(& $ev '"ev":"skill_shield"')) { Write-Host "   OK  shields from flowers, turn $($k.turn): $($k.data.game) in the game, now $($k.data.now)" }
+        if ($boss -and $sc.encounter -match "Goblu") {
+            # An effect that never came on leaves no line of its own, so each one is looked for.
+            $given = { param($why) @(& $ev '"ev":"skill_status"' | Where-Object { $_.data.why -eq $why -and $_.data.ok }).Count }
+            $effects = [ordered]@{ "Defenseless after the jumps" = (& $given "jumps"); "AP taken by punches" = $taken.Count
+                "stronger slam" = @($skill | Where-Object { $_.data.skill -eq "slam" -and $_.data.hit -and -not $_.data.parried -and -not $_.data.dodged }).Count
+                "double shields from blue flowers" = @(& $ev '"ev":"skill_shield"').Count; "Powerful from red flowers" = (& $given "red flower"); "faster at low health" = (& $given "low health") }
+            foreach ($k in $effects.Keys) { Write-Host "   $(if ($effects[$k]) { 'OK ' } else { 'BAD' }) Goblu, ${k}: $($effects[$k]) times" }
+        }
         $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.data.actor })   # not by turn: a skipped turn is logged after the next one started
         foreach ($h in $in) {
             $all = @($turns | Where-Object { $_.data.actor -eq $h.name })
