@@ -7,9 +7,11 @@
 # -ClientSet must only use turns of heroes: the fix acts at the start of the next turn. On an enemy turn the attack really differs,
 # and fakepeer.exe, unlike a real host, then waits forever for the missing defenses (seen 2026-12-28, turn 11).
 # Each hero skips every fourth turn (13 and 14 here): a hit would make the enemy change phase by itself and hide the test.
-# -Popup 20: tutorial popup test. One side reads a popup for 20 seconds, the other must wait. Four launches: host and fixed with the
-# popup pause, hostoff and off without it (-e33tutorialpause=0). In host the game keeps its first popup open, then the stand-in player
-# "reads" during a boss turn (from turn 5). In fixed the game joins that fight and keeps its own second popup open.
+# -Popup 20: tutorial popup test. One side reads a popup for 20 seconds, the other must wait. Five launches: host, fixed and joinreads with
+# the popup pause, hostoff and off without it (-e33tutorialpause=0). In host the game keeps its first popup open, then the stand-in player
+# "reads" during a boss turn (from turn 5). In fixed the game joins that fight, closes its own popup at once and must wait for the
+# host's. In joinreads (same recording) it keeps its own first popup open. Any key or click closes a popup: each stage prints how
+# long the popups stayed open and when the keyboard or mouse was used (input.txt).
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -44,7 +46,7 @@ if (-not $FakePeer) { $FakePeer = Get-ChildItem $PSScriptRoot -Recurse -Filter "
 if (-not $FakePeer) { Write-Host "STOP: fakepeer.exe not found under $PSScriptRoot"; exit 1 }
 
 if ($Popup) {
-    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,hostoff,off" }
+    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,joinreads,hostoff,off" }
     if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
 }
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
@@ -65,6 +67,10 @@ function Read-Set([string]$text) {
         @{ turn = [int]$p[0]; fields = @($p[1].Split("+") | ForEach-Object { $kv = $_.Split("="); @{ name = $kv[0]; value = [int]$kv[1] } }) }
     })
 }
+
+# Time of the last key press or mouse move (system ticks), 0 if unknown. A controller does not count.
+try { Add-Type -Namespace E33 -Name Idle -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct LII { public uint cbSize; public uint dwTime; } [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII p); public static uint Last() { LII l = new LII(); l.cbSize = 8; GetLastInputInfo(ref l); return l.dwTime; }' } catch { }
+function Get-LastInput { try { [E33.Idle]::Last() } catch { 0 } }
 
 foreach ($stage in $Stages.Split(",")) {
     $dir = Join-Path $batch $stage
@@ -128,9 +134,9 @@ foreach ($stage in $Stages.Split(",")) {
     if ($Popup) {
         # Heroes with a lot of HP: without the fix, the reading player takes every hit.
         $sc.hero_hp = 99999
-        $sc.tutorial_hold = @(@{ n = $(if ($isHost) { 1 } else { 2 }); s = $Popup })
+        $sc.tutorial_hold = @(if ($isHost -or $stage -eq "joinreads") { @{ n = 1; s = $Popup } })
         $sc.expect.tutorials_opened = ">=1"
-        $sc.expect.remote_pauses_applied = $(if ($off) { "0" } else { ">=1" })
+        $sc.expect.remote_pauses_applied = $(if ($off) { "0" } elseif ($stage -eq "joinreads") { "any" } else { ">=1" })   # joinreads: both read at the same time
         if ($off) { $sc.launch_args += "-e33tutorialpause=0" }
         if ($isHost) {
             $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
@@ -154,12 +160,28 @@ foreach ($stage in $Stages.Split(",")) {
     while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; if ($peer) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }; exit 1 }
     if ($isHost) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
-    while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) { Start-Sleep 2 }
+    $input0 = Get-LastInput
+    $touched = @()
+    while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {
+        Start-Sleep 2
+        $i1 = Get-LastInput
+        if ($i1 -ne $input0) { $input0 = $i1; $touched += (Get-Date -Format "HH:mm:ss") }
+    }
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "Stage '$stage': still open after $TimeoutSec s, closing it."; Stop-Process -Name $proc -Force }
     Start-Sleep 8   # let Steam notice that the game has closed, and the fake player finish its file
     if (-not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
     $res = Join-Path $dir "result.json"
     Write-Host ("Stage '$stage' done. " + $(if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "No result written (crash, freeze or timeout)." }))
+    if ($Popup) {
+        [IO.File]::WriteAllText((Join-Path $dir "input.txt"), ($touched -join "`r`n"))
+        $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
+        if ($log) {
+            $read = @(Select-String -Path $log.FullName -Pattern '"ev":"coop_tutorial".*"open":false.*"read_s":([0-9.]+)' | ForEach-Object { [math]::Round([double]::Parse($_.Matches[0].Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture), 1) })
+            Write-Host "   popups stayed open (s): $($read -join ', ')"
+            if (($isHost -or $stage -eq "joinreads") -and ($read.Count -eq 0 -or $read[0] -lt ($Popup - 1))) { Write-Host "   BAD the first popup should have stayed open $Popup s" }
+        }
+        Write-Host "   keyboard or mouse used: $(if ($touched) { "$($touched.Count) times, from $($touched[0]) to $($touched[-1])" } elseif ($input0) { 'no' } else { 'unknown' })"
+    }
     if ($Popup -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { $_.name -in "tutorials_opened", "remote_pauses_applied" } | ForEach-Object { Write-Host "   $(if ($_.ok) { 'OK ' } else { 'BAD' }) $($_.name): expected $($_.expected), got $($_.actual)" } }
     if ($Defeat -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { -not $_.ok } | ForEach-Object { Write-Host "   check $($_.name): expected $($_.expected), got $($_.actual)" } }
 }
