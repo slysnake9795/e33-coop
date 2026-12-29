@@ -101,6 +101,9 @@ bool kick_hero(UObject* hero, std::string& how);
 void note_hero(int spot, const std::string& hardcoded_name);   // héros présent à cet emplacement (pour reconnaître un expulsé)
 bool reintegrate_hero(int spot, const std::string& cls, std::string& how);
 std::string function_signature(UObject* o, const std::string& name);   // "Nom(Type Param, out Type Param)"
+// Sciel's component: the function that adds a Sun or Moon card, with its parameters (kind, number) and the game's label of each kind.
+struct ChargeFunction { std::wstring name, type, count; std::vector<std::string> labels; };
+ChargeFunction charge_function(UObject* component);
 // Cibles par défaut d'une action (même règle partout : test runner, hôte pour le faux client).
 std::vector<UObject*> auto_targets(UObject* actor, int action_type, const std::wstring& secondary);
 // Compétence équipée : type de ciblage (E_jRPG_TargetingType) et coût en PA ; false si absente.

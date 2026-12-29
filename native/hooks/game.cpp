@@ -455,6 +455,32 @@ std::string function_signature(UObject* o, const std::string& name)
     return out + ")";
 }
 
+ChargeFunction charge_function(UObject* c)
+{
+    ChargeFunction out;
+    for (const char* n : {"AddChargesInstant", "AddChargeInternal"}) {   // names from the logs of 2026-12-29, their parameters are in no dump
+        ChargeFunction f;
+        f.name = ue::from_utf8(n);
+        UObject* en = nullptr;
+        for (const auto& p : fn_params(c, n)) {
+            if (p.out) continue;
+            if (auto* ep = CastField<FEnumProperty>(p.prop)) { f.type = p.name; auto&& e = ep->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
+            else if (auto* bp = CastField<FByteProperty>(p.prop)) { f.type = p.name; auto&& e = bp->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
+            else if (CastField<FIntProperty>(p.prop)) f.count = p.name;
+        }
+        if (f.type.empty()) continue;
+        for (int v = 0; en && v < 5; ++v) {
+            ue::Call l(ue::find_object(STR("/Script/Engine.Default__KismetNodeHelperLibrary")), STR("GetEnumeratorUserFriendlyName"));
+            if (!l || !l.set_object(STR("Enum"), en).set_int(STR("EnumeratorValue"), v).invoke()) break;
+            const auto* s = static_cast<const FString*>(l.param_ptr(STR("ReturnValue")));
+            const wchar_t* t = s ? **s : nullptr;
+            f.labels.push_back(t ? ue::to_utf8(t) : std::string());
+        }
+        return f;
+    }
+    return out;
+}
+
 // BM.KickCharacterFromBattle : le héros quitte le combat sans mourir ; son état est gardé dans BM.KickedCharacters.
 bool kick_hero(UObject* hero, std::string& how)
 {

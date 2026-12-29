@@ -7,6 +7,7 @@
 
 #include "../../native/common/balance.hpp"
 #include "../../native/common/duel.hpp"
+#include "../../native/common/hero_skills.hpp"
 #include "../../native/common/skills.hpp"
 #include "../../native/common/release.hpp"
 
@@ -217,10 +218,37 @@ static void test_settings()
     CHECK(normalize_setting("turn_timer_s", "99999").empty());
 }
 
+static void test_hero_skills()
+{
+    using namespace e33::hero_skills;
+    using V = std::vector<int>;
+    // Seen in the logs of 2026-12-29.
+    CHECK((spent({7, 3, 2}, {7, 2}) == V{3}) && (spent({2, 7, 2}, {2, 2}) == V{7}) && spent({2}, {2}).empty() && (spent({6, 6, 6, 6}, {}) == V{6, 6, 6, 6}));
+    CHECK(stain_effect(kImmolation, {Ice}) && stain_effect(kImmolation, {Light}) && !stain_effect(kImmolation, {Earth}) && !stain_effect(kImmolation, {}));
+    CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
+    CHECK(!stain_effect("Other", {Light, Ice, Earth}));
+    // Lune (0) and Sciel (3) are the second player's (1), Maelle (1) and Gustave (2) the host's (0).
+    std::vector<Hero> t = {{0, 1, true, 900}, {1, 0, true, 100}, {2, 0, true, 160}, {3, 1, true, 900}};
+    CHECK(taunt_target(t, 1) == 2);
+    t[2].alive = false;
+    CHECK(taunt_target(t, 1) == 1);
+    t[1].alive = false;
+    CHECK(taunt_target(t, 1) == -1);
+    t[1].alive = t[2].alive = true; t[1].hp = 160;
+    CHECK(taunt_target(t, 1) == 1 && taunt_target({}, 1) == -1);
+    CHECK(random_ally(t, 2, 0) == 0 && random_ally(t, 2, 0.34) == 1 && random_ally(t, 2, 0.999) == 3 && random_ally(t, 2, 1.0) == 3);
+    t[0].alive = t[1].alive = false;
+    CHECK(random_ally(t, 2, 0) == 3 && random_ally(t, 2, 0.99) == 3);
+    t[3].alive = false;
+    CHECK(random_ally(t, 2, 0.5) == -1);
+    CHECK(missing_card(0, 0) == "Sun" && missing_card(1, 0) == "Moon" && missing_card(0, 2) == "Sun" && missing_card(1, 1) == "Sun");
+}
+
 int main()
 {
     test_versions();
     test_balance();
+    test_hero_skills();
     test_hosts();
     test_sums();
     test_vdf();

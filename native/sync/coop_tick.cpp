@@ -1,5 +1,6 @@
 // Tick du mode coop (game thread) et diagnostics par image.
 #include "coop_internal.hpp"
+#include "hero_skills.hpp"
 
 namespace e33::coop {
 
@@ -386,6 +387,7 @@ void tick(double dt)
         }
     }
     peer_activity_tick();
+    hero_skills::tick();
     enemy_ai_hooks_tick();   // avant le choix de l'ennemi (≈ 0,8 s après son début de tour)
     defense_context_watch();
     if (s.battle.active && !s.battle.hold && !explore::remote_paused() && !explore::local_paused() && !game::pause_menu_visible()) s.battle.timer_elapsed += dt;

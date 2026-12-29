@@ -128,6 +128,8 @@ struct Scenario {
     bool unlock_jump = false;             // jumping is learned in the story (quest 3_Goblu); an early save refuses every jump without this
     int part_flip = 0;                    // > 0 : une zone de visée libre changée ici seulement, au premier tour ennemi à partir de celui-ci
     double enemy_hp_x = 1;                // avec heal_enemies : PV = max × ce nombre (un coup très fort ne finit pas le combat)
+    double hero_ap = 0;                   // > 0: AP every hero has at the start of every turn, on every instance (skills that cost a lot)
+    std::string fill_break;               // hero: at the start of their turns the break bar of every enemy is full, so that a skill that can break does
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
     std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
@@ -342,6 +344,8 @@ bool load_scenario(const std::wstring& path, std::string& err)
         for (size_t i = 0; i < list.size(); ++i) s.pictos[hero].push_back(list[i].as_string(""));
     s.heal_enemies = v["heal_enemies"].as_bool(false);
     s.hero_hp = v["hero_hp"].as_number(0);
+    s.hero_ap = v["hero_ap"].as_number(0);
+    s.fill_break = v["fill_break"].as_string("");
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
         s.tutorial_hold.push_back({static_cast<int>(v["tutorial_hold"][i]["n"].as_int(1)), v["tutorial_hold"][i]["s"].as_number(20)});
     for (size_t i = 0; i < v["enemy_hp"].size(); ++i) {
@@ -1002,6 +1006,16 @@ void apply_sustain(UObject* actor)
             if (g.turn == 1) log().write("tr_immortal", JsonObj().add("hero", game::hardcoded_name(h)).add("max_hp", max), g.turn);
         }
     }
+    if (g.sc.hero_ap > 0)
+        for (UObject* h : game::players()) {
+            ue::Call c(game::stats(h), STR("SetAP"));
+            if (c && !game::is_dead_fast(h)) c.set_int(STR("NewAP"), static_cast<int64_t>(g.sc.hero_ap)).invoke();
+        }
+    if (!g.sc.fill_break.empty() && game::is_player(actor) && game::hardcoded_name(actor) == g.sc.fill_break)
+        for (UObject* e : game::enemies()) {
+            UObject* st = game::stats(e);
+            if (!game::is_dead_fast(e) && !ue::get_bool(st, STR("IsStun"))) ue::set_int(st, STR("StunBreakBarCurrent"), ue::get_int(st, STR("StunBreakBarMax")));
+        }
     for (const auto& [turn, pct] : g.sc.enemy_hp) {
         if (turn != g.turn) continue;
         for (UObject* e : game::enemies()) {

@@ -1,5 +1,6 @@
 // Abonnements aux fonctions du jeu (hooks) du mode coop.
 #include "coop_internal.hpp"
+#include "hero_skills.hpp"
 
 namespace e33::coop::detail {
 
@@ -702,6 +703,7 @@ void subscribe()
         trace_enemy_hit(ctx, hero, ue::read_param_object(ctx, f, STR("AttackingCharacter")), false);
         defense_point(ctx.Context, hero, false);
     });
+    hero_skills::subscribe_targets(bus);
     // Diagnostic D39 : cible de chaque coup d'un héros sur un ennemi (TryParryHitFromCharacter est appelé sur les stats de
     // l'ennemi à chaque coup, compétences comprises : 9 coups du ThunderFall du 25/10 = 9 appels). Lecture seule.
     bus.post(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, UFunction* f) {

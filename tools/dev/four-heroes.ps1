@@ -13,6 +13,8 @@
 # Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
 # -Balance: the plain fight, then the same against one boss (boss-host, boss-client; boss2-... for the second name in -GroupEncounter), to see the stronger enemies for four heroes:
 # their HP, speed and attack before and after, and the extra enemy, the same on both sides.
+# -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, Ice Lance): each must come on,
+# the same on both sides. Heroes always have 9 AP, and enemies' break bars are full on Gustave's turns so that Overcharge breaks.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -23,6 +25,7 @@ param(
     [string]$Encounter = "SM_Portier*1Lancelier*1Volester*1",
     [switch]$Gauntlet,         # the thorough fight (see above)
     [switch]$Balance,          # the stronger enemies for four heroes (see above)
+    [switch]$HeroSkills,       # the co-op effects of the starting skills (see above)
     [string]$Moves = "parry:parry,parry:fail,fail:parry,dodge:fail,fail:dodge,parry:dodge,dodge:parry,dodge:dodge",   # the next one comes after a group attack
     [string]$GroupEncounter = "MM_MirrorRenoir",
     [int]$GroupTurns = 60,
@@ -158,6 +161,40 @@ function Show-Group($ev, $turns, $def, $group, $grey) {
     Write-Host "   $(if ($group -and $left) { 'BAD' } else { 'OK ' }) combinations (host:joining player) tried here: $(@($seen | Sort-Object -Unique).Count) of $($Moves.Split(',').Count)$(if ($left) { ", not: $($left -join ', ')" })"
 }
 
+# The co-op effects of the starting skills. One that never came on leaves no line of its own, so each one is looked for.
+function Show-HeroSkills($ev, $turns, $def) {
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
+    $sh = @(& $ev '"ev":"hs_shield"')
+    $wrong = @($sh | Where-Object { -not $_.data.ok -or $_.data.after -ne $_.data.before + 1 })
+    & $say ($sh.Count -and -not $wrong) "Lumiere Assault: $($sh.Count) crits gave a shield, $($wrong.Count) wrong ($(@($sh | Where-Object { $_.data.ally } | Group-Object { $_.data.ally } | ForEach-Object { "$($_.Name.Split('_')[1]) $($_.Count)" }) -join ', '))"
+    $gift = @(& $ev '"ev":"hs_break_gift"')
+    Write-Host "   Overcharge broke an enemy $(@(& $ev '"ev":"hs_break"').Count) times"
+    foreach ($h in "Lune", "Maelle", "Sciel") {
+        $m = @($gift | Where-Object { $_.data.hero -eq $h }); $bad = @($m | Where-Object { -not $_.data.ok })
+        & $say ($m.Count -and -not $bad) "   $h got their gift $($m.Count - $bad.Count) of $($m.Count) times$(if ($bad) { ': ' + ($bad[0].data | ConvertTo-Json -Compress) })"
+    }
+    foreach ($s in "Immolation", "IceGust") {
+        $m = @(& $ev '"ev":"hs_stains"' | Where-Object { $_.data.skill -eq $s }); $on = @($m | Where-Object { $_.data.effect })
+        & $say ($on.Count) "${s}: used $($m.Count) times, spent the right stain $($on.Count) times"
+    }
+    $crit = @(& $ev '"ev":"hs_crit"')
+    $off = @($crit | Where-Object { [math]::Abs([math]::Abs([double]$_.data.beat - [double]$_.data.beat_before) - 25) -gt 0.01 })
+    & $say ($crit.Count -and -not $off) "Immolation: +25% critical chance on $($crit.Count) hits, $($off.Count) with another value"
+    $pick = @(& $ev '"ev":"hs_target"')
+    $taunt = @(& $ev '"ev":"hs_taunt"')
+    & $say ($pick.Count) "Ice Lance: $(@($taunt | Where-Object { $_.data.on }).Count) taunts, $($pick.Count) enemy choices went through it, $(@($pick | Where-Object { $_.data.wanted -ne $_.data.now }).Count) of them wanted another hero"
+    $on = $false; $left = @(); $good = 0
+    foreach ($t in $turns) {
+        # A taunt starts during Lune's turn and ends at the start of her next one: enemy turns in between are the taunted ones.
+        foreach ($x in @($taunt | Where-Object { $_.turn -le $t.turn } | Select-Object -Last 1)) { $on = [bool]$x.data.on }
+        $spots = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { [int]$_.data.spot } | Sort-Object -Unique)
+        if (-not $on -or $t.data.player -or $spots.Count -ne 1) { continue }
+        if ($spots[0] -in 1, 2) { $good++ } else { $left += "turn $($t.turn) $($t.data.actor) hit $($name[$spots[0]])" }
+    }
+    & $say ($good -and -not $left) "   attacks on one hero while the taunt was on: $good on a hero of the host, $($left.Count) on Lune or Sciel$(if ($left) { ' (' + ($left -join ', ') + ')' })"
+}
+
 Stop-Peer
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-four")
 if ($Reuse) {
@@ -196,6 +233,13 @@ if ($Gauntlet) {
               @("Maelle", 1, "Spark", 3, $good), @("Maelle", 1, "Percee", 5, $mixed), @("Maelle", 2, "OffensiveSwitch", 1, $good), @("Maelle", 1, "Percee", 5, $good),
               @("Sciel", 1, "Grimprediction", 2, $good), @("Sciel", 2, "Foretelling2", 2, $mixed), @("Sciel", 1, "Foretelling2", 2, $good), @("Sciel", 2, "Grimprediction", 2, $mixed) | ForEach-Object {
         @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
+}
+if ($HeroSkills) {
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 32 }
+    # Lune's second Ice Lance spends the stain of the first one (taunt), then Immolation spends the Ice Stain.
+    $skillActs = @(@("Frey", "Combo1_Gustave"), @("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Lune", "IceGust"), @("Lune", "IceGust"), @("Lune", "Immolation"),
+                   @("Maelle", "Percee"), @("Maelle", "Spark"), @("Sciel", "Foretelling2"), @("Sciel", "Grimprediction") | ForEach-Object {
+        @{ hero = $_[0]; type = "skill"; skill = $_[1]; combo = @("perfect", "success") } })
 }
 if ($Balance -and -not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,client,boss-host,boss-client" }
 function Read-Status([string]$text) {
@@ -242,6 +286,7 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
+        if ($HeroSkills) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 9; $sc.fill_break = "Frey" }
         if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[$(if ($stage -match "^boss(\d)") { [int]$Matches[1] - 1 } else { 0 })]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         $defNow = $defPlan
@@ -253,6 +298,7 @@ try {
             $script = Join-Path $dir "fakeclient.json"
             $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
                 actions = @(@{ type = "attack" }); defense_turns = $defNow }
+            if ($HeroSkills) { $fake.actions = @($skillActs | Where-Object { $_.hero -in "Lune", "Sciel" }) }
             if ($Gauntlet) {
                 $fake.moves_from = $sc.moves_from; $fake.moves_next = $sc.moves_next
                 $fake.moves = @($moveList | ForEach-Object { @{ Lune = $_.Lune; Sciel = $_.Sciel } })
@@ -374,13 +420,14 @@ try {
         $def = @(& $ev '"ev":"coop_defense_(local|imposed)"')
         $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
         $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
-        if (-not $Gauntlet -and -not $boss -and -not $Balance) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
+        if ($HeroSkills) { Show-HeroSkills $ev $turns $def }
+        if (-not $Gauntlet -and -not $boss -and -not $Balance -and -not $HeroSkills) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
         $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
         $out = @($team | Where-Object { $_.data.need -gt 1.01 })
         $left = @($out | Where-Object { $_.data.need -gt $_.data.wider + 0.02 })
         Write-Host "   enemy attack cameras that show the team: $($team.Count), $($out.Count) of them left Sciel out and were opened wider, $($left.Count) still leave her out"
         foreach ($c in @(& $ev '"ev":"four_counter"')) { Write-Host "   $(if ($c.data.attached) { 'OK ' } else { 'BAD' }) group counter: $($c.data.hero) placed next to $($c.data.next_to)" }
-        if (-not $group -and -not $Balance -and -not (Select-String -Path $log.FullName -Pattern '"ev":"four_counter"' -Quiet)) { Write-Host "   BAD no group counter with all four seen" }
+        if (-not $group -and -not $Balance -and -not $HeroSkills -and -not (Select-String -Path $log.FullName -Pattern '"ev":"four_counter"' -Quiet)) { Write-Host "   BAD no group counter with all four seen" }
         $away = @(& $ev '"ev":"four_counter_back"')
         if ($away) { $far = @($away | Where-Object { $_.data.off -gt 100 -or $_.data.held }); Write-Host "   $(if ($far) { 'BAD' } else { 'OK ' }) after it, heroes back at their own place: $($away.Count - $far.Count) of $($away.Count)" }
         $fixes = @(& $ev '"ev":"coop_resync"')
@@ -401,7 +448,7 @@ try {
             $d = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { $h = "$($_.data.spot):$($_.data.hit)"; "${h}:$(if ($grey -contains "$($_.turn):$h") { 'grey' } else { $_.data.result })" } | Sort-Object -Unique) -join " "
             $l = @($lost | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$([math]::Round([double]$_.data.lost, 1))" } | Sort-Object -Unique) -join " "
             $h = @($t.data.state.players | Sort-Object spot | ForEach-Object { "$($_.spot):$([math]::Round([double]$_.hp, 1))/$([math]::Round([double]$_.ap, 1))/$($_.shield)" }) -join " "
-            $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })"
+            $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })$(if ($HeroSkills) { " | shields $(@($t.data.state.players | Sort-Object spot | ForEach-Object { "$($_.spot):$($_.shield)" }) -join ' ')" })"
         }
     }
     foreach ($pre in "", "group-", "boss-", "boss2-", "boss3-", "boss4-") {

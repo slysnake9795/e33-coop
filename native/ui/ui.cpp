@@ -32,6 +32,8 @@ constexpr Entry kTexts[] = {
     {"turn_timer", "Tour de {0} : {1} s", "{0}'s turn: {1} s"},
     {"battle_close_menu", "Combat lancé : fermez le menu pour le rejoindre", "Battle started: close the menu to join it"},
     {"duo_parry", "Parade en duo ! +{1} PA ({0})", "Duo parry! +{1} AP ({0})"},
+    {"taunt_start", "Provocation : les ennemis attaquent {0}", "Taunt: enemies attack {0}"},
+    {"taunt_end", "Fin de la provocation", "The taunt is over"},
     {"turn_forced", "Temps écoulé : {0} attaque automatiquement", "Time is up: {0} attacks automatically"},
     {"pilot_at_merchant", "Le meneur est chez le marchand : ses achats arrivent chez vous", "The leader is at the merchant: their purchases reach you"},
     {"duel_hint", "Ce duel se joue à deux. Votre héros si l'autre joueur le lance : {0} (F3 pour changer)",

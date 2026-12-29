@@ -23,6 +23,7 @@
 #include "../../sync/coop.hpp"
 #include "../../sync/balance.hpp"
 #include "../../sync/skills.hpp"
+#include "../../sync/hero_skills.hpp"
 #include "../../sync/four.hpp"
 #include "../../testrunner/runner.hpp"
 #include "../../sync/update.hpp"
@@ -99,6 +100,7 @@ public:
         e33::four::init(e33::HookBus::get());
         e33::balance::init(e33::HookBus::get());
         e33::skills::init(e33::HookBus::get());
+        e33::hero_skills::init(e33::HookBus::get());
         e33::coop::init();          // avant le test runner : ses hooks de début de tour fixent les propriétaires
         e33::testrunner::init();
         init_at_ = std::chrono::steady_clock::now();   // rien d'autre avant kStartupQuiet : voir on_tick
