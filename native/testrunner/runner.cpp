@@ -750,8 +750,11 @@ void give_pictos(UObject* hero, const char* when)
     const int known = game::find_picto_classes();
     int ok = 0;
     std::string failed;
+    std::set<std::string> have;   // déjà donnés par le mod (pictos de l'hôte, chez le client)
+    for (auto& b : game::buffs(st)) have.insert(b.cls);
     for (const auto& name : it->second) {
         std::string err;
+        if (have.count("BP_LU_" + name + "_C")) { ++ok; continue; }
         // 9999 tours, comme le jeu : avec 0, permanent ou pas, ils partaient tous à la fin du premier tour du héros (2026-12-28).
         if (game::add_buff(st, "BP_LU_" + name + "_C", 1, 9999, true, err)) ++ok;
         else failed += (failed.empty() ? "" : " ; ") + name + ": " + err;

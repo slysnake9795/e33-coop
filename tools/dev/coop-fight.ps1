@@ -43,6 +43,7 @@ param(
     [switch]$Weak,                      # weak points, revives and low-health pictos (see above)
     [string]$WeakGustave = "AegisOnRes,ApplyShieldOnDamageReceived,BreakShot,CriticalMoment,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,LastStand,LastStandCritical,ReviveOnce,ReviveParadox,ShieldingDeath,Sniper,SoloFighter,SosRush,SosShell,Teamwork,TriggerHappy",
     [string]$WeakLune = "AegisOnRes,ApplyShieldOnDamageReceived,BurningDeath,CleasLife,LastStand,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,SosPower,SosShell,Survive1HP,Teamwork",
+    [switch]$Full,                      # -Weak with every picto of -Pictos on top, and a third launch where the joining player has none: the mod must give them all
     [string]$LowPlan = "Frey:80,Lune:80,Frey:55,Lune:55,Frey:80,Lune:1,Lune:80,Frey:1",   # -Weak: who is hit on each enemy turn, with what % of health
     [int]$PartFlip = 8,                 # -Weak: turn from which one weak point is switched off on the joining side
     [int]$BossHealth = 10000,           # -Pictos: the boss gets this many times its health
@@ -75,11 +76,15 @@ if ($Popup) {
     if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
 }
 if ($Weak) {
-    $Pictos = $true; $GustavePictos = $WeakGustave; $LunePictos = $WeakLune
+    $Pictos = $true
+    if ($Full) {
+        $GustavePictos = (("$GustavePictos,$WeakGustave").Split(",") | Sort-Object -Unique) -join ","
+        $LunePictos = (("$LunePictos,$WeakLune").Split(",") | Sort-Object -Unique) -join ","
+    } else { $GustavePictos = $WeakGustave; $LunePictos = $WeakLune }
     if (-not $PSBoundParameters.ContainsKey("Encounter")) { $Encounter = "SM_Portier*1Lancelier*1Volester*1" }
     if (-not $PSBoundParameters.ContainsKey("RemoteHero")) { $RemoteHero = "Frey" }
     if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 29 }
-    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed" }
+    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = $(if ($Full) { "host,fixed,bare" } else { "host,fixed" }) }
 }
 if ($Pictos) {
     if (-not $PSBoundParameters.ContainsKey("Stages") -and -not $Weak) { $Stages = "host,fixed,bare" }
@@ -188,6 +193,8 @@ foreach ($stage in $Stages.Split(",")) {
             $sc.pictos = @{ Frey = @($GustavePictos.Split(",")); Lune = @($LunePictos.Split(",")) }
             $sc.expect.pictos_not_given = "0"
         }
+        # "fixed": pictos given by the test itself, as a reference. "bare": given by the mod, from the host's list.
+        if ($stage -eq "fixed") { $sc.launch_args = @($sc.launch_args) + "-e33startpictos=0" }
         # A real fight. Every hero turn: one or two gunshots (1 AP each), then a skill if the turn started with enough AP ("ap": shots plus
         # skill), else a basic attack to earn some. AP is never topped up by the test. One defense plan per boss turn: parry all, dodge then
         # parry, dodge all, parry all, one hit missed. Both sides must get exactly the same lists.
@@ -211,7 +218,7 @@ foreach ($stage in $Stages.Split(",")) {
         # fakepeer.exe knows the class (Noah), not the name (Frey): it only gets its own hero's actions, without a name.
         $mine = @($acts | Where-Object { $_.hero -eq $RemoteHero } | ForEach-Object { $c = $_.Clone(); $c.Remove("hero"); $c })
         if ($isHost) { Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); actions = $mine; defense_turns = @($defPlan); hero_low = @(if ($Weak) { $low | ForEach-Object { $_.hero.Replace("Frey", "Noah") } }) }) }
-        if (-not $isHost) { $sc.expect.repair_failures = "0"; if ($stage -eq "bare") { $sc.expect.raw_hash_diffs = ">=1" } }
+        if (-not $isHost) { $sc.expect.repair_failures = "0"; if ($stage -eq "bare") { $sc.expect.start_pictos_added = ">=1"; $sc.expect.start_pictos_failed = "0" } }
     }
     if ($Popup) {
         # Heroes with a lot of HP: without the fix, the reading player takes every hit.
@@ -279,6 +286,14 @@ foreach ($stage in $Stages.Split(",")) {
                 Write-Host "   $(if ($hits) { 'OK ' } else { 'BAD' }) boss: $boss turns, broken $(& $n '"ev":"tr_enemy_broken"') times, $hits hits on the heroes"
                 $lost = & $n '"ev":"coop_free_aim_shots_lost"'; $miss = & $n '"ev":"coop_free_aim_replay_miss"'
                 Write-Host "   $(if ($lost + $miss) { 'BAD' } else { 'OK ' }) replayed gunshots: $lost turns with lost shots, $miss missed here only, $(& $n '"ev":"coop_free_aim_retry"') aimed again"
+                if ($stage -eq "bare") {
+                    Write-Host "   $(if ((& $n '"ev":"coop_start_pictos".*"added":[1-9].*"failed":0') -ge 2) { 'OK ' } else { 'BAD' }) the mod gave the missing pictos to both heroes before the fight"
+                }
+                if (-not $isHost) {
+                    $fixes = @(Select-String -Path $log.FullName -Pattern '"ev":"coop_resync"' | ForEach-Object { if ($_.Line -match '"turn":(\d+)') { $Matches[1] } })
+                    Write-Host "   turns the mod had to correct: $($fixes.Count)$(if ($fixes) { ' (turn ' + ($fixes -join ', ') + ')' })"
+                }
+                if (-not $isHost) { Write-Host "   status that arrived just before a turn change, kept by the mod: $(& $n '"ev":"coop_early_buffs_kept"')" }
                 if ($Weak) {
                     $own = @(Select-String -Path $log.FullName -Pattern '"ev":"coop_free_aim_part".*"sent":true').Count
                     $diff = & $n '"ev":"coop_free_aim_part_differs"'
