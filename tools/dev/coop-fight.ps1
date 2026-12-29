@@ -19,8 +19,8 @@
 # Each acts at the first hero turn from that number.
 # -Pictos: pictos test, no special save needed. Gustave gets 90 pictos and Lune 47 (sets seen on real late-game heroes, without the ones
 # made for another hero). host and fixed start with the same ones and must play the same fight; in bare the joining player starts without
-# any, and the mod must give them all back at the start of the first turn. The boss heals every turn (5 times its health), or it would die
-# too soon. Heroes use skills, the gun and basic attacks, and parry, dodge or miss by a fixed plan.
+# any, and the mod must give them all back at the start of the first turn. The boss has -BossHealth times its health, refilled every turn
+# and before a hit when it is low, or it would die too soon. Heroes use skills, the gun and basic attacks, and parry, dodge or miss by a fixed plan.
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -37,6 +37,7 @@ param(
     [switch]$Pictos,                    # pictos test (see above)
     [string]$GustavePictos = "1stAttackBoost,25PercentMoreDamageOnBurnEnemies,AP+1TurnStart,APDiscount,APOnBurn,APOnPowerful,APOnRush,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoAPowerful,AutoDispelEnergy,BaseShield,BeneficialContamination,BreakShot,BurnDurationIncrease,BurningMark,Cheater,ComboAttackC,ConfidentFighter,CriticalMoment,DefenslessStrike,DispelOnAPConsume,DoubleBurn,DoubleHit,DoubleMark,DoubleThird,FasterThanStrong,Feint,FirstLife,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,FreeAimPowerful,FreeAimShell,FreeAimSpeed,Frenzy,GRadientTint,GlassCanon,GradientBreak,GradientMark,GradientOnBuff,GradientOnBurn,GradientOnCrit,GradientOnStun,GradientOvercharge,GradientStacker,GradientWeakness,Immaculate,InMediasRes,InflictMarkIfLess4Ap,InitialApA,InitialApB,InitialApD,Initiative,LastStand,LastStandCritical,LightDamageBurn,LongerShell,More4ApDamageBonus,Overpowered,PowerDodgeCombo,PowerfulMark,PowerfulOnShell,PowerfulShield,ReviveOnce,ReviveParadox,Roulette,RushOnPowerful,ShieldingDeath,SlowingAttack,Sniper,SoloFighter,SosRush,SosShell,Stand,StayMarked,StunBoost,Teamwork,TriggerHappy,Versatile,Warming,greaterDefenseless,greaterPowerful,greaterShell,greaterSlow,greaterSpeed,rewardingMark",
     [string]$LunePictos = "25PercentMoreDamagewhenCharacterInverted,AP+1TurnStart,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoShell,BaseAttackToDarkStain,BaseShield,BurningDeath,Cheater,CleasLife,ConfidentFighter,Dodger,DoubleThird,Feint,FirstLife,Frenzy,GlassCanon,GradientOvercharge,IDontNeedShield,Immaculate,InitialApA,InitialApB,Initiative,LastStand,LongerShell,NoOverchargeSkillBuff,Overpowered,PowerDodgeCombo,PowerfulOnShell,PowerfulShield,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,Roulette,Shortcut,SosPower,SosShell,Stains_ConsumeFourDarkStainsDMG+OnSkills,Survive1HP,Tainted,Teamwork,Warming,greaterPowerful,greaterShell",
+    [int]$BossHealth = 10000,           # -Pictos: the boss gets this many times its health
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
@@ -174,7 +175,7 @@ foreach ($stage in $Stages.Split(",")) {
         # A real fight. Every hero turn: one or two gunshots (1 AP each), then a skill if the turn started with enough AP ("ap": shots plus
         # skill), else a basic attack to earn some. AP is never topped up by the test. One defense plan per boss turn: parry all, dodge then
         # parry, dodge all, parry all, one hit missed. Both sides must get exactly the same lists.
-        $sc.enemy_hp_x = 5
+        $sc.enemy_hp_x = $BossHealth
         $defPlan = @(@("parry"), @("dodge", "parry"), @("dodge"), @("parry"), @("parry", "fail", "dodge")) | ForEach-Object { ,@($_) }
         $good = @("perfect", "success"); $mixed = @("success", "fail", "perfect")
         $poor = @{ type = "freeaim"; ap = 1; shots = 1; target = "enemy:0"; then = @{ type = "attack" }; "else" = @{ type = "attack" } }

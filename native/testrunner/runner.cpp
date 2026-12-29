@@ -816,6 +816,19 @@ void apply_status(const Scenario::Status& k)
                                  .add("touched", touched).add("ok", ok).add("err", err), g.turn);
 }
 
+// heal_enemies : PV remis au plafond du test, au début de chaque tour et, si le jeu les a ramenés près du vrai maximum en cours de
+// tour, juste avant un coup. Écrit la perte depuis la dernière remise : la force des coups, comparable d'un côté à l'autre.
+void heal_enemy(UObject* e, bool turn_start)
+{
+    if (!g.sc.heal_enemies || g.phase != Phase::Battle || !e || game::is_player(e) || game::is_dead_fast(e)) return;
+    UObject* st = game::stats(e);
+    const double want = game::max_hp(e) * std::max(1.0, g.sc.enemy_hp_x), hp = ue::get_double(st, STR("CurrentHP"));
+    if (want <= 0 || (!turn_start && hp >= want * 0.5)) return;
+    if (hp != want) log().write("tr_enemy_heal", JsonObj().add("enemy", game::char_class(e)).add("spot", game::spot(e)).add("turn_start", turn_start)
+                                                     .add("hp", hp).add("to", want).add("lost", want - hp), g.turn);
+    ue::set_double(st, STR("CurrentHP"), want);
+}
+
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
 void apply_sustain(UObject* actor)
 {
@@ -832,9 +845,7 @@ void apply_sustain(UObject* actor)
     if (game::is_player(actor))
         for (auto& k : g.sc.statuses)
             if (!k.done && g.turn >= k.turn) { k.done = true; apply_status(k); }
-    if (g.sc.heal_enemies)
-        for (UObject* e : game::enemies())
-            if (const double max = game::max_hp(e); max > 0 && !game::is_dead_fast(e)) ue::set_double(game::stats(e), STR("CurrentHP"), max * std::max(1.0, g.sc.enemy_hp_x));
+    for (UObject* e : game::enemies()) heal_enemy(e, true);
     if (g.sc.immortal_heroes) {
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
@@ -1080,6 +1091,7 @@ void subscribe()
         if (g.phase != Phase::Battle) return;
         UObject* stats = ctx.Context;
         UObject* defender = ue::component_owner(stats);
+        if (defender && !game::is_player(defender)) heal_enemy(defender, false);
         if (!defender || !game::is_player(defender)) return;
         if (!coop::controls_spot(game::spot(defender))) return;   // héros d'un autre joueur
         const std::string decision = defense_decision(ue::read_param_object(ctx, f, STR("AttackingCharacter")), defender);
@@ -1131,6 +1143,7 @@ void subscribe()
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         if (g.phase != Phase::Battle) return;
         UObject* defender = ue::component_owner(ctx.Context);
+        if (defender && !game::is_player(defender)) heal_enemy(defender, false);
         if (!defender || !game::is_player(defender)) return;
         if (!coop::controls_spot(game::spot(defender))) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
