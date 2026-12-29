@@ -9,4 +9,6 @@ void init(HookBus& bus);
 void subscribe_targets(HookBus& bus);   // after the mod's own draw of a target (coop_hooks.cpp)
 void tick();                            // hooks on classes whose path is read from the game, once a fight
 
+int taunted_spot();                     // the hero that a running taunt sends the attacks to, -1: no taunt
+
 } // namespace e33::hero_skills

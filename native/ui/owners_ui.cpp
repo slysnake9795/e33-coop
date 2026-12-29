@@ -24,6 +24,7 @@
 #include "../hooks/reflect.hpp"
 #include "../hooks/ue.hpp"
 #include "../sync/coop.hpp"
+#include "../sync/hero_skills.hpp"
 #include "options.hpp"
 #include "ui.hpp"
 
@@ -336,6 +337,112 @@ void tick_badges()
     }
     g_counts["badges_shown"] = shown;
     g_counts["badges_shown_max"] = std::max(g_counts["badges_shown_max"], shown);
+}
+
+// --- Fight: TAUNT tag over the portrait (bottom of the screen) of the hero that a taunt sends the attacks to ------------------
+// The tag is ours, in the battle screen's own canvas, and follows the place where the game draws that hero's life bar.
+
+struct Vec { double x = 0, y = 0; };
+
+// A widget's place on screen as the engine keeps it (FGeometry, copied as it is). Empty: not drawn yet.
+std::vector<uint8_t> geometry(UObject* w)
+{
+    ue::Call c(w, L"GetCachedGeometry");
+    if (!c || !c.invoke()) return {};
+    const auto* p = static_cast<const uint8_t*>(c.param_ptr(L"ReturnValue"));
+    return p ? std::vector<uint8_t>(p, p + c.param_size(L"ReturnValue")) : std::vector<uint8_t>{};
+}
+
+bool geometry_call(const wchar_t* fn, const std::vector<uint8_t>& geo, const wchar_t* param, Vec in, Vec& out)
+{
+    ue::Call c(ue::find_object(L"/Script/UMG.Default__SlateBlueprintLibrary"), fn);
+    if (!c || geo.empty() || c.param_size(L"Geometry") != geo.size() || c.param_size(L"ReturnValue") != sizeof(Vec)) return false;
+    c.set_raw(L"Geometry", geo.data());
+    if (param) {
+        void* d = c.param_ptr(param);
+        if (!d || c.param_size(param) != sizeof(Vec)) return false;
+        std::memcpy(d, &in, sizeof in);
+    }
+    if (!c.invoke()) return false;
+    std::memcpy(&out, c.param_ptr(L"ReturnValue"), sizeof out);
+    return true;
+}
+
+bool visible(UObject* w)
+{
+    ue::Call c(w, L"IsVisible");
+    return c && c.invoke() && c.out_bool(L"ReturnValue");
+}
+
+// Top left corner and size of "w" in the canvas's own units.
+bool place_in(UObject* canvas, UObject* w, Vec& at, Vec& size)
+{
+    const auto gc = geometry(canvas), gw = geometry(w);
+    Vec local, a, b, a2, b2;
+    if (!geometry_call(L"GetLocalSize", gw, nullptr, {}, local) || local.x < 1 || local.y < 1) return false;
+    if (!geometry_call(L"LocalToAbsolute", gw, L"LocalCoordinate", {0, 0}, a) || !geometry_call(L"LocalToAbsolute", gw, L"LocalCoordinate", local, b)) return false;
+    if (!geometry_call(L"AbsoluteToLocal", gc, L"AbsoluteCoordinate", a, a2) || !geometry_call(L"AbsoluteToLocal", gc, L"AbsoluteCoordinate", b, b2)) return false;
+    at = a2;
+    size = {b2.x - a2.x, b2.y - a2.y};
+    return size.x > 1 && size.y > 1;
+}
+
+void tick_taunt()
+{
+    static int logged_spot = -1;
+    static bool logged_error = false;
+    const int spot = game::in_battle() ? hero_skills::taunted_spot() : -1;
+    if (spot < 0 && logged_spot < 0) return;
+    if (!game::in_battle()) { logged_spot = -1; return; }   // the game took its battle screen down, with the tag
+    UObject* screen = ue::get_object(game::battle_manager(), L"BattleScreenWidget");
+    UObject* canvas = ue::get_object(screen, L"CanvasPanel_0");
+    UObject* row = ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits");
+    const auto tags = ours(canvas, "E33Coop_Taunt");
+    UObject* portrait = nullptr;
+    if (UObject* st = spot >= 0 ? game::stats(game::find_unit(true, spot)) : nullptr)
+        for (UObject* p : ue::get_object_array(row, L"CharacterPortraitWidgets"))
+            if (ue::get_object(p, L"CharacterBattleStats") == st) portrait = p;
+    Vec bar, bar_size, box, box_size;
+    const bool placed = portrait && visible(row) && visible(portrait) && place_in(canvas, ue::get_object(portrait, L"WBP_HUD_LifeBar"), bar, bar_size);
+    if (!placed) {   // no taunt, or the game hides the portraits for a moment
+        for (UObject* t : tags) remove_widget(t);
+        if (spot >= 0 && !logged_error) {
+            logged_error = true;
+            log().write("hs_tag_waits", JsonObj().add("spot", spot).add("canvas", canvas != nullptr).add("row", row != nullptr).add("portrait", portrait != nullptr));
+        }
+        if (spot < 0) { logged_spot = -1; logged_error = false; log().write("hs_tag", JsonObj().add("on", false)); }
+        return;
+    }
+    // The head ends about 110 units above the life bar at 1080p; the portrait's own box says it exactly when it is close to that.
+    double top = bar.y - 115;
+    const bool boxed = place_in(canvas, portrait, box, box_size);
+    if (boxed && box.y < bar.y - 90 && box.y > bar.y - 150) top = box.y;
+    UObject* tag = tags.empty() ? nullptr : tags.front();
+    if (!tag) {
+        UObject* font = ue::get_object(ue::get_object(screen, L"WBP_HUD_BattleActionTooltip"), L"TitleText");
+        UObject* outer = tree_of(screen);
+        UObject* rim = border(outer, col(0xd8322c), 2, HFill, VFill, L"Taunt");
+        UObject* fill = border(outer, col(0x120a0a, 0.92f), 0, HCenter, VCenter);
+        UObject* words = text(outer, ui::text("taunt_tag"), col(0xff6a5c), 20, font);
+        if (!rim || !fill || !words) return;
+        pad(fill, 10, 1, 10, 3);
+        add_child(fill, L"SetContent", words);
+        add_child(rim, L"SetContent", fill);
+        UObject* slot = add_child(canvas, L"AddChildToCanvas", rim);
+        if (!slot) return;
+        ue::Call fit(slot, L"SetAutoSize");
+        if (fit) fit.set_bool(L"InbAutoSize", true).invoke();
+        call_vec2(slot, L"SetAlignment", L"InAlignment", 0.5, 1.0);   // the given point is the middle of its lower edge
+        call_int(rim, L"SetVisibility", L"InVisibility", kHitTestInvisible);
+        ++g_counts["taunt_tags"];
+        tag = rim;
+    }
+    call_vec2(ue::get_object(tag, L"Slot"), L"SetPosition", L"InPosition", bar.x + bar_size.x / 2, top - 4);
+    if (spot != logged_spot) {
+        logged_spot = spot;
+        log().write("hs_tag", JsonObj().add("on", true).add("spot", spot).add("x", bar.x + bar_size.x / 2).add("y", top - 4).add("bar_y", bar.y).add("bar_w", bar_size.x).add("bar_h", bar_size.y)
+                                  .add("portrait_y", boxed ? box.y : -1.0).add("portrait_h", boxed ? box_size.y : -1.0).add("shown", ue::get_object(tag, L"Slot") != nullptr));
+    }
 }
 
 // --- Menu pause : panneau « Coop » et touches ----------------------------------------------------
@@ -989,7 +1096,7 @@ void tick(double dt)
     g_next = g_now + 0.25;   // ProcessEvent : pas à chaque image
     if (!coop::ready()) return;
     subscribe();
-    if (coop::active()) tick_badges();
+    if (coop::active()) { tick_badges(); tick_taunt(); }
     tick_pause();
 }
 

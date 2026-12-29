@@ -192,6 +192,8 @@ function Show-HeroSkills($ev, $turns, $def) {
         if (-not $on -or $t.data.player -or $spots.Count -ne 1) { continue }
         if ($spots[0] -in 1, 2) { $good++ } else { $left += "turn $($t.turn) $($t.data.actor) hit $($name[$spots[0]])" }
     }
+    $tags = @(& $ev '"ev":"hs_tag"' | Where-Object { $_.data.on }); $waits = @(& $ev '"ev":"hs_tag_waits"')
+    & $say ($tags.Count -ge @($taunt | Where-Object { $_.data.on }).Count) "   TAUNT tag shown $($tags.Count) times (spot $(@($tags | ForEach-Object { $_.data.spot }) -join ' ')), had to wait for the portraits $($waits.Count) times"
     & $say ($good -and -not $left) "   attacks on one hero while the taunt was on: $good on a hero of the host, $($left.Count) on Lune or Sciel$(if ($left) { ' (' + ($left -join ', ') + ')' })"
 }
 

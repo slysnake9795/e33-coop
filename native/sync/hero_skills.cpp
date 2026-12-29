@@ -276,6 +276,8 @@ void stains_spent(UObject* hero)
 
 } // namespace
 
+int taunted_spot() { return on() && g.taunter >= 0 ? taunt_target(team(), g.taunt_owner) : -1; }
+
 void tick()
 {
     static std::set<std::wstring> hooked;
