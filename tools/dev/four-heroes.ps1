@@ -1,16 +1,16 @@
 # Does the game accept a fourth hero? One player, no co-op. Maelle and Sciel are added in memory to a COPY of the test save (REPEAT.sav).
 #   powershell -ExecutionPolicy Bypass -File four-heroes.ps1 -Build "...\build-39"
-# Three launches of the same fight:
-#   four:  Gustave, Lune, Maelle and Sciel. The test gives the fourth a spot, because the arenas only have three
+# One launch by default (-Stages "four,three,plain" for all):
+#   four:  Gustave, Lune, Maelle and Sciel. The test raises the game's limit of three in memory and gives the fourth a spot, because the arenas only have three
 #   three: Gustave, Lune and Maelle. If this one fails too, the trouble is the added heroes, not their number
-#   plain: four heroes, and the game places the fourth by itself
+#   plain: four heroes, and the game places the fourth by itself (known since 2026-12-29: it refuses the fourth, "team is already full")
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
-    [string]$Stages = "four,three,plain",
+    [string]$Stages = "four",
     [string]$Encounter = "SM_Portier*1Lancelier*1Volester*1",
-    [int]$MaxTurns = 24,
+    [int]$MaxTurns = 18,
     [int]$Seed = 1234,
     [int]$TimeoutSec = 480,
     [int]$PictureEvery = 5,

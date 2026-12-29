@@ -741,10 +741,49 @@ void apply_setup()
     }
 }
 
+// The battle manager's "Spawn Player Character" refuses a hero once three are in the fight ("team is already full"), and looks for a
+// free spot modulo three. Both numbers are constants in the function's bytecode, so they are raised in memory, for this launch only.
+// Returns how many constants were found; anything but 2 means another game version, and then nothing is written.
+int raise_hero_cap(UObject* bm, int32_t cap)
+{
+    RC::Unreal::UFunction* f = bm ? bm->GetFunctionByNameInChain(STR("Spawn Player Character")) : nullptr;
+    if (!f) return -1;
+    const HANDLE self = GetCurrentProcess();
+    struct { uint8_t* data; int32_t num, max; } script{};   // UStruct::Script (TArray<uint8>), right after PropertiesSize and MinAlignment
+    SIZE_T got = 0;
+    if (!ReadProcessMemory(self, reinterpret_cast<const uint8_t*>(f) + 0x60, &script, sizeof script, &got) || got != sizeof script) return -2;
+    if (!script.data || script.num < 100 || script.num > script.max || script.num > 200000) return -2;
+    std::vector<uint8_t> code(static_cast<size_t>(script.num));
+    if (!ReadProcessMemory(self, script.data, code.data(), code.size(), &got) || got != code.size() || code.back() != 0x53) return -2;   // EX_EndOfScript
+    std::vector<size_t> at;
+    static const uint8_t three[] = {0x1D, 3, 0, 0, 0, 0x16};   // EX_IntConst 3, EX_EndFunctionParms: 3 as the last argument of a call
+    for (auto it = code.begin(); (it = std::search(it, code.end(), std::begin(three), std::end(three))) != code.end(); ++it)
+        at.push_back(static_cast<size_t>(it - code.begin()));
+    if (at.size() == 2) for (size_t i : at) std::memcpy(script.data + i + 1, &cap, sizeof cap);
+    else {
+        static const char* digits = "0123456789abcdef";
+        std::string hex;
+        for (uint8_t b : code) { hex += digits[b >> 4]; hex += digits[b & 15]; }
+        log().write("tr_hero_cap_code", JsonObj().add("code", hex), g.turn);
+    }
+    return static_cast<int>(at.size());
+}
+
 // Four heroes: how the game places them. It turns the rank in the party into a spot (0 to 2), then looks for that spot in the arena.
 // With "fourth_spot", rank 3 gets spot 3, and that spot is put past the end of the line that the other three form.
 void watch_hero_spots(HookBus& bus)
 {
+    bus.pre(game::path::fn(game::path::BattleMgr, L"SpawnPlayerCharactersFromParty"), [](HookCtx& ctx, RC::Unreal::UFunction*) {
+        static bool done = false;
+        if (done || !g.sc.fourth_spot || g.sc.party.size() < 4) return;
+        done = true;
+        log().write("tr_hero_cap", JsonObj().add("cap", static_cast<int64_t>(g.sc.party.size())).add("found", raise_hero_cap(ctx.Context, static_cast<int32_t>(g.sc.party.size()))), g.turn);
+    });
+    bus.post(game::path::fn(game::path::BattleMgr, L"SpawnPlayerCharactersFromParty"), [](HookCtx&, RC::Unreal::UFunction*) {
+        std::string in;
+        for (UObject* h : game::players()) in += (in.empty() ? "" : ",") + game::hardcoded_name(h) + ":" + std::to_string(game::spot(h));
+        log().write("tr_heroes_spawned", JsonObj().add("heroes", in), g.turn);
+    });
     bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/FL_jRPG_CustomFunctionLibrary.FL_jRPG_CustomFunctionLibrary_C:RemapPartyIndexToBattleSpotIndex",
              [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         const auto rank = ue::read_param_int(ctx, f, STR("PartyIndex")), count = ue::read_param_int(ctx, f, STR("PartyCount"));
