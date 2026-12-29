@@ -22,8 +22,8 @@
 # any, and the mod must give them all back at the start of the first turn. The boss has -BossHealth times its health, refilled every turn
 # and before a hit when it is low, or it would die too soon. Heroes use skills, the gun and basic attacks, and parry, dodge or miss by a fixed plan.
 # -Weak: weak points, revives and low-health pictos, in one short fight. Every gunshot aims at a weak point of an enemy (each open one in turn).
-# On each enemy turn one hero takes the hits with 55% or 1% of the health and no shield, the other dodges. A hero who dies for good is
-# raised 3 turns later. Late in the fight one weak point is switched off on the joining side only: the mod must put it back (one "parts" line).
+# On each enemy turn one hero takes the hits with 80%, 55% or 1% of the health and no shield, the other dodges. The first death of
+# each hero is undone by a picto; after the next ones the test raises the hero 3 turns later. From turn 8 one weak point is switched off on the joining side only: the mod must put it back (one "parts" line).
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -41,10 +41,10 @@ param(
     [string]$GustavePictos = "1stAttackBoost,25PercentMoreDamageOnBurnEnemies,AP+1TurnStart,APDiscount,APOnBurn,APOnPowerful,APOnRush,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoAPowerful,AutoDispelEnergy,BaseShield,BeneficialContamination,BreakShot,BurnDurationIncrease,BurningMark,Cheater,ComboAttackC,ConfidentFighter,CriticalMoment,DefenslessStrike,DispelOnAPConsume,DoubleBurn,DoubleHit,DoubleMark,DoubleThird,FasterThanStrong,Feint,FirstLife,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,FreeAimPowerful,FreeAimShell,FreeAimSpeed,Frenzy,GRadientTint,GlassCanon,GradientBreak,GradientMark,GradientOnBuff,GradientOnBurn,GradientOnCrit,GradientOnStun,GradientOvercharge,GradientStacker,GradientWeakness,Immaculate,InMediasRes,InflictMarkIfLess4Ap,InitialApA,InitialApB,InitialApD,Initiative,LastStand,LastStandCritical,LightDamageBurn,LongerShell,Overpowered,PowerDodgeCombo,PowerfulMark,PowerfulOnShell,PowerfulShield,ReviveOnce,ReviveParadox,Roulette,RushOnPowerful,ShieldingDeath,SlowingAttack,Sniper,SoloFighter,SosRush,SosShell,Stand,StayMarked,StunBoost,Teamwork,TriggerHappy,Versatile,Warming,greaterDefenseless,greaterPowerful,greaterShell,greaterSlow,greaterSpeed,rewardingMark",
     [string]$LunePictos = "25PercentMoreDamagewhenCharacterInverted,AP+1TurnStart,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoShell,BaseAttackToDarkStain,BaseShield,BurningDeath,Cheater,CleasLife,ConfidentFighter,Dodger,DoubleThird,Feint,FirstLife,Frenzy,GlassCanon,GradientOvercharge,IDontNeedShield,Immaculate,InitialApA,InitialApB,Initiative,LastStand,LongerShell,NoOverchargeSkillBuff,Overpowered,PowerDodgeCombo,PowerfulOnShell,PowerfulShield,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,Roulette,Shortcut,SosPower,SosShell,Stains_ConsumeFourDarkStainsDMG+OnSkills,Survive1HP,Tainted,Teamwork,Warming,greaterPowerful,greaterShell",
     [switch]$Weak,                      # weak points, revives and low-health pictos (see above)
-    [string]$WeakGustave = "AegisOnRes,ApplyShieldOnDamageReceived,BreakShot,CriticalMoment,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,LastStand,LastStandCritical,ReviveParadox,ShieldingDeath,Sniper,SoloFighter,SosRush,SosShell,Teamwork,TriggerHappy",
+    [string]$WeakGustave = "AegisOnRes,ApplyShieldOnDamageReceived,BreakShot,CriticalMoment,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,LastStand,LastStandCritical,ReviveOnce,ReviveParadox,ShieldingDeath,Sniper,SoloFighter,SosRush,SosShell,Teamwork,TriggerHappy",
     [string]$WeakLune = "AegisOnRes,ApplyShieldOnDamageReceived,BurningDeath,CleasLife,LastStand,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,SosPower,SosShell,Survive1HP,Teamwork",
-    [string]$LowPlan = "Frey:55,Lune:55,Frey:55,Lune:55,Frey:1,Lune:1,Lune:1,Frey:1",   # -Weak: who is hit on each enemy turn, with what % of health
-    [int]$PartFlip = 18,                # -Weak: turn from which one weak point is switched off on the joining side
+    [string]$LowPlan = "Frey:80,Lune:80,Frey:55,Lune:55,Frey:80,Lune:1,Lune:80,Frey:1",   # -Weak: who is hit on each enemy turn, with what % of health
+    [int]$PartFlip = 8,                 # -Weak: turn from which one weak point is switched off on the joining side
     [int]$BossHealth = 10000,           # -Pictos: the boss gets this many times its health
     [int]$BreakAfter = 3,               # -Pictos: the boss must take this many turns before it can be broken (again), or it stays stunned all fight
     [string]$RemoteHero = "Lune",
@@ -78,7 +78,7 @@ if ($Weak) {
     $Pictos = $true; $GustavePictos = $WeakGustave; $LunePictos = $WeakLune
     if (-not $PSBoundParameters.ContainsKey("Encounter")) { $Encounter = "SM_Portier*1Lancelier*1Volester*1" }
     if (-not $PSBoundParameters.ContainsKey("RemoteHero")) { $RemoteHero = "Frey" }
-    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 26 }
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 29 }
     if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed" }
 }
 if ($Pictos) {
@@ -199,7 +199,9 @@ foreach ($stage in $Stages.Split(",")) {
                   @("Lune", 2, "Immolation", 2, $good), @("Lune", 1, "IceGust", 4, $good), @("Lune", 1, "Immolation", 2, $mixed), @("Lune", 2, "IceGust", 4, $mixed) | ForEach-Object {
             @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
         if ($Weak) {
-            $poor.parts = $true; foreach ($x in $acts) { $x.parts = $true }
+            # Two shots when there is AP for it: more weak points tried.
+            $poor.parts = $true; $one = $poor.Clone(); $poor.ap = 2; $poor.shots = 2; $poor["else"] = $one
+            foreach ($x in $acts) { $x.parts = $true }
             $sc.immortal_heroes = $false
             $low = @($LowPlan.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ hero = $p[0]; pct = [double]$p[1] } })
             $sc.hero_low = $low

@@ -893,8 +893,9 @@ void apply_hero_low(UObject* actor)
     if (game::is_player(actor)) {
         for (UObject* h : dead) {
             if (g.turn - g.dead_since[game::spot(h)] < 3) continue;
+            // SourceCharacter : composant de statistiques, pas l'acteur. Avec l'acteur, le jeu plante (OnCharacterRevived, 2026-12-29).
             ue::Call c(game::stats(h), STR("Resurrect"));
-            if (c) c.set_double(STR("HP Amount"), std::max(1.0, std::floor(game::max_hp(h) / 2))).set_object(STR("SourceCharacter"), actor).invoke();
+            if (c) c.set_double(STR("HP Amount"), std::max(1.0, std::floor(game::max_hp(h) / 2))).set_object(STR("SourceCharacter"), game::stats(actor)).invoke();
             g.dead_since.erase(game::spot(h));
             log().write("tr_raise", JsonObj().add("hero", game::hardcoded_name(h)).add("ok", static_cast<bool>(c)), g.turn);
         }
