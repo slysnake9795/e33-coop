@@ -1,11 +1,13 @@
-// Co-op effects of four starting skills (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills and of Healing Light (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
 //  - Immolation, when it spends an Ice Stain: the other player's heroes have 25 % more critical chance on that enemy while it burns;
-//  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn.
+//  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
+//  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns.
 // As in skills.cpp, each one hangs on something that happens on both PCs in the same turn with the same result (a critical hit, a break,
 // a stain spent, an enemy's choice), so nothing is sent.
 #include "hero_skills.hpp"
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
@@ -39,6 +41,8 @@ struct Fight {
     std::string skill;              // "" : none
     uint16_t crits = 0;             // this turn
     bool stain_effect = false;      // this skill spent the right stain
+    std::vector<UObject*> targets;  // heroes (stats) that this skill was aimed at
+    bool healed = false;            // Regen given for this skill
     std::set<UObject*> hit;         // enemies (stats) that this skill hit
     std::map<UObject*, int> marked; // enemy (stats) -> owner of the Lune whose Immolation burns it
     int taunter = -1;               // spot of the Lune who taunts
@@ -269,6 +273,63 @@ void retarget(HookCtx& ctx, UFunction* f, const wchar_t* out, const char* name)
                                  .add("from", frames), turn());
 }
 
+// ---- Healing Light
+
+// The game's Regen. PartyMax's copy of the battle manager names the class; its folder comes from the asset registry.
+const std::string& regen_class()
+{
+    static std::string cls;
+    static bool looked = false;
+    if (!looked) {
+        looked = true;
+        game::find_status_classes();
+        cls = game::status_class_like("RecoverHPOnNewTurn");
+        log().write("hs_regen_class", JsonObj().add("class", cls), turn());
+    }
+    return cls;
+}
+
+const game::Buff* find(const std::vector<game::Buff>& all, const std::string& cls)
+{
+    for (const auto& b : all) if (b.cls == cls) return &b;
+    return nullptr;
+}
+
+void give_regen(UObject* stats)
+{
+    const std::string& cls = regen_class();
+    JsonObj o;
+    o.add("unit", game::char_class(ue::component_owner(stats)));
+    const auto before = game::buffs(stats);
+    if (const auto* b = cls.empty() ? nullptr : find(before, cls)) {   // starts again, not stronger
+        if (!b->permanent && b->turns < kRegenTurns) ue::set_int(b->instance, STR("TurnDuration"), kRegenTurns);
+        log().write("hs_regen", o.add("had_turns", b->turns).add("ok", true), turn());
+        return;
+    }
+    std::string err = "class not found", fields;
+    UObject* made = nullptr;
+    const bool ok = !cls.empty() && game::add_buff(stats, cls, 1, kRegenTurns, false, err, game::stats(game::find_unit(true, g.actor)), &made);
+    if (made) for (const auto& [name, v] : game::all_buff_fields(made)) fields += (fields.empty() ? "" : " ") + name + "=" + std::to_string(v);
+    log().write("hs_regen", o.add("turns", kRegenTurns).add("ok", ok).add("err", ok ? std::string() : err).add("fields", fields), turn());
+}
+
+std::map<UObject*, double> g_hp;   // health before a heal
+
+void after_heal(UObject* stats, double amount, int64_t reason)
+{
+    UObject* hero = ue::component_owner(stats);
+    if (!hero || !game::is_player(hero)) return;
+    const double now = ue::get_double(stats, STR("CurrentHP"));
+    if (const std::string& cls = regen_class(); !cls.empty())
+        if (const auto all = game::buffs(stats); const auto* b = find(all, cls))
+            log().write("hs_regen_heal", JsonObj().add("unit", game::char_class(hero)).add("amount", amount).add("reason", reason).add("before", g_hp[stats]).add("after", now)
+                                             .add("max", game::max_hp(hero)).add("turns", b->turns), turn());
+    if (g.skill != kHealingLight || !g.stain_effect || g.healed || std::find(g.targets.begin(), g.targets.end(), stats) == g.targets.end()) return;
+    g.healed = true;
+    game::ModCall mod;
+    give_regen(stats);
+}
+
 // ----
 
 void stains_spent(UObject* hero)
@@ -280,7 +341,7 @@ void stains_spent(UObject* hero)
     if (!effect || g.stain_effect) return;
     g.stain_effect = true;
     if (g.skill == kIceLance) taunt_start();
-    else mark_burning();   // already hit; else at the hit
+    else if (g.skill == kImmolation) mark_burning();   // already hit; else at the hit
 }
 
 } // namespace
@@ -322,7 +383,7 @@ void tick()
 void init(HookBus& bus)
 {
     using game::path::fn;
-    bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
+    bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx& ctx, UFunction* f) {
         if (!on()) return;
         UObject* bm = game::battle_manager();
         UObject* cur = game::current_character();
@@ -333,6 +394,17 @@ void init(HookBus& bus)
         if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;
         g.actor = game::spot(cur);
         g.skill = ue::get_name_string(bm, STR("SelectedSecondaryAction"));
+        g.targets.clear();
+        g.healed = false;
+        if (g.skill != kHealingLight) return;
+        std::vector<UObject*> to;
+        if (auto* arr = static_cast<FScriptArray*>(ue::param_address(ctx, f, STR("TargetedCharacters"))))
+            for (int32 i = 0; i < arr->Num(); ++i) to.push_back(static_cast<UObject**>(arr->GetData())[i]);
+        if (to.empty())   // an ally picked by hand: the game passes an empty list and keeps the pick in its targeting manager
+            to = ue::get_object_array(ue::get_object(game::controller(), STR("AC_jRPG_TargetingManager")), STR("TargetedCharacters"));
+        std::string names;
+        for (UObject* t : to) if (t && game::is_player(t)) { g.targets.push_back(game::stats(t)); names += (names.empty() ? "" : " ") + game::char_class(t); }
+        log().write("hs_heal_targets", JsonObj().add("targets", names), turn());
     });
     bus.post(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx& ctx, UFunction*) {
         if (!on() || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) return;
@@ -355,6 +427,12 @@ void init(HookBus& bus)
         if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || game::spot(attacker) != g.actor) return;
         if (g.skill == kImmolation && g.hit.insert(ctx.Context).second) mark_burning();
         if (g.skill == kLumiereAssault && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_shield(); }
+    });
+    bus.pre(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction*) { if (on()) g_hp[ctx.Context] = ue::get_double(ctx.Context, STR("CurrentHP")); });
+    bus.post(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction* f) {
+        if (!on()) return;
+        const auto* amount = static_cast<const double*>(ue::param_address(ctx, f, STR("RecoveryAmount")));
+        after_heal(ctx.Context, amount ? *amount : 0, ue::read_param_int(ctx, f, STR("Reason")).value_or(-1));
     });
     bus.post(fn(game::path::Stats, L"TryPerformBreakStun"), [](HookCtx& ctx, UFunction* f) {
         if (!on() || g.skill != kOvercharge || !ue::read_out_bool(ctx, f, STR("Success")).value_or(false)) return;

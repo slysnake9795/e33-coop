@@ -791,15 +791,16 @@ std::map<std::string, std::string> g_class_paths;   // classe de buff -> chemin 
 
 void note_class_path(const std::string& cls, const std::string& path) { if (g_class_paths.size() < 3000) g_class_paths[cls] = path; }
 
-int find_picto_classes()
+namespace {
+
+// Notes the class path of every asset whose name starts with "prefix", from the first of these folders that has any.
+int note_classes(std::initializer_list<const wchar_t*> dirs, const std::string& prefix, const char* event)
 {
-    static int found = -1;
-    if (found > 0) return found;
-    found = 0;
+    int found = 0;
     UObject* registry = UAssetRegistryHelpers::GetAssetRegistry().ObjectPointer;
     auto* f = static_cast<UFunction*>(ue::find_object(STR("/Script/AssetRegistry.AssetRegistry:GetAssetsByPath")));
     int seen = 0;
-    for (const wchar_t* dir : {L"/Game/Gameplay", L"/Game"}) {
+    for (const wchar_t* dir : dirs) {
         ue::Call c(registry, f);
         if (!c) break;
         c.set_fname(STR("PackagePath"), dir).set_bool(STR("bRecursive"), true).set_bool(STR("bIncludeOnlyOnDiskAssets"), true);
@@ -815,15 +816,45 @@ int find_picto_classes()
         for (int32 i = 0; i < arr->Num(); ++i) {
             uint8_t* item = data + static_cast<size_t>(i) * static_cast<size_t>(sp->GetSize());
             std::string name = ue::to_utf8(asset->ContainerPtrToValuePtr<FName>(item)->ToString());
-            if (name.rfind("BP_LU_", 0) != 0) continue;
+            if (name.rfind(prefix, 0) != 0) continue;
             if (name.ends_with("_C")) name.resize(name.size() - 2);   // jeu empaqueté : l'asset peut être la classe elle-même
             const std::string path = ue::to_utf8(package->ContainerPtrToValuePtr<FName>(item)->ToString()) + "." + name + "_C";
             if (g_class_paths.emplace(name + "_C", path).second) ++found;
         }
         if (found) break;
     }
-    log().write("coop_picto_classes", JsonObj().add("registry", registry != nullptr).add("function", f != nullptr).add("assets", seen).add("found", found));
+    log().write(event, JsonObj().add("registry", registry != nullptr).add("function", f != nullptr).add("assets", seen).add("found", found));
     return found;
+}
+
+} // namespace
+
+int find_picto_classes()
+{
+    static int found = -1;
+    if (found <= 0) found = note_classes({L"/Game/Gameplay", L"/Game"}, "BP_LU_", "coop_picto_classes");
+    return found;
+}
+
+int find_status_classes()
+{
+    static int found = -1;
+    if (found < 0) {
+        found = note_classes({L"/Game/Gameplay/Buffs", L"/Game/Gameplay"}, "BP_BattleBuff_", "coop_status_classes");
+        std::string names;
+        for (const auto& [cls, path] : g_class_paths)
+            if (cls.rfind("BP_BattleBuff_", 0) == 0) names += (names.empty() ? "" : " ") + cls.substr(14, cls.size() - 16);
+        log().write("coop_status_names", JsonObj().add("names", names));
+    }
+    return found;
+}
+
+std::string status_class_like(const std::string& part)
+{
+    if (const std::string exact = "BP_BattleBuff_" + part + "_C"; g_class_paths.count(exact)) return exact;
+    for (const auto& [cls, path] : g_class_paths)
+        if (cls.rfind("BP_BattleBuff_", 0) == 0 && cls.find(part) != std::string::npos) return cls;
+    return {};
 }
 
 // Chargement d'une classe par son chemin (picto que ce joueur ne possède pas : jamais chargée ici, 2026-10-24) :
@@ -985,6 +1016,13 @@ std::vector<std::pair<std::string, int64_t>> buff_fields(UObject* inst)
     });
     std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     out.erase(std::unique(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), out.end());
+    return out;
+}
+
+std::vector<std::pair<std::string, int64_t>> all_buff_fields(UObject* inst)
+{
+    std::vector<std::pair<std::string, int64_t>> out;
+    for_each_buff_field(inst, [&](const std::string& name, FProperty* p) { out.emplace_back(name, buff_value(inst, p)); });
     return out;
 }
 
@@ -1844,6 +1882,37 @@ UObject* character_data(const std::string& wanted)
     for (auto& [k, v] : pairs)
         if (ue::to_utf8(static_cast<FName*>(k)->ToString()) == wanted) return *static_cast<UObject**>(v);
     return nullptr;
+}
+
+bool learn_skill(const std::string& hero, const std::string& asset, std::string& info)
+{
+    UObject* graph = ue::get_object(character_data(hero), STR("SkillGraphSystem"));
+    UObject* skill = load_asset(ue::from_utf8(asset).c_str());
+    if (!graph || !skill) { info = !graph ? "no skill graph" : "skill not found"; return false; }
+    auto equipped = [&] {
+        ue::Call c(graph, STR("GetAllAvailableEquippedSkills"));
+        if (!c || !c.invoke()) return false;
+        for (UObject* s : c.out_object_array(STR("ReturnValue"))) if (s == skill) return true;
+        return false;
+    };
+    ue::set_int(graph, STR("SkillPointsFromLeveling"), ue::get_int(graph, STR("SkillPointsFromLeveling")) + 10);
+    ue::Call un(graph, STR("TryUnlockSkill"));
+    if (un) un.set_object(STR("Skill"), skill).invoke();
+    info = std::string("unlocked ") + (un && un.out_bool(STR("Success")) ? "yes" : "no");
+    if (!equipped()) {
+        ue::Call eq(graph, STR("EquipSkill"));
+        if (eq) eq.set_object(STR("SkillID"), skill).invoke();
+    }
+    if (!equipped()) {   // the game's own way to give a hero other skills for one fight
+        auto now = ue::get_object_array(graph, STR("EquippedSkills"));
+        now.push_back(skill);
+        ue::Call ov(graph, STR("SetEquippedSkillOverrides"));
+        if (ov) ov.set_object_array(STR("EquippedSkills_0"), now).set_object_array(STR("EquippedSkills"), now).invoke();
+        info += ", override";
+    }
+    const bool ok = equipped();
+    info += ok ? ", equipped yes" : ", equipped no";
+    return ok;
 }
 
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary)

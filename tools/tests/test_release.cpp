@@ -228,6 +228,11 @@ static void test_hero_skills()
         CHECK(with_effect("5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</>", "Critical Hits", "and X", "L.") == "5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</> and X" && with_effect("Consumes A\nNext", "Consumes", "and X", "L.") == "Consumes A and X\nNext");
         CHECK(with_effect("Can Break.\r\n", "", "", "L.") == "Can Break.\nL." && with_effect("Bricht.", "Consumes", "and X", "L.") == "Bricht.\nL.");
     }
+    {   // the game's own coloured word out of one of its texts
+        using e33::skill_text::keyword_of;
+        CHECK(keyword_of("Heals <keyword id=\"A\">allies</>. Applies <keyword id=\"B\">Regen</> for 3 turns.", {"Regen", "Régén"}) == "<keyword id=\"B\">Regen</>");
+        CHECK(keyword_of("Heals allies. Applies Regen.", {"Regen"}).empty() && keyword_of("<keyword id=\"B\">Regen", {"Regen"}).empty() && keyword_of("", {"Regen"}).empty());
+    }
     using namespace e33::hero_skills;
     using V = std::vector<int>;
     // Seen in the logs of 2026-12-29.
@@ -235,6 +240,8 @@ static void test_hero_skills()
     CHECK(stain_effect(kImmolation, {Ice}) && stain_effect(kImmolation, {Light}) && !stain_effect(kImmolation, {Earth}) && !stain_effect(kImmolation, {}));
     CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
     CHECK(!stain_effect("Other", {Light, Ice, Earth}));
+    CHECK(stain_effect(kHealingLight, {Earth, Earth}) && stain_effect(kHealingLight, {Earth, Light}) && stain_effect(kHealingLight, {Light, Light}));
+    CHECK(!stain_effect(kHealingLight, {Light}) && !stain_effect(kHealingLight, {Ice, Light}) && !stain_effect(kHealingLight, {}));
     // Lune (0) and Sciel (3) are the second player's (1), Maelle (1) and Gustave (2) the host's (0).
     std::vector<Hero> t = {{0, 1, true, 900}, {1, 0, true, 100}, {2, 0, true, 160}, {3, 1, true, 900}};
     CHECK(taunt_target(t, 1) == 2);

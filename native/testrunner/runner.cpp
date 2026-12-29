@@ -29,6 +29,7 @@
 #include "../sync/mount.hpp"
 #include "../ui/options.hpp"
 #include "../ui/owners_ui.hpp"
+#include "../ui/skill_texts.hpp"
 #include "../ui/ui.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -88,6 +89,8 @@ struct Scenario {
     std::vector<std::wstring> party;
     std::vector<std::wstring> battle_party;   // heroes of this fight only, like the one picked at a merchant (default: party)
     std::vector<std::string> add_heroes;  // ["Maelle", "Sciel"]: heroes the save does not have yet, added in memory before the fight, at Lune's level
+    std::vector<std::pair<std::string, std::string>> learn;   // [{"hero": "Lune", "skill": "/Game/…"}]: skills learned and equipped in memory before the fight
+    std::vector<int> lune_stains;         // [5, 5]: stains (EAttackType) Lune gets once, at the start of her first turn, on every instance
     std::string target_hero;              // every second enemy turn, an enemy that picks a hero at random picks this one (same on every instance); "low": the hero_low one
     double timeout_s = 600;
     double action_delay_s = 1.5;
@@ -294,6 +297,8 @@ bool load_scenario(const std::wstring& path, std::string& err)
     for (size_t i = 0; i < v["party"].size(); ++i) s.party.push_back(ue::from_utf8(v["party"][i].as_string()));
     for (size_t i = 0; i < v["battle_party"].size(); ++i) s.battle_party.push_back(ue::from_utf8(v["battle_party"][i].as_string()));
     for (size_t i = 0; i < v["add_heroes"].size(); ++i) s.add_heroes.push_back(v["add_heroes"][i].as_string(""));
+    for (size_t i = 0; i < v["learn"].size(); ++i) s.learn.emplace_back(v["learn"][i]["hero"].as_string(""), v["learn"][i]["skill"].as_string(""));
+    for (size_t i = 0; i < v["lune_stains"].size(); ++i) s.lune_stains.push_back(static_cast<int>(v["lune_stains"][i].as_int(0)));
     s.target_hero = v["target_hero"].as_string("");
     s.timeout_s = v["timeout_s"].as_number(600);
     s.action_delay_s = v["action_delay_s"].as_number(1.5);
@@ -1011,6 +1016,19 @@ void apply_sustain(UObject* actor)
             ue::Call c(game::stats(h), STR("SetAP"));
             if (c && !game::is_dead_fast(h)) c.set_int(STR("NewAP"), static_cast<int64_t>(g.sc.hero_ap)).invoke();
         }
+    if (!g.sc.lune_stains.empty() && game::is_player(actor) && game::hardcoded_name(actor) == "Lune") {
+        int made = 0;
+        game::ModCall mod;
+        for (UObject* c : ue::get_object_array(actor, STR("BlueprintCreatedComponents"))) {
+            if (!c || game::char_class(c).find("StainHolder") == std::string::npos) continue;
+            for (int type : g.sc.lune_stains) {
+                ue::Call add(c, STR("CreateStainByType"));
+                if (add) { add.set_int(STR("StainType"), type).set_bool(STR("PlayAnim"), true).set_int(STR("Reason"), 0).invoke(); ++made; }
+            }
+        }
+        log().write("tr_lune_stains", JsonObj().add("made", made), g.turn);
+        g.sc.lune_stains.clear();
+    }
     if (!g.sc.fill_break.empty() && game::is_player(actor) && game::hardcoded_name(actor) == g.sc.fill_break)
         for (UObject* e : game::enemies()) {
             UObject* st = game::stats(e);
@@ -1976,6 +1994,13 @@ void tick(float dt)
                 added = true;
                 for (const auto& n : g.sc.add_heroes)
                     if (!game::add_story_hero(n, static_cast<int>(game::hero_level("Lune")), err)) { fail("add hero: " + err); return; }
+                for (const auto& [hero, skill] : g.sc.learn) {
+                    std::string info;
+                    const bool ok = game::learn_skill(hero, skill, info);
+                    log().write("tr_learn", JsonObj().add("hero", hero).add("skill", skill).add("ok", ok).add("info", info));
+                    if (!ok) { fail("learn " + skill + ": " + info); return; }
+                }
+                if (!g.sc.learn.empty()) ui::skill_texts::log_all();
                 // Same party outside the fight as in it, like a real game: the split between the players goes by it.
                 std::vector<std::string> names;
                 for (const auto& n : g.sc.party) names.push_back(ue::to_utf8(n));

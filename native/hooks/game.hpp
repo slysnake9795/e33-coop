@@ -148,6 +148,12 @@ bool add_buff(UObject* stats, const std::string& cls, int stacks, int turns, boo
 // Test : retient le chemin de toutes les classes de pictos et luminas du jeu (BP_LU_*), même jamais chargées, pour add_buff.
 // Lu une fois dans le registre d'assets. Renvoie leur nombre.
 int find_picto_classes();
+// Same for the game's statuses (BP_BattleBuff_*): reads the asset registry once and notes their paths. Returns their number.
+int find_status_classes();
+// Class of a status whose name contains "part", among those noted. "": none.
+std::string status_class_like(const std::string& part);
+// All plain fields of a status's own classes with their current value, also when it is the default one (same format as buff_fields).
+std::vector<std::pair<std::string, int64_t>> all_buff_fields(UObject* instance);
 // Combattant qui a posé ce bonus (nullptr : inconnu), et son remplacement (stats du nouveau).
 UObject* buff_source(UObject* instance);
 bool set_buff_source(UObject* instance, UObject* stats);
@@ -274,6 +280,8 @@ std::vector<std::string> party_names();       // équipe courante, dans l'ordre 
 // Remplace l'équipe courante (CharactersManager du contrôleur : SetParty).
 bool set_party_names(const std::vector<std::string>& names, std::string& err);
 UObject* character_data(const std::string& name);
+// Test only: the hero learns and equips a skill (path of its data asset), in memory, the way the skill menu does it.
+bool learn_skill(const std::string& hero, const std::string& asset, std::string& info);
 // Empreinte du build (SaveCharacterState sans PV/PM).
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary = nullptr);
 // États de tous les personnages, sérialisés par le jeu (save V8 ne contenant que CharactersCollection).

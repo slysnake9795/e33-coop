@@ -35,6 +35,7 @@ constexpr Entry kSkills[] = {
     {"skill_overcharge", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_UnleashCharge.DA_Skill_Gustave_UnleashCharge"},
     {"skill_immolation", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Immolation.DA_Skill_Lune_Immolation"},
     {"skill_ice_lance", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust"},
+    {"skill_healing_light", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_HealingLight.DA_Skill_Lune_HealingLight"},
 };
 constexpr const wchar_t* kFields[] = {L"Description", L"ShortDescription"};
 
@@ -67,6 +68,22 @@ Bytes make(const std::string& s)
     return p ? Bytes(p, p + c.param_size(L"ReturnValue")) : Bytes{};
 }
 
+std::string text_of(UObject* skill, const wchar_t* field)
+{
+    FProperty* prop = ue::prop(skill, field);
+    if (!prop) return {};
+    const auto* at = prop->ContainerPtrToValuePtr<uint8_t>(skill);
+    return read(Bytes(at, at + prop->GetSize()));
+}
+
+// "Regen" as the game writes it (colour, icon, language): taken from Revitalization, the skill that gives it.
+std::string regen_word()
+{
+    UObject* s = ue::find_object(L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Revitalization.DA_Skill_Lune_Revitalization");
+    const std::string w = s ? skill_text::keyword_of(text_of(s, L"Description"), {"Regen", "regen", "Régén", "régén"}) : std::string();
+    return w.empty() ? ui::text("regen") : w;
+}
+
 void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
 {
     FProperty* prop = ue::prop(skill, field);
@@ -86,7 +103,8 @@ void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     }
     const std::string game = read(s.game);   // in the game's language of the moment
     if (game.empty()) return;
-    const std::string want = skill_text::with_effect(game, ui::text(std::string(e.key) + "_word"), ui::text(std::string(e.key) + "_join"), ui::text(std::string(e.key) + "_line"));
+    const std::vector<std::string> args = {std::string(e.key) == "skill_healing_light" ? regen_word() : std::string()};
+    const std::string want = skill_text::with_effect(game, ui::text(std::string(e.key) + "_word"), ui::text(std::string(e.key) + "_join", args), ui::text(std::string(e.key) + "_line", args));
     if (ours_in && s.shown == want) return;
     const Bytes made = make(want);
     if (made.size() != n) return;
@@ -109,6 +127,15 @@ void tick(double dt)
     for (const Entry& e : kSkills)
         if (UObject* skill = ue::find_object(e.asset))
             for (const wchar_t* field : kFields) apply(skill, e, field, on);
+}
+
+void log_all()
+{
+    std::vector<UObject*> skills;
+    UObjectGlobals::FindAllOf(STR("BP_DataAsset_Skill_C"), skills);
+    for (UObject* s : skills)
+        if (s && !ue::get_name_string(s, STR("NameID")).empty())
+            log().write("skill_text_seen", JsonObj().add("asset", ue::to_utf8(s->GetName())).add("id", ue::get_name_string(s, STR("NameID"))).add("text", text_of(s, L"Description")));
 }
 
 } // namespace e33::ui::skill_texts

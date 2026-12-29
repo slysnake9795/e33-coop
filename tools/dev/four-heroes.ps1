@@ -13,7 +13,7 @@
 # Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
 # -Balance: the plain fight, then the same against one boss (boss-host, boss-client; boss2-... for the second name in -GroupEncounter), to see the stronger enemies for four heroes:
 # their HP, speed and attack before and after, and the extra enemy, the same on both sides.
-# -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, Ice Lance): each must come on,
+# -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, Ice Lance) and of Healing Light, which Lune learns for the test: each must come on,
 # the same on both sides. Boss launches (-Balance -Stages) are played as usual. Heroes always have 9 AP, and enemies' break bars are full on Gustave's turns so that Overcharge breaks.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
@@ -166,7 +166,7 @@ function Show-HeroSkills($ev, $turns, $def) {
     $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
     $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
     $texts = @(& $ev '"ev":"skill_text"' | Where-Object { $_.data.on -and $_.data.text -like "*.Description" } | ForEach-Object { $_.data.text } | Select-Object -Unique)
-    & $say ($texts.Count -eq 4) "New descriptions: $($texts.Count) of 4 skills"
+    & $say ($texts.Count -eq 5) "New descriptions: $($texts.Count) of 5 skills"
     $sh = @(& $ev '"ev":"hs_shield"')
     $wrong = @($sh | Where-Object { -not $_.data.ok -or $_.data.after -ne $_.data.before + 1 })
     & $say ($sh.Count -and -not $wrong) "Lumiere Assault: $($sh.Count) crits gave a shield, $($wrong.Count) wrong ($(@($sh | Where-Object { $_.data.ally } | Group-Object { $_.data.ally } | ForEach-Object { "$($_.Name.Split('_')[1]) $($_.Count)" }) -join ', '))"
@@ -176,10 +176,16 @@ function Show-HeroSkills($ev, $turns, $def) {
         $m = @($gift | Where-Object { $_.data.hero -eq $h }); $bad = @($m | Where-Object { -not $_.data.ok })
         & $say ($m.Count -and -not $bad) "   $h got their gift $($m.Count - $bad.Count) of $($m.Count) times$(if ($bad) { ': ' + ($bad[0].data | ConvertTo-Json -Compress) })"
     }
-    foreach ($s in "Immolation", "IceGust") {
+    foreach ($s in "Immolation", "IceGust", "HealingLight") {
         $m = @(& $ev '"ev":"hs_stains"' | Where-Object { $_.data.skill -eq $s }); $on = @($m | Where-Object { $_.data.effect })
         & $say ($on.Count) "${s}: used $($m.Count) times, spent the right stain $($on.Count) times"
     }
+    $regen = @(& $ev '"ev":"hs_regen"'); $heals = @(& $ev '"ev":"hs_regen_heal"')
+    $bad = @($regen | Where-Object { -not $_.data.ok })
+    & $say ($regen.Count -and -not $bad) "Healing Light: Regen given $($regen.Count) times, $($bad.Count) failed$(if ($bad) { ' (' + $bad[0].data.err + ')' })$(if ($regen) { ', to ' + (@($regen | ForEach-Object { "$($_.data.unit)".Split('_')[1] }) -join ' ') })"
+    # The heal of the skill itself comes on another turn than Regen's own ones, or with a hero who already has it.
+    $own = @($heals | Where-Object { $h = $_; -not @($regen | Where-Object { $_.turn -eq $h.turn }) })
+    & $say (@($own | Where-Object { $_.data.amount -gt 0 }).Count) "   Regen healed $($own.Count) times$(if ($own) { ': ' + (@($own | ForEach-Object { "turn $($_.turn) $([math]::Round($_.data.amount)) of $([math]::Round($_.data.max)) HP" }) -join ', ') })"
     $crit = @(& $ev '"ev":"hs_crit"')
     $off = @($crit | Where-Object { [math]::Abs([math]::Abs([double]$_.data.beat - [double]$_.data.beat_before) - 25) -gt 0.01 })
     & $say ($crit.Count -and -not $off) "Immolation: +25% critical chance on $($crit.Count) hits, $($off.Count) with another value"
@@ -241,9 +247,12 @@ if ($Gauntlet) {
 if ($HeroSkills) {
     if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 34 }
     # Overcharge's break gives Lune the Light Stain for her first Ice Lance (taunt), then Immolation spends the Ice Stain, and Gustave's next turns fall on the burning enemy.
-    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "IceGust"), @("Lune", "Immolation"), @("Lune", "IceGust"),
+    # Two Earth Stains on her first turn pay for Healing Light on Maelle.
+    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "IceGust"), @("Lune", "Immolation"),
                    @("Maelle", "Percee"), @("Maelle", "Spark"), @("Sciel", "Foretelling2"), @("Sciel", "Grimprediction") | ForEach-Object {
-        @{ hero = $_[0]; type = "skill"; skill = $_[1]; combo = @("perfect", "success") } })
+        $a = @{ hero = $_[0]; type = "skill"; skill = $_[1]; combo = @("perfect", "success") }
+        if ($_.Count -gt 2) { $a.target = $_[2] }
+        $a })
 }
 if ($Balance -and -not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,client,boss-host,boss-client" }
 function Read-Status([string]$text) {
@@ -290,7 +299,9 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
-        if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 9; $sc.fill_break = "Frey" }
+        if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 9; $sc.fill_break = "Frey"
+            $sc.hero_hp = 130   # of 160: room to heal, and enough for any single hit
+            $sc.learn = @(@{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_HealingLight.DA_Skill_Lune_HealingLight" }); $sc.lune_stains = @(5, 5) }
         if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[$(if ($stage -match "^boss(\d)") { [int]$Matches[1] - 1 } else { 0 })]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         $defNow = $defPlan
