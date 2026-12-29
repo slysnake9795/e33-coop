@@ -11,7 +11,7 @@
 # who is hit and with what % of health ("-": nobody, the defense plan of that turn counts). On the joining side only, one weak point and two
 # statuses are broken on purpose: the mod must put them right, and those turns are left out of the comparison.
 # Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
-# -Balance: the plain fight, then the same against one boss (boss-host, boss-client), to see the stronger enemies for four heroes:
+# -Balance: the plain fight, then the same against one boss (boss-host, boss-client; boss2-... for the second name in -GroupEncounter), to see the stronger enemies for four heroes:
 # their HP, speed and attack before and after, and the extra enemy, the same on both sides.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
@@ -240,7 +240,7 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
-        if ($boss) { $sc.encounter = $GroupEncounter; $sc.Remove("target_hero") }
+        if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[[int]($stage -like "boss2*")]; $sc.Remove("target_hero") }
         if ($isHost) {
             # The host goes further than the joining player, so that the recording never ends first.
             $sc.max_turns = $limit + 3; $sc.wait_players = 1
@@ -358,7 +358,7 @@ try {
             $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })"
         }
     }
-    foreach ($pre in "", "group-", "boss-") {
+    foreach ($pre in "", "group-", "boss-", "boss2-") {
         $x = $fight["${pre}host"]; $y = $fight["${pre}client"]
         if (-not $x -or -not $y) { continue }
         $limit = $(if ($pre -eq "group-") { $GroupTurns } else { $MaxTurns }); $skip = @($planned["${pre}client"])

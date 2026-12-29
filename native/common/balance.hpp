@@ -1,8 +1,8 @@
 // Balance for four heroes: how much stronger each enemy is, in percent. Only the numbers and their text form (balance.txt, messages).
 // One rule per line (or per ';'): "name hp speed attack". Names: boss, mini, normal (kinds of enemy), or one enemy's own name
 // (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "mixed" (normal enemies) and "mixed_boss" (bosses, Elite, Alpha) are for a fight that gets one more enemy
-// (common/lineups.hpp): smaller numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or "none"): another
-// one there. "off" anywhere: no change at all.
+// (common/lineups.hpp): smaller numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or
+// "none"): another one there, or several enemies. "off" anywhere: no change at all.
 #pragma once
 
 #include <algorithm>
@@ -24,7 +24,7 @@ struct Rules {
     bool on = false;
     std::map<std::string, Change> by_name;
     bool extra = false;                         // one more enemy in the fights of the list
-    std::map<std::string, std::string> extra_by_encounter;   // instead of the list ("none": no extra enemy)
+    std::map<std::string, std::string> extra_by_encounter;   // instead of the lists ("none": no extra enemy; several: with a space)
 };
 
 inline Rules defaults()
@@ -53,7 +53,13 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.size() == 1 && w[0] == "off") { base.on = false; return base; }
         if (w[0] == "extra") {
             if (w.size() == 2 && (w[1] == "on" || w[1] == "off")) { base.extra = w[1] == "on"; continue; }
-            if (w.size() == 3 && w[1].size() <= 200 && w[2].size() <= 100) { base.extra_by_encounter[w[1]] = w[2]; continue; }
+            bool fine = w.size() >= 3 && w.size() <= 5;
+            std::string list;
+            for (size_t i = 1; fine && i < w.size(); ++i) {
+                fine = w[i].size() <= 100;
+                if (i > 1) list += (i > 2 ? " " : "") + w[i];
+            }
+            if (fine) { base.extra_by_encounter[w[1]] = list; continue; }
             if (bad) bad->push_back(line.substr(0, 100));
             continue;
         }
@@ -99,15 +105,24 @@ inline std::string kind(std::string_view table, std::string_view enemy)
     return "normal";
 }
 
-// The extra enemy of a fight, "" for none.
-inline std::string extra_for(const Rules& r, const std::string& encounter)
+// The extra enemies of a fight, none for most bosses. Normal fights: only with four heroes. Bosses with helpers: in every co-op fight.
+inline std::vector<std::string> extra_for(const Rules& r, const std::string& encounter, bool four, bool coop)
 {
-    if (!r.on || !r.extra) return "";
-    if (auto it = r.extra_by_encounter.find(encounter); it != r.extra_by_encounter.end()) return it->second == "none" ? "" : it->second;
-    return std::string(extra_enemy(encounter));
+    const std::string_view helpers = boss_helpers(encounter);
+    if (!r.on || !r.extra || !(helpers.empty() ? four : coop)) return {};
+    std::string list(helpers.empty() ? extra_enemy(encounter) : helpers);
+    if (auto it = r.extra_by_encounter.find(encounter); it != r.extra_by_encounter.end()) list = it->second == "none" ? "" : it->second;
+    std::vector<std::string> out;
+    for (size_t pos = 0; pos < list.size();) {
+        const size_t end = std::min(list.find(' ', pos), list.size());
+        if (end > pos) out.push_back(list.substr(pos, end - pos));
+        pos = end + 1;
+    }
+    return out;
 }
 
-// mixed: this fight has an extra enemy.
+
+// mixed: this fight has extra enemies.
 inline const Change* find(const Rules& r, const std::string& kind, const std::string& enemy, bool mixed = false)
 {
     if (!r.on) return nullptr;

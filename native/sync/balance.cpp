@@ -35,10 +35,10 @@ std::string g_text;
 Rules g_now;             // this fight
 std::string g_enemy;     // being put in the arena ("" : none)
 std::string g_table;
-std::string g_extra;     // still to be put in the arena in this fight ("" : none)
-bool g_mixed = false;    // this fight has an extra enemy
+std::vector<std::string> g_extra;   // still to be put in the arena in this fight
+bool g_four = false;     // four heroes: stronger enemies
+bool g_mixed = false;    // this fight has extra enemies
 size_t g_left = 0;       // regular enemies still to come
-int g_extra_spot = 0;
 bool g_filling = false;  // the game is placing the fight's own enemies
 bool g_moved_summon = false;   // the enemy being called in got another place
 
@@ -67,13 +67,14 @@ void choose_extra(UObject* bm)
     std::string encounter, id;
     int engage = 0;
     if (!g_now.on || !game::battle_params(encounter, id, engage)) return;
-    const std::string enemy = extra_for(g_now, encounter);
-    const auto taken = regular_spots(bm);
-    int spot = 0;
-    while (spot < kSpots && std::find(taken.begin(), taken.end(), spot) != taken.end()) ++spot;
-    const bool fits = !enemy.empty() && !taken.empty() && taken.size() < static_cast<size_t>(kSpots) && spot < kSpots;
-    if (fits) { g_extra = enemy; g_mixed = true; g_left = taken.size(); g_extra_spot = spot; }
-    log().write("balance_lineup", JsonObj().add("encounter", encounter).add("regular", static_cast<int64_t>(taken.size())).add("extra", fits ? enemy : "").add("spot", static_cast<int64_t>(fits ? spot : -1)));
+    const size_t regular = regular_spots(bm).size();
+    if (regular > 0 && regular < static_cast<size_t>(kSpots)) g_extra = extra_for(g_now, encounter, g_four, coop::role() != coop::Role::Solo);
+    if (g_extra.size() > kSpots - regular) g_extra.resize(kSpots - regular);
+    g_mixed = !g_extra.empty();
+    g_left = regular;
+    std::string names;
+    for (const auto& e : g_extra) names += (names.empty() ? "" : " ") + e;
+    log().write("balance_lineup", JsonObj().add("encounter", encounter).add("regular", static_cast<int64_t>(regular)).add("extra", names));
 }
 
 double radius(UObject* bm, UObject* who)
@@ -151,22 +152,23 @@ void redirect_summon(HookCtx& ctx, UFunction* f)
 
 void add_extra(UObject* bm)
 {
-    const std::string enemy = g_extra;
-    g_extra.clear();   // before the call: it comes back through the same hook
-    bool boss = false;
-    std::vector<int> taken;
-    for (UObject* e : game::enemies()) { taken.push_back(game::spot(e)); boss = boss || ue::get_bool(game::stats(e), STR("IsBoss")); }
-    if (boss) {   // the highest free place: enemies that are called in later take the low ones first
-        int spot = kSpots - 1;
-        while (spot > 0 && std::find(taken.begin(), taken.end(), spot) != taken.end()) --spot;
-        g_extra_spot = spot;
+    const std::vector<std::string> enemies = std::move(g_extra);
+    g_extra.clear();   // before the calls: they come back through the same hook
+    for (const std::string& enemy : enemies) {
+        bool boss = false;
+        std::vector<int> taken;
+        for (UObject* e : game::enemies()) { taken.push_back(game::spot(e)); boss = boss || ue::get_bool(game::stats(e), STR("IsBoss")); }
+        // Next to a boss the highest free place, elsewhere the lowest: enemies that are called in later take the low ones first.
+        int spot = boss ? kSpots - 1 : 0;
+        while (spot >= 0 && spot < kSpots && std::find(taken.begin(), taken.end(), spot) != taken.end()) spot += boss ? -1 : 1;
+        if (spot < 0 || spot >= kSpots) { log().write("balance_error", JsonObj().add("enemy", enemy).add("what", "no free place")); return; }
+        ue::Call c(bm, STR("SpawnEnemyOnSpot"));
+        c.set_int(STR("BattleSpotIndex"), spot).set_fname(STR("CharacterHardcodedName"), ue::from_utf8(enemy).c_str()).set_bool(STR("NotifyBattleStart"), false);
+        const bool called = c.invoke();
+        UObject* made = called ? c.out_object(STR("SpawnedEnemy")) : nullptr;
+        log().write("balance_extra", JsonObj().add("enemy", enemy).add("spot", static_cast<int64_t>(spot)).add("added", made != nullptr).add("class", ue::short_name(made)));
+        if (boss) check_place(bm, made);   // elsewhere the game lines them all up right after this
     }
-    ue::Call c(bm, STR("SpawnEnemyOnSpot"));
-    c.set_int(STR("BattleSpotIndex"), g_extra_spot).set_fname(STR("CharacterHardcodedName"), ue::from_utf8(enemy).c_str()).set_bool(STR("NotifyBattleStart"), false);
-    const bool called = c.invoke();
-    UObject* made = called ? c.out_object(STR("SpawnedEnemy")) : nullptr;
-    log().write("balance_extra", JsonObj().add("enemy", enemy).add("spot", static_cast<int64_t>(g_extra_spot)).add("added", made != nullptr).add("class", ue::short_name(made)));
-    if (boss) check_place(bm, made);   // elsewhere the game lines them all up right after this
 }
 
 constexpr const char* kTemplate =
@@ -177,11 +179,12 @@ constexpr const char* kTemplate =
     "# normal = 15, 10, 10\r\n"
     "# One enemy only, by its name in the game's files:\r\n"
     "# MM_MirrorRenoir = 30, 15, 15\r\n"
-    "# Nearly every fight gets one more enemy. These are the numbers for those fights, normal enemies and bosses:\r\n"
+    "# Normal fights get one more enemy, some bosses get helpers. These are the numbers for those fights, normal enemies and bosses:\r\n"
     "# mixed = 5, 10, 5\r\n"
     "# mixed_boss = 15, 10, 10\r\n"
-    "# No extra enemy, or another one, in one fight:\r\n"
-    "# extra MM_MirrorRenoir = none\r\n"
+    "# No extra enemy, or other ones (three at most), in one fight:\r\n"
+    "# extra GO_Goblu = none\r\n"
+    "# extra SC_LampMaster = SC_Hexga, SC_CultistHeavy\r\n"
     "# No extra enemies:\r\n"
     "# extra off\r\n"
     "# No change at all:\r\n"
@@ -231,13 +234,13 @@ void init(HookBus& bus)
             else from = "own, host not heard yet";
         }
         const std::string rules = text(g_now);
-        if (heroes != 4) g_now = {};
-        log().write("balance_fight", JsonObj().add("heroes", static_cast<int64_t>(heroes)).add("on", g_now.on).add("from", from).add("rules", rules));
+        g_four = heroes == 4;
+        log().write("balance_fight", JsonObj().add("heroes", static_cast<int64_t>(heroes)).add("on", g_now.on && g_four).add("from", from).add("rules", rules));
         choose_extra(ctx.Context);
         g_filling = true;
     });
     bus.post(fn(game::path::BattleMgr, L"SpawnEnemies"), [](HookCtx&, UFunction*) {
-        if (!g_extra.empty()) log().write("balance_error", JsonObj().add("enemy", g_extra).add("what", "extra enemy not added"));
+        if (!g_extra.empty()) log().write("balance_error", JsonObj().add("enemy", g_extra.front()).add("what", "extra enemy not added"));
         g_extra.clear();
         g_filling = false;
     });
@@ -260,7 +263,7 @@ void init(HookBus& bus)
     bus.post(compute, [](HookCtx& ctx, UFunction* f) {
         if (g_enemy.empty()) return;
         const std::string k = kind(g_table, g_enemy);
-        const Change* c = find(g_now, k, g_enemy, g_mixed);
+        const Change* c = g_four ? find(g_now, k, g_enemy, g_mixed) : nullptr;
         JsonObj o;
         o.add("enemy", g_enemy).add("table", g_table).add("kind", k).add("changed", c != nullptr);
         FProperty* p = nullptr;

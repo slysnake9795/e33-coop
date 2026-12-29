@@ -555,4 +555,23 @@ inline std::string_view extra_enemy(std::string_view encounter)
     return it != std::end(kExtra) && it->first == encounter ? it->second : std::string_view{};
 }
 
+// Helpers of the story bosses, in the order of the story: more of them and nastier ones towards the end of an act. In every co-op fight
+// against that boss, however many heroes there are. Next to these the arenas have room for three.
+inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
+    // Act 1
+    {"SM_Eveque*1", "SM_Lancelier"},
+    {"SM_Eveque_ShieldTutorial*1", "SM_Lancelier"},   // the same boss with the game's tutorials on
+    {"GO_Goblu", "GO_Bruler"},                        // calls in three Lusters as well
+    {"AS_PotatoBag_Boss", "AS_PotatoBag_Ranger AS_PotatoBag_Mage"},
+    // EN_Francois: alone on purpose
+    {"SC_LampMaster", "SC_Hexga SC_CultistHeavy SC_CultistFlying"},
+};
+
+// "" : not a boss with helpers. Several names are separated by a space.
+inline std::string_view boss_helpers(std::string_view encounter)
+{
+    for (const auto& [e, helpers] : kHelpers) if (e == encounter) return helpers;
+    return {};
+}
+
 } // namespace e33::balance
