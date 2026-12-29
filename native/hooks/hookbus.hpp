@@ -37,6 +37,8 @@ public:
     void unregister_all();
     // Abonnements pas encore enregistrés (ajoutés après coup : rôle décidé en jeu, D18).
     bool pending() const { return pending_; }
+    // Chemins jamais trouvés : chacun coûte une recherche dans tous les objets du jeu à chaque essai.
+    std::string missing() const;
 
     struct Entry {
         std::wstring path;

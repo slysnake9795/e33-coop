@@ -90,6 +90,13 @@ bool HookBus::try_register()
     return all;
 }
 
+std::string HookBus::missing() const
+{
+    std::string out;
+    for (auto& e : entries_) if (!e->registered) out += (out.empty() ? "" : " ") + ue::to_utf8(e->path);
+    return out;
+}
+
 void HookBus::recheck(const std::wstring& path)
 {
     for (auto& up : entries_) {
