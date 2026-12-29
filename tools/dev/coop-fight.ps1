@@ -12,6 +12,11 @@
 # "reads" during a boss turn (from turn 5). In fixed the game joins that fight, closes its own popup at once and must wait for the
 # host's. In joinreads (same recording) it keeps its own first popup open. Any key or click closes a popup: each stage prints how
 # long the popups stayed open and when the keyboard or mouse was used (input.txt).
+# -Status: statuses test. The host gets extra statuses the joining player does not have (burn put on the boss by Gustave, slow), and the
+# joining player's own statuses are broken on purpose (one removed, one added, the burn weakened and blamed on Lune). In fixed the mod must
+# put everything back at the start of the next turn; off (-e33buffdetail=0) shows the old behaviour. Change the list with -HostStatus
+# and -ClientStatus: turn:unit:name:stacks:turns:source[:edit], or turn:unit:name:remove (unit: H0 Lune, H2 Gustave, E0 first enemy).
+# Each acts at the first hero turn from that number.
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -22,6 +27,9 @@ param(
     [string]$ClientKick = "",           # same, joining player only
     [string]$Defeat = "",               # abandon | reserve | retry: Lune, alone with 1 HP, loses; the host answers the defeat screen, the joining game must follow
     [int]$Popup = 0,                    # seconds a tutorial popup stays open (see above)
+    [switch]$Status,                    # statuses test (see above)
+    [string]$HostStatus = "3:E0:Burn:3:6:H2,9:E0:Slow:1:3:H0",
+    [string]$ClientStatus = "5:H0:Powerless:remove,5:H2:Defenseless:1:3:E0,6:E0:Burn:1:2:H0:edit",
     [string]$RemoteHero = "Lune",
     [string]$Skill = "",                # Hero:SkillID, e.g. Lune:ThunderFall. Give that hero to the host (-RemoteHero another one)
     [string]$SaveName = "REPEAT",       # SaveGames\e33coop-test\<name>.sav
@@ -65,6 +73,14 @@ function Read-Set([string]$text) {
     @($text.Split(",") | Where-Object { $_ } | ForEach-Object {
         $p = $_.Split(":")
         @{ turn = [int]$p[0]; fields = @($p[1].Split("+") | ForEach-Object { $kv = $_.Split("="); @{ name = $kv[0]; value = [int]$kv[1] } }) }
+    })
+}
+
+function Read-Status([string]$text) {
+    @($text.Split(",") | Where-Object { $_ } | ForEach-Object {
+        $p = $_.Split(":")
+        if ($p[3] -eq "remove") { @{ turn = [int]$p[0]; unit = $p[1]; buff = $p[2]; do = "remove" } }
+        else { @{ turn = [int]$p[0]; unit = $p[1]; buff = $p[2]; stacks = [int]$p[3]; turns = [int]$p[4]; source = "$($p[5])"; do = $(if ($p.Count -gt 6) { $p[6] } else { "add" }) } }
     })
 }
 
@@ -131,6 +147,13 @@ foreach ($stage in $Stages.Split(",")) {
             })
         }
     }
+    if ($Status) {
+        $sc.enemy_set = @(); $sc.enemy_hp = @()
+        $sc.statuses = @(Read-Status $(if ($isHost) { $HostStatus } else { $ClientStatus }))
+        $sc.expect.statuses_not_set = "0"
+        if (-not $isHost) { $sc.expect.raw_hash_diffs = ">=1"; $sc.expect.repair_failures = "0" }
+        if ($off) { $sc.launch_args = @($sc.launch_args | Where-Object { $_ -ne "-e33enemystate=0" }) + "-e33buffdetail=0" }
+    }
     if ($Popup) {
         # Heroes with a lot of HP: without the fix, the reading player takes every hit.
         $sc.hero_hp = 99999
@@ -183,6 +206,13 @@ foreach ($stage in $Stages.Split(",")) {
         Write-Host "   keyboard or mouse used: $(if ($touched) { "$($touched.Count) times, from $($touched[0]) to $($touched[-1])" } elseif ($input0) { 'no' } else { 'unknown' })"
     }
     if ($Popup -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { $_.name -in "tutorials_opened", "remote_pauses_applied" } | ForEach-Object { Write-Host "   $(if ($_.ok) { 'OK ' } else { 'BAD' }) $($_.name): expected $($_.expected), got $($_.actual)" } }
+    if ($Status) {
+        $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
+        if ($log) {
+            Select-String -Path $log.FullName -Pattern '"ev":"tr_status"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.ok) { 'OK ' } else { 'BAD' }) turn $($e.turn): $($e.data.do) $($e.data.buff) on $($e.data.unit) $($e.data.err)" }
+            Select-String -Path $log.FullName -Pattern '"ev":"coop_resync",' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.fixed) { 'fixed    ' } else { 'NOT FIXED' }) turn $($e.turn): $((@($e.data.diff) | ForEach-Object { "$($_.u.Split(':')[0]) $($_.f)" }) -join ', ')" }
+        }
+    }
     if ($Defeat -and (Test-Path $res)) { (Get-Content $res -Raw | ConvertFrom-Json).checks | Where-Object { -not $_.ok } | ForEach-Object { Write-Host "   check $($_.name): expected $($_.expected), got $($_.actual)" } }
 }
 

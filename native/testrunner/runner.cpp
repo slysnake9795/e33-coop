@@ -92,6 +92,10 @@ struct Scenario {
     bool immortal_heroes = false;         // héros soignés à chaque début de tour : combats longs contre un boss
     std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
     struct EnemySet { int turn = 1; std::vector<std::pair<std::string, int64_t>> fields; std::string buff; };
+    // [{"turn": n, "unit": "E0", "buff": "Burn", "stacks": 3, "turns": 5, "source": "H2", "do": "add"}] : statut ajouté (add), retiré
+    // (remove) ou faussé (edit : cumuls, durée, source), au premier tour d'un héros à partir de n.
+    struct Status { int turn = 1; std::string unit, buff, source, what; int stacks = 1, turns = 3; bool done = false; };
+    std::vector<Status> statuses;
     struct Kick { int turn = 1; int spot = 0; bool back = false; bool done = false; };
     std::vector<std::pair<int, double>> tutorial_hold;   // [{"n": 1, "s": 20}] : la n-ième carte de tutoriel reste ouverte s secondes (joueur qui lit)
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
@@ -264,6 +268,11 @@ bool load_scenario(const std::wstring& path, std::string& err)
     for (size_t i = 0; i < v["kicks"].size(); ++i) {
         const json::Value& k = v["kicks"][i];
         s.kicks.push_back({static_cast<int>(k["turn"].as_int(1)), static_cast<int>(k["spot"].as_int(0)), k["back"].as_bool(false), false});
+    }
+    for (size_t i = 0; i < v["statuses"].size(); ++i) {
+        const json::Value& k = v["statuses"][i];
+        s.statuses.push_back({static_cast<int>(k["turn"].as_int(1)), k["unit"].as_string("E0"), k["buff"].as_string(""), k["source"].as_string(""), k["do"].as_string("add"),
+                              static_cast<int>(k["stacks"].as_int(1)), static_cast<int>(k["turns"].as_int(3)), false});
     }
     s.hero_hp = v["hero_hp"].as_number(0);
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
@@ -713,6 +722,45 @@ void tick_tutorial_card()
     log().write("tr_tutorial_card", JsonObj().add("how", how).add("try", tries).add("shown_s", g.t - since), g.turn);
 }
 
+UObject* unit_by_key(const std::string& key)   // "H2" : héros de l'emplacement 2, "E0" : ennemi
+{
+    return key.size() < 2 ? nullptr : game::find_unit(key[0] == 'H', std::atoi(key.c_str() + 1));
+}
+
+void apply_status(const Scenario::Status& k)
+{
+    UObject* st = game::stats(unit_by_key(k.unit));
+    const std::string cls = "BP_BattleBuff_" + k.buff + "_C";
+    UObject* source = game::stats(unit_by_key(k.source));
+    bool ok = st != nullptr;
+    std::string err;
+    int touched = 0;
+    if (ok && k.what == "add") {
+        // Classe pas chargée : les dossiers connus du jeu sont essayés l'un après l'autre.
+        for (const char* dir : {"StatsBuffs", "ParentClasses", "GenericBuff", "StatusEffects", "StatusBuffs"}) {
+            game::note_class_path(cls, std::string("/Game/Gameplay/Buffs/") + dir + "/BP_BattleBuff_" + k.buff + "." + cls);
+            err.clear();
+            ok = game::add_buff(st, cls, k.stacks, k.turns, false, err, source);
+            if (ok || err.rfind("buff class not loaded", 0) != 0) break;
+        }
+        touched = ok ? 1 : 0;
+    } else if (ok) {
+        for (auto& b : game::buffs(st)) {
+            if (b.cls != cls) continue;
+            ++touched;
+            if (k.what == "remove") { ok = game::remove_buff(st, b.instance) && ok; continue; }
+            ue::set_int(b.instance, STR("StackCount"), k.stacks);
+            ue::set_int(b.instance, STR("TurnDuration"), k.turns);
+            if (source) game::set_buff_source(b.instance, source);
+            break;
+        }
+        ok = ok && touched > 0;
+    }
+    ++g.metrics[ok ? "statuses_set" : "statuses_not_set"];
+    log().write("tr_status", JsonObj().add("do", k.what).add("unit", k.unit).add("buff", cls).add("stacks", k.stacks).add("turns", k.turns).add("source", k.source)
+                                 .add("touched", touched).add("ok", ok).add("err", err), g.turn);
+}
+
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
 void apply_sustain(UObject* actor)
 {
@@ -726,6 +774,9 @@ void apply_sustain(UObject* actor)
         log().write("tr_kick", JsonObj().add("spot", k.spot).add("back", k.back).add("ok", ok).add("how", how), g.turn);
         break;   // un seul par tour
     }
+    if (game::is_player(actor))
+        for (auto& k : g.sc.statuses)
+            if (!k.done && g.turn >= k.turn) { k.done = true; apply_status(k); }
     if (g.sc.immortal_heroes) {
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
