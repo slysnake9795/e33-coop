@@ -121,6 +121,7 @@ struct Scenario {
     std::string moves_from;
     std::vector<std::map<std::string, std::string>> moves;
     std::vector<std::string> moves_next;
+    bool unlock_jump = false;             // jumping is learned in the story (quest 3_Goblu); an early save refuses every jump without this
     int part_flip = 0;                    // > 0 : une zone de visée libre changée ici seulement, au premier tour ennemi à partir de celui-ci
     double enemy_hp_x = 1;                // avec heal_enemies : PV = max × ce nombre (un coup très fort ne finit pas le combat)
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
@@ -309,6 +310,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
         for (const auto& [hero, move] : v["moves"][i].obj) s.moves.back()[hero] = move.as_string("fail");
     }
     for (size_t i = 0; i < v["moves_next"].size(); ++i) s.moves_next.push_back(v["moves_next"][i].as_string(""));
+    s.unlock_jump = v["unlock_jump"].as_bool(false);
     s.part_flip = static_cast<int>(v["part_flip"].as_int(0));
     s.break_after = static_cast<int>(v["break_after"].as_int(0));
     s.expect = v["expect"];
@@ -1251,6 +1253,9 @@ void subscribe()
                     log().write("tr_target", JsonObj().add("hero", want).add("enemy_turn", g.enemy_turns), g.turn);
                 }
         });
+    if (g.sc.unlock_jump)
+        bus.post(L"/Game/Gameplay/GlobalVariables/BP_GlobalVariablesFunctionLibrary.BP_GlobalVariablesFunctionLibrary_C:HasUnlockedJump",
+                 [](HookCtx& ctx, RC::Unreal::UFunction* f) { ue::write_out_bool(ctx, f, STR("ReturnValue"), true); });
     bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         if (g.phase != Phase::Battle) return;
         UObject* stats = ctx.Context;
@@ -1258,6 +1263,9 @@ void subscribe()
         if (defender && !game::is_player(defender)) heal_enemy(defender, false);
         if (!defender || !game::is_player(defender)) return;
         if (g.moves_turn) g.moves_hit.insert(game::hardcoded_name(defender));
+        // Grey-screen attack: only a gradient counter stops it, so a parry or dodge that fails here is right.
+        if (UObject* from = ue::read_param_object(ctx, f, STR("AttackingCharacter")); from && ue::get_bool(from, STR("IsCurrentAttackGradient")))
+            log().write("tr_gradient_hit", JsonObj().add("spot", game::spot(defender)).add("hit", coop::hero_hit(game::spot(defender))), g.turn);
         if (!coop::controls_spot(game::spot(defender))) return;   // héros d'un autre joueur
         const std::string decision = defense_decision(ue::read_param_object(ctx, f, STR("AttackingCharacter")), defender);
         g.decision[stats] = decision;

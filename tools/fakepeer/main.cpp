@@ -766,7 +766,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                     want = !hero_dead.count(dq->turn) && hero_of_spot(dq->spot).find(low) != std::string::npos ? "fail" : "dodge";
                 if (moves_turns.count(dq->turn)) {
                     const std::string cls = hero_of_spot(dq->spot);
-                    moves_hit.insert(cls);
+                    if (!dq->jumpable) moves_hit.insert(cls);   // as in the test runner: a jump attack tries neither parry nor dodge
                     want = "fail";
                     for (const auto& [hero, m] : moves[move % moves.size()].obj) if (cls.find(hero) != std::string::npos) want = m.as_string("fail");
                 }

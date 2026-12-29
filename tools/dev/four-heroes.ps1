@@ -125,7 +125,8 @@ function Show-Gauntlet($stage, $ev, $turns, $def) {
     Write-Host "   enemies broken: $(@(& $ev '"ev":"tr_enemy_broken"').Count)"
 }
 # Attacks on the whole team: what each player did, who took damage, who countered.
-function Show-Group($ev, $turns, $def, $group) {
+function Show-Group($ev, $turns, $def, $group, $grey) {
+    $jump = @(& $ev '"ev":"coop_enemy_hit".*"jumpable":true' | ForEach-Object { [int]$_.turn } | Sort-Object -Unique)
     $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
     $entry = @{}; foreach ($e in @(& $ev '"ev":"tr_moves"')) { $entry[[int]$e.turn] = $Moves.Split(",")[$e.data.entry] }
     $counter = @{}
@@ -136,11 +137,17 @@ function Show-Group($ev, $turns, $def, $group) {
         $m = @($def | Where-Object { $_.turn -eq $k })
         $spots = @($m | ForEach-Object { [int]$_.data.spot } | Sort-Object -Unique)
         if ($spots -notcontains 0 -or $spots -notcontains 3) { continue }
+        if ($jump -contains $k) {
+            $bad = @($m | Where-Object { ($entry[$k].Split(":")[$(if ($_.data.spot -in 1, 2) { 0 } else { 1 })] -eq "fail") -ne ([int]$_.data.result -eq 0) })
+            Write-Host "   $(if ($bad) { 'BAD' } else { 'OK ' }) group attack to jump over, turn ${k}: $(@($m | Where-Object { $_.data.result -eq 4 }).Count) of $($m.Count) jumped"
+            continue
+        }
         $seen += $entry[$k]
+        $last = @($m | Where-Object { $grey -contains "${k}:$($_.data.spot):$($_.data.hit)" }).Count
         $hurt = @($m | Where-Object { $_.data.result -eq 0 } | ForEach-Object { [int]$_.data.spot } | Sort-Object -Unique)
         $hit = @($counter[$k] | Where-Object { $null -ne $_ } | Sort-Object -Unique)
-        $wrong = @($m | Where-Object { $w = $entry[$k].Split(":")[$(if ($_.data.spot -in 1, 2) { 0 } else { 1 })]; $r = [int]$_.data.result; ($w -eq "parry" -and $r -ne 1) -or ($w -eq "dodge" -and $r -lt 2) -or ($w -eq "fail" -and $r -ne 0) })
-        Write-Host "   $(if ($wrong) { 'BAD' } else { 'OK ' }) group attack, turn ${k}, $($m.Count) hits: host $($entry[$k].Split(':')[0]), joining player $($entry[$k].Split(':')[1]); hurt: $(if ($hurt) { ($hurt | ForEach-Object { $name[$_] }) -join ', ' } else { 'nobody' }); countered: $(if ($hit) { ($hit | ForEach-Object { $name[$_] }) -join ', ' } else { 'nobody' })"
+        $wrong = @($m | Where-Object { $grey -notcontains "${k}:$($_.data.spot):$($_.data.hit)" } | Where-Object { $w = $entry[$k].Split(":")[$(if ($_.data.spot -in 1, 2) { 0 } else { 1 })]; $r = [int]$_.data.result; ($w -eq "parry" -and $r -ne 1) -or ($w -eq "dodge" -and $r -lt 2) -or ($w -eq "fail" -and $r -ne 0) })
+        Write-Host "   $(if ($wrong) { 'BAD' } else { 'OK ' }) group attack, turn ${k}, $($m.Count) hits$(if ($last) { " ($last of them grey-screen, nobody can stop those here)" }): host $($entry[$k].Split(':')[0]), joining player $($entry[$k].Split(':')[1]); hurt: $(if ($hurt) { ($hurt | ForEach-Object { $name[$_] }) -join ', ' } else { 'nobody' }); countered: $(if ($hit) { ($hit | ForEach-Object { $name[$_] }) -join ', ' } else { 'nobody' })"
     }
     $left = @($Moves.Split(",") | Where-Object { $seen -notcontains $_ })
     Write-Host "   $(if ($group -and $left) { 'BAD' } else { 'OK ' }) combinations (host:joining player) tried here: $(@($seen | Sort-Object -Unique).Count) of $($Moves.Split(',').Count)$(if ($left) { ", not: $($left -join ', ')" })"
@@ -217,6 +224,7 @@ try {
         }
         if ($Gauntlet) {
             $sc.moves = $moveList; $sc.moves_next = @("Lune", "Sciel"); $sc.moves_from = "Portier"
+            $sc.unlock_jump = $true   # not learned yet in this save: every jump would be refused
         }
         if ($group) {
             $sc.encounter = $GroupEncounter; $sc.moves_from = "Renoir"; $sc.break_after = 99; $sc.Remove("target_hero")
@@ -288,15 +296,18 @@ try {
         Select-String -Path $log.FullName -Pattern '"ev":"story_hero_added"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   added $($e.data.hero): level $($e.data.level), $($e.data.hp) HP, weapon $($e.data.weapon)" }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line | ConvertFrom-Json }) }
         & $ev '"ev":"four_limit"' | ForEach-Object { Write-Host "   $(if ($_.data.found -eq 2) { 'OK ' } else { 'BAD' }) limit of three found and raised: $($_.data.what)" }
-        $refused = @(& $ev '"ev":"coop_defense_verdict_mismatch"')
+        # Hits of a grey-screen attack: only a gradient counter stops them, and this save hasn't learned it. The stand-in player can't tell and says "parried".
+        $grey = @(& $ev '"ev":"tr_gradient_hit"' | ForEach-Object { "$($_.turn):$($_.data.spot):$($_.data.hit)" })
+        $n = @{}; foreach ($g in $grey) { $k = [int]$g.Split(":")[0]; if (-not $isHost -or $g.Split(":")[1] -in "0", "3") { $n[$k]++ } }
+        $refused = @(& $ev '"ev":"coop_defense_verdict_mismatch"' | Where-Object { $k = [int]$_.turn; if ($n[$k] -gt 0) { $n[$k]--; $false } else { $true } })
         Write-Host "   $(if ($refused) { 'BAD' } else { 'OK ' }) dodges and parries of the other player that did not count here: $($refused.Count)$(if ($refused) { ' (turn ' + (@($refused | ForEach-Object { $_.turn }) -join ', ') + ')' })"
         $turns = @(& $ev '"ev":"tr_turn"')
         $in = @(); if ($turns) { $in = @($turns[0].data.state.players) }
         Write-Host "   $(if ($in.Count -eq 4) { 'OK ' } else { 'BAD' }) $($in.Count) of 4 heroes in the fight, $($turns.Count) turns"
-        $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.turn })
+        $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.data.actor })   # not by turn: a skipped turn is logged after the next one started
         foreach ($h in $in) {
             $all = @($turns | Where-Object { $_.data.actor -eq $h.name })
-            $here = @($all | Where-Object { $mine -contains $_.turn }).Count
+            $here = @($mine | Where-Object { $_ -eq $h.name }).Count
             $byHost = $h.name -match "Noah|Maelle"
             $good = $all.Count -and $(if ($byHost -eq $isHost) { $here -ge $all.Count - 1 } else { $here -eq 0 })
             Write-Host "   $(if ($good) { 'OK ' } else { 'BAD' }) $($h.name): $($all.Count) turns, $here of them played by this game ($(if ($byHost) { 'host' } else { 'joining player' })'s hero)"
@@ -321,12 +332,12 @@ try {
         Write-Host "   turns the mod had to correct: $($fixes.Count)$(if ($fixes) { ' (turn ' + (@($fixes | ForEach-Object { $_.turn }) -join ', ') + ')' })$(if ($Gauntlet) { ", $($other.Count) of them not planned by the test" })"
         foreach ($f in $fixes) { Write-Host "      $(if ($f.data.fixed) { 'fixed    ' } else { 'NOT FIXED' }) turn $($f.turn): $((@($f.data.diff) | ForEach-Object { "$("$($_.u)".Split(':')[0]) $($_.f)" }) -join ', ')" }
         if ($Gauntlet -and -not $group) { Show-Gauntlet $stage $ev $turns $def }
-        if ($Gauntlet) { Show-Group $ev $turns $def $group }
+        if ($Gauntlet) { Show-Group $ev $turns $def $group $grey }
         $lost = @(& $ev '"ev":"tr_enemy_heal"')
         $fight[$stage] = @{}
         foreach ($t in $turns) {
             if ($t.turn -gt $limit) { continue }
-            $d = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$($_.data.hit):$($_.data.result)" } | Sort-Object -Unique) -join " "
+            $d = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { $h = "$($_.data.spot):$($_.data.hit)"; "${h}:$(if ($grey -contains "$($_.turn):$h") { 'grey' } else { $_.data.result })" } | Sort-Object -Unique) -join " "
             $l = @($lost | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$([math]::Round([double]$_.data.lost, 1))" } | Sort-Object -Unique) -join " "
             $h = @($t.data.state.players | Sort-Object spot | ForEach-Object { "$($_.spot):$([math]::Round([double]$_.hp, 1))/$([math]::Round([double]$_.ap, 1))/$($_.shield)" }) -join " "
             $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })"
