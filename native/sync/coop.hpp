@@ -4,6 +4,7 @@
 // -e33port=7777, -e33connect=ip:port, -e33name=…) garde l'ancien fonctionnement (tests, développement).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -55,6 +56,12 @@ void reassign_character(size_t index);
 void shutdown(const char* reason);
 // Test runner : point visé par le « joueur » simulé pendant une visée libre d'un héros d'ici (nullptr = aucun).
 void set_local_aim(const double* point);
+// Test runner : zones de visée libre encore touchables des ennemis vivants, par emplacement puis indice (même liste que StateSync, que
+// lit le faux client). where : leur position ici maintenant.
+struct AimPart { int spot = 0, index = 0; std::string name; std::array<double, 3> where{}; };
+std::vector<AimPart> aim_parts();
+// Test runner : zone rendue intouchable ici seulement (ou remise si elle l'était) ; décrit la zone, vide si aucun ennemi n'en a.
+std::string flip_aim_part();
 // Compteurs pour le test runner (desyncs, raw_hash_diffs, gameplay_draws, defense_timeouts…).
 const std::map<std::string, int>& counters();
 int counter(const std::string& name);

@@ -21,6 +21,9 @@
 # made for another hero). host and fixed start with the same ones and must play the same fight; in bare the joining player starts without
 # any, and the mod must give them all back at the start of the first turn. The boss has -BossHealth times its health, refilled every turn
 # and before a hit when it is low, or it would die too soon. Heroes use skills, the gun and basic attacks, and parry, dodge or miss by a fixed plan.
+# -Weak: weak points, revives and low-health pictos, in one short fight. Every gunshot aims at a weak point of an enemy (each open one in turn).
+# On each enemy turn one hero takes the hits with 55% or 1% of the health and no shield, the other dodges. A hero who dies for good is
+# raised 3 turns later. Late in the fight one weak point is switched off on the joining side only: the mod must put it back (one "parts" line).
 # Needs the save copied by repeat-fight.ps1 (SaveGames\e33coop-test\REPEAT.sav) and fakepeer.exe (CI artifact e33coop-tools)
 # anywhere under this script's folder. Close the game first; Steam open.
 param(
@@ -37,6 +40,11 @@ param(
     [switch]$Pictos,                    # pictos test (see above)
     [string]$GustavePictos = "1stAttackBoost,25PercentMoreDamageOnBurnEnemies,AP+1TurnStart,APDiscount,APOnBurn,APOnPowerful,APOnRush,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoAPowerful,AutoDispelEnergy,BaseShield,BeneficialContamination,BreakShot,BurnDurationIncrease,BurningMark,Cheater,ComboAttackC,ConfidentFighter,CriticalMoment,DefenslessStrike,DispelOnAPConsume,DoubleBurn,DoubleHit,DoubleMark,DoubleThird,FasterThanStrong,Feint,FirstLife,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,FreeAimPowerful,FreeAimShell,FreeAimSpeed,Frenzy,GRadientTint,GlassCanon,GradientBreak,GradientMark,GradientOnBuff,GradientOnBurn,GradientOnCrit,GradientOnStun,GradientOvercharge,GradientStacker,GradientWeakness,Immaculate,InMediasRes,InflictMarkIfLess4Ap,InitialApA,InitialApB,InitialApD,Initiative,LastStand,LastStandCritical,LightDamageBurn,LongerShell,Overpowered,PowerDodgeCombo,PowerfulMark,PowerfulOnShell,PowerfulShield,ReviveOnce,ReviveParadox,Roulette,RushOnPowerful,ShieldingDeath,SlowingAttack,Sniper,SoloFighter,SosRush,SosShell,Stand,StayMarked,StunBoost,Teamwork,TriggerHappy,Versatile,Warming,greaterDefenseless,greaterPowerful,greaterShell,greaterSlow,greaterSpeed,rewardingMark",
     [string]$LunePictos = "25PercentMoreDamagewhenCharacterInverted,AP+1TurnStart,APx2,AegisOnRes,AlternatingCritical,ApplyShieldOnDamageReceived,AutoShell,BaseAttackToDarkStain,BaseShield,BurningDeath,Cheater,CleasLife,ConfidentFighter,Dodger,DoubleThird,Feint,FirstLife,Frenzy,GlassCanon,GradientOvercharge,IDontNeedShield,Immaculate,InitialApA,InitialApB,Initiative,LastStand,LongerShell,NoOverchargeSkillBuff,Overpowered,PowerDodgeCombo,PowerfulOnShell,PowerfulShield,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,Roulette,Shortcut,SosPower,SosShell,Stains_ConsumeFourDarkStainsDMG+OnSkills,Survive1HP,Tainted,Teamwork,Warming,greaterPowerful,greaterShell",
+    [switch]$Weak,                      # weak points, revives and low-health pictos (see above)
+    [string]$WeakGustave = "AegisOnRes,ApplyShieldOnDamageReceived,BreakShot,CriticalMoment,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,LastStand,LastStandCritical,ReviveParadox,ShieldingDeath,Sniper,SoloFighter,SosRush,SosShell,Teamwork,TriggerHappy",
+    [string]$WeakLune = "AegisOnRes,ApplyShieldOnDamageReceived,BurningDeath,CleasLife,LastStand,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,SosPower,SosShell,Survive1HP,Teamwork",
+    [string]$LowPlan = "Frey:55,Lune:55,Frey:55,Lune:55,Frey:1,Lune:1,Lune:1,Frey:1",   # -Weak: who is hit on each enemy turn, with what % of health
+    [int]$PartFlip = 18,                # -Weak: turn from which one weak point is switched off on the joining side
     [int]$BossHealth = 10000,           # -Pictos: the boss gets this many times its health
     [int]$BreakAfter = 3,               # -Pictos: the boss must take this many turns before it can be broken (again), or it stays stunned all fight
     [string]$RemoteHero = "Lune",
@@ -66,8 +74,15 @@ if ($Popup) {
     if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,joinreads,hostoff,off" }
     if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
 }
+if ($Weak) {
+    $Pictos = $true; $GustavePictos = $WeakGustave; $LunePictos = $WeakLune
+    if (-not $PSBoundParameters.ContainsKey("Encounter")) { $Encounter = "SM_Portier*1Lancelier*1Volester*1" }
+    if (-not $PSBoundParameters.ContainsKey("RemoteHero")) { $RemoteHero = "Frey" }
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 26 }
+    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed" }
+}
 if ($Pictos) {
-    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,fixed,bare" }
+    if (-not $PSBoundParameters.ContainsKey("Stages") -and -not $Weak) { $Stages = "host,fixed,bare" }
     if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 1200 }
 }
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-coop")
@@ -183,10 +198,17 @@ foreach ($stage in $Stages.Split(",")) {
         $acts = @(@("Frey", 2, "Combo1_Gustave", 3, $good), @("Frey", 1, "UnleashCharge", 4, $good), @("Frey", 1, "Combo1_Gustave", 3, $mixed),
                   @("Lune", 2, "Immolation", 2, $good), @("Lune", 1, "IceGust", 4, $good), @("Lune", 1, "Immolation", 2, $mixed), @("Lune", 2, "IceGust", 4, $mixed) | ForEach-Object {
             @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
+        if ($Weak) {
+            $poor.parts = $true; foreach ($x in $acts) { $x.parts = $true }
+            $sc.immortal_heroes = $false
+            $low = @($LowPlan.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ hero = $p[0]; pct = [double]$p[1] } })
+            $sc.hero_low = $low
+            if (-not $isHost) { $sc.part_flip = $PartFlip }
+        }
         $sc.actions = $acts; $sc.defense_turns = @($defPlan)
         # fakepeer.exe knows the class (Noah), not the name (Frey): it only gets its own hero's actions, without a name.
         $mine = @($acts | Where-Object { $_.hero -eq $RemoteHero } | ForEach-Object { $c = $_.Clone(); $c.Remove("hero"); $c })
-        if ($isHost) { Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); actions = $mine; defense_turns = @($defPlan) }) }
+        if ($isHost) { Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); actions = $mine; defense_turns = @($defPlan); hero_low = @(if ($Weak) { $low | ForEach-Object { $_.hero.Replace("Frey", "Noah") } }) }) }
         if (-not $isHost) { $sc.expect.repair_failures = "0"; if ($stage -eq "bare") { $sc.expect.raw_hash_diffs = ">=1" } }
     }
     if ($Popup) {
@@ -255,6 +277,15 @@ foreach ($stage in $Stages.Split(",")) {
                 Write-Host "   $(if ($hits) { 'OK ' } else { 'BAD' }) boss: $boss turns, broken $(& $n '"ev":"tr_enemy_broken"') times, $hits hits on the heroes"
                 $lost = & $n '"ev":"coop_free_aim_shots_lost"'; $miss = & $n '"ev":"coop_free_aim_replay_miss"'
                 Write-Host "   $(if ($lost + $miss) { 'BAD' } else { 'OK ' }) replayed gunshots: $lost turns with lost shots, $miss missed here only, $(& $n '"ev":"coop_free_aim_retry"') aimed again"
+                if ($Weak) {
+                    $own = @(Select-String -Path $log.FullName -Pattern '"ev":"coop_free_aim_part".*"sent":true').Count
+                    $diff = & $n '"ev":"coop_free_aim_part_differs"'
+                    Write-Host "   $(if ($own) { 'OK ' } else { 'BAD' }) weak points hit by this player: $own of $(& $n '"ev":"tr_aim_part"') shots aimed at one"
+                    Write-Host "   $(if ($diff) { 'BAD' } else { 'OK ' }) replayed shots that hit another part than for the shooter: $diff"
+                    $lowN = & $n '"ev":"tr_low"'; $deaths = & $n '"ev":"tr_death".*"who":"BP_(Noah|Lune)'; $back = & $n '"ev":"tr_revive"'
+                    Write-Host "   $(if ($lowN -and $deaths -and $back) { 'OK ' } else { 'BAD' }) low health on $lowN enemy turns, $deaths hero deaths, $back revives, $(& $n '"ev":"tr_raise"') of them by the test"
+                    if (-not $isHost) { Write-Host "   $(if ((& $n '"ev":"coop_repair_parts".*"failed":0') -and -not (& $n '"ev":"coop_repair_parts".*"failed":[1-9]')) { 'OK ' } else { 'BAD' }) weak point switched off on this side only, put back by the mod" }
+                }
                 $seen = @{}
                 Select-String -Path $log.FullName -Pattern '"ev":"tr_turn"' | ForEach-Object {
                     $e = $_.Line | ConvertFrom-Json
@@ -262,7 +293,7 @@ foreach ($stage in $Stages.Split(",")) {
                 }
                 foreach ($h in $seen.Keys) {
                     $first = $seen[$h][0]; $last = $seen[$h][-1]
-                    Write-Host "   $(if ($last.n -ge 40) { 'OK ' } else { 'BAD' }) ${h}: $($first.n) pictos active on turn $($first.turn), $($last.n) on turn $($last.turn)"
+                    Write-Host "   $(if ($last.n -ge $(if ($Weak) { 5 } else { 40 })) { 'OK ' } else { 'BAD' }) ${h}: $($first.n) pictos active on turn $($first.turn), $($last.n) on turn $($last.turn)"
                 }
             }
             Select-String -Path $log.FullName -Pattern '"ev":"coop_resync",' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   $(if ($e.data.fixed) { 'fixed    ' } else { 'NOT FIXED' }) turn $($e.turn): $((@($e.data.diff) | ForEach-Object { "$($_.u.Split(':')[0]) $($_.f)" }) -join ', ')" }

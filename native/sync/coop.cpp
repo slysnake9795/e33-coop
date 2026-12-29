@@ -938,6 +938,46 @@ void set_local_aim(const double* point)
     if (point) s.local_aim = std::array<double, 3>{point[0], point[1], point[2]};
     else s.local_aim.reset();
 }
+std::vector<AimPart> aim_parts()
+{
+    std::vector<AimPart> out;
+    auto foes = game::enemies();
+    std::sort(foes.begin(), foes.end(), [](UObject* a, UObject* b) { return game::spot(a) < game::spot(b); });
+    for (UObject* e : foes) {
+        if (game::is_dead_fast(e)) continue;
+        const auto objects = ue::get_object_array(e, STR("FreeAimTargetParts"));
+        for (size_t i = 0; i < objects.size() && i < proto::kMaxParts; ++i) {
+            if (!objects[i] || !ue::is_a(objects[i], STR("BP_FreeAimTargetPart_C"))) continue;
+            bool open = false;
+            for (UObject* shape : ue::get_object_array(objects[i], STR("ValidChildren"))) {
+                ue::Call c(shape, STR("GetCollisionEnabled"));
+                open = open || (c && c.invoke() && c.out_int(STR("ReturnValue"), 0) > 0);
+            }
+            double at[3];
+            if (open && free_aim_part_location(objects[i], at)) out.push_back({game::spot(e), static_cast<int>(i), ue::short_name(objects[i]), {at[0], at[1], at[2]}});
+        }
+    }
+    return out;
+}
+std::string flip_aim_part()
+{
+    auto foes = game::enemies();
+    std::sort(foes.begin(), foes.end(), [](UObject* a, UObject* b) { return game::spot(a) < game::spot(b); });
+    for (UObject* e : foes) {
+        if (game::is_dead_fast(e)) continue;
+        for (UObject* part : ue::get_object_array(e, STR("FreeAimTargetParts"))) {
+            const auto shapes = ue::get_object_array(part, STR("ValidChildren"));
+            if (shapes.empty() || !shapes[0]) continue;
+            ue::Call c(shapes[0], STR("GetCollisionEnabled"));
+            if (!c || !c.invoke()) continue;
+            const bool on = c.out_int(STR("ReturnValue"), 0) > 0;
+            if (on) { ue::Call off(part, STR("DisablePartsCollisions")); if (off) off.invoke(); }
+            else for (UObject* shape : shapes) { ue::Call set(shape, STR("SetCollisionEnabled")); if (set) set.set_int(STR("NewType"), 1).invoke(); }
+            return ue::short_name(part) + (on ? " off" : " on");
+        }
+    }
+    return {};
+}
 const std::map<std::string, int>& counters() { return s.counters; }
 const char* mod_version() { return kModVersion; }
 int counter(const std::string& name)

@@ -72,6 +72,7 @@ struct Action {
     std::vector<std::string> combo;
     std::shared_ptr<Action> fallback;    // "else" : si l'action est impossible (PA, objet, aucune cible)
     int min_ap = 0;                      // "ap" : PA voulus au début du tour (avant les gains du tour), sinon "else" ; même règle dans fakepeer
+    bool parts = false;                  // "freeaim" : tirs sur les zones touchables des ennemis (points faibles), l'une après l'autre ; même ordre dans fakepeer
     int shots = 0;                       // "freeaim" : nombre de tirs (visée sur "target", puis action "then")
     bool cancel_key = false;             // "freeaim" + "cancel": "key" : sortie par la touche d'annulation (TryCancelFreeAim du perso)
     std::shared_ptr<Action> then;
@@ -106,6 +107,10 @@ struct Scenario {
     struct Kick { int turn = 1; int spot = 0; bool back = false; bool done = false; };
     std::vector<std::pair<int, double>> tutorial_hold;   // [{"n": 1, "s": 20}] : la n-ième carte de tutoriel reste ouverte s secondes (joueur qui lit)
     int break_after = 0;                  // > 0 : un ennemi doit jouer ce nombre de tours avant de pouvoir être brisé (pas d'étourdissement en boucle)
+    // [{"hero": "Frey", "pct": 55}, …] : à chaque tour ennemi (cyclique), ce héros prend les coups avec pct % de ses PV et sans bouclier,
+    // l'autre esquive avec tous les siens. Un héros mort : tous les autres esquivent, et il est relevé trois tours plus tard.
+    std::vector<std::pair<std::string, double>> hero_low;
+    int part_flip = 0;                    // > 0 : une zone de visée libre changée ici seulement, au premier tour ennemi à partir de celui-ci
     double enemy_hp_x = 1;                // avec heal_enemies : PV = max × ce nombre (un coup très fort ne finit pas le combat)
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
@@ -138,6 +143,11 @@ struct State {
     int turn = 0;
     double turn_ap = 0;       // PA du héros au début de son tour, comme dans l'instantané envoyé par l'hôte
     std::map<int, int> enemy_free_turns;   // emplacement -> tours joués depuis le dernier bris
+    std::string low_hero;                  // hero_low : héros qui prend les coups pendant ce tour ennemi ("" : aucun)
+    std::map<int, int> dead_since;         // hero_low : emplacement -> tour où ce héros a été vu mort
+    std::map<std::string, size_t> part_shots;   // "parts" : tirs déjà faits par héros
+    std::vector<coop::AimPart> aim_parts;  // "parts" : zones touchables au début de la visée
+    bool part_flipped = false;
     int enemy_turns = 0;      // tours ennemis commencés (plan de défense par tour)
     int player_turns = 0;
     std::map<std::string, int> action_index;   // par héros
@@ -242,6 +252,7 @@ Action parse_action(const json::Value& a)
     for (size_t i = 0; i < a["combo"].size(); ++i) act.combo.push_back(a["combo"][i].as_string("success"));
     if (a["else"].is_object()) act.fallback = std::make_shared<Action>(parse_action(a["else"]));
     act.shots = static_cast<int>(a["shots"].as_int(0));
+    act.parts = a["parts"].as_bool(false);
     act.min_ap = static_cast<int>(a["ap"].as_int(0));
     act.cancel_key = a["cancel"].as_string("") == "key";
     if (a["then"].is_object()) act.then = std::make_shared<Action>(parse_action(a["then"]));
@@ -273,6 +284,8 @@ bool load_scenario(const std::wstring& path, std::string& err)
         if (s.defense_turns.back().empty()) s.defense_turns.back().push_back("fail");
     }
     s.enemy_hp_x = v["enemy_hp_x"].as_number(1);
+    for (size_t i = 0; i < v["hero_low"].size(); ++i) s.hero_low.emplace_back(v["hero_low"][i]["hero"].as_string(""), v["hero_low"][i]["pct"].as_number(100));
+    s.part_flip = static_cast<int>(v["part_flip"].as_int(0));
     s.break_after = static_cast<int>(v["break_after"].as_int(0));
     s.expect = v["expect"];
     s.setup = v["setup"];
@@ -600,6 +613,7 @@ void tick_free_aim()
     if (g.t < fa.next) return;
     UObject* bm = game::battle_manager();
     if (fa.step == 0) {
+        g.aim_parts = fa.action.parts ? coop::aim_parts() : std::vector<coop::AimPart>{};
         ue::Call c(bm, STR("StartFreeAimFromUI"));
         if (c) c.invoke();
         fa.step = 1;
@@ -609,7 +623,13 @@ void tick_free_aim()
     } else if (fa.step == 1 && fa.fired < fa.action.shots) {
         auto targets = resolve_targets(fa.actor, fa.action);
         double p[3];
-        if (!targets.empty() && aim_point(targets.front(), p)) coop::set_local_aim(p);
+        if (!g.aim_parts.empty()) {
+            // Zone choisie sur la liste du début du tour, visée là où elle est maintenant (tombée entre-temps : dernière place connue).
+            auto want = g.aim_parts[g.part_shots[game::hardcoded_name(fa.actor)]++ % g.aim_parts.size()];
+            for (const auto& now : coop::aim_parts()) if (now.spot == want.spot && now.index == want.index) want = now;
+            coop::set_local_aim(want.where.data());
+            log().write("tr_aim_part", JsonObj().add("spot", want.spot).add("part", want.index).add("name", want.name).add("open_parts", static_cast<int64_t>(g.aim_parts.size())), g.turn);
+        } else if (!targets.empty() && aim_point(targets.front(), p)) coop::set_local_aim(p);
         ue::Call c(ue::get_object(fa.actor, STR("BP_FreeAimShooterBattleComponent")), STR("OnFreeAimShootAction"));
         if (c) c.invoke();
         ++fa.fired;
@@ -668,6 +688,7 @@ void play_action(UObject* actor, const Action* a)
 std::string defense_decision(UObject* attacker, UObject* defender)
 {
     ++g.hit_index;
+    if (!g.sc.hero_low.empty()) return game::hardcoded_name(defender) == g.low_hero ? "fail" : "dodge";
     if (const auto& plans = g.sc.defense_turns; !plans.empty()) {
         const auto& p = plans[static_cast<size_t>(std::max(1, g.enemy_turns) - 1) % plans.size()];
         return p[static_cast<size_t>(std::max(1, coop::hero_hit(game::spot(defender))) - 1) % p.size()];
@@ -861,6 +882,42 @@ void hold_break_bar(UObject* e, bool own_turn)
     if (played < g.sc.break_after && cur > 0) ue::set_int(st, STR("StunBreakBarCurrent"), 0);
 }
 
+// hero_low : voir Scenario. Fait par le test, au même tour et de la même façon sur chaque instance, après l'instantané du tour.
+void apply_hero_low(UObject* actor)
+{
+    if (g.sc.hero_low.empty()) return;
+    std::vector<UObject*> alive, dead;
+    for (UObject* h : game::players()) (game::is_dead_fast(h) ? dead : alive).push_back(h);
+    for (UObject* h : alive) g.dead_since.erase(game::spot(h));
+    for (UObject* h : dead) g.dead_since.emplace(game::spot(h), g.turn);
+    if (game::is_player(actor)) {
+        for (UObject* h : dead) {
+            if (g.turn - g.dead_since[game::spot(h)] < 3) continue;
+            ue::Call c(game::stats(h), STR("Resurrect"));
+            if (c) c.set_double(STR("HP Amount"), std::max(1.0, std::floor(game::max_hp(h) / 2))).set_object(STR("SourceCharacter"), actor).invoke();
+            g.dead_since.erase(game::spot(h));
+            log().write("tr_raise", JsonObj().add("hero", game::hardcoded_name(h)).add("ok", static_cast<bool>(c)), g.turn);
+        }
+        return;
+    }
+    const auto& [name, pct] = g.sc.hero_low[static_cast<size_t>(std::max(1, g.enemy_turns) - 1) % g.sc.hero_low.size()];
+    g.low_hero = dead.empty() ? name : "";
+    for (UObject* h : alive) {
+        const bool low = game::hardcoded_name(h) == g.low_hero;
+        UObject* st = game::stats(h);
+        const double hp = std::max(1.0, std::floor(game::max_hp(h) * (low ? pct : 100.0) / 100.0));
+        ue::set_double(st, STR("CurrentHP"), hp);
+        if (!low) continue;
+        ue::Call c(st, STR("SetCurrentShieldPoints"));
+        if (c) c.set_int(STR("NewValue"), 0).set_string(STR("DebugReason"), STR("E33Coop test")).invoke();
+        log().write("tr_low", JsonObj().add("hero", g.low_hero).add("hp", hp).add("enemy_turn", g.enemy_turns), g.turn);
+    }
+    if (g.sc.part_flip > 0 && !g.part_flipped && g.turn >= g.sc.part_flip) {
+        g.part_flipped = true;
+        log().write("tr_part_flip", JsonObj().add("part", coop::flip_aim_part()), g.turn);
+    }
+}
+
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
 void apply_sustain(UObject* actor)
 {
@@ -878,6 +935,7 @@ void apply_sustain(UObject* actor)
         for (auto& k : g.sc.statuses)
             if (!k.done && g.turn >= k.turn) { k.done = true; apply_status(k); }
     for (UObject* e : game::enemies()) { heal_enemy(e, true); hold_break_bar(e, e == actor); }
+    apply_hero_low(actor);
     if (g.sc.immortal_heroes) {
         for (UObject* h : game::players()) {
             UObject* st = game::stats(h);
@@ -1083,6 +1141,9 @@ void subscribe()
             g.turn = 0;
             g.enemy_turns = 0;
             g.enemy_free_turns.clear();
+            g.low_hero.clear();
+            g.dead_since.clear();
+            g.part_shots.clear();
             g.action_index.clear();
             ++g.battles;
             ++g.metrics["explore_battles"];

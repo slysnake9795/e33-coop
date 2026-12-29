@@ -339,6 +339,13 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
         for (size_t k = 0; k < script["defense_turns"][i].size(); ++k) defense_turns.back().push_back(script["defense_turns"][i][k].as_string("fail"));
         if (defense_turns.back().empty()) defense_turns.back().push_back("fail");
     }
+    // "hero_low": ["Noah", "Lune", …] : à chaque tour ennemi (cyclique), ce héros prend les coups et les autres esquivent ; tous esquivent si
+    // un héros est mort au début du tour (instantané de l'hôte). Même règle que "hero_low" du test runner ; remplace "defense".
+    std::vector<std::string> hero_low;
+    for (size_t i = 0; i < script["hero_low"].size(); ++i) hero_low.push_back(script["hero_low"][i].as_string(""));
+    std::map<uint32_t, bool> hero_dead;                                // tour -> un héros mort dans l'instantané
+    std::vector<std::pair<uint8_t, uint8_t>> open_parts;              // "parts" : zones touchables des ennemis (emplacement, indice), dernier instantané
+    std::map<std::string, size_t> part_shots;
     // Actions : même format que les scénarios du test runner ({hero, type, skill|item, target, combo}).
     const json::Value& actions = script["actions"];
     std::map<std::string, size_t> action_index;
@@ -419,6 +426,16 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
         auto next_message = [&]() -> bool {
             if (released) { m = *released; released.reset(); return true; }
             if (!lp->pop(m)) return false;
+            if (auto* st = std::get_if<proto::StateSync>(&m)) {
+                open_parts.clear();
+                for (auto& u : st->units) {
+                    if (u.unit.kind == proto::ActorKind::Hero) { if (u.dead) hero_dead[st->turn] = true; continue; }
+                    for (size_t i = 0; !u.dead && i < u.parts.size(); ++i)
+                        if (u.parts[i].present && std::any_of(u.parts[i].coll.begin(), u.parts[i].coll.end(), [](uint8_t v) { return v != 0; }))
+                            open_parts.emplace_back(u.unit.spot, static_cast<uint8_t>(i));
+                }
+                std::sort(open_parts.begin(), open_parts.end());
+            }
             if (!uses_ap) return true;
             if (auto* st = std::get_if<proto::StateSync>(&m)) {
                 for (auto& u : st->units) if (u.unit.kind == proto::ActorKind::Hero) turn_ap[u.unit.spot] = u.ap;
@@ -588,7 +605,13 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                         auto ev = [&](proto::FreeAimKind k, uint16_t seq, uint32_t t) {
                             proto::FreeAimEvent e;
                             e.battle_id = ts->battle_id; e.turn = ts->turn; e.spot = ts->index; e.kind = k; e.seq = seq; e.t_ms = t;
-                            if (k == proto::FreeAimKind::Shot) { e.z = 100.0; e.target = {proto::ActorKind::Enemy, 0}; }
+                            if (k == proto::FreeAimKind::Shot) {
+                                e.z = 100.0; e.target = {proto::ActorKind::Enemy, 0};
+                                if ((*actp)["parts"].as_bool(false) && !open_parts.empty()) {
+                                    const auto& [sp, part] = open_parts[part_shots[cls]++ % open_parts.size()];
+                                    e.target.spot = sp; e.part = part;
+                                }
+                            }
                             lp->send(e);
                         };
                         ev(proto::FreeAimKind::Start, 0, 0);
@@ -720,6 +743,12 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                     for (auto& [t, enemy] : enemy_turn) if (enemy && t <= dq->turn) ++nth;
                     const auto& p = defense_turns[(std::max<size_t>(1, nth) - 1) % defense_turns.size()];
                     want = p[static_cast<size_t>(std::max<int>(1, dq->hit) - 1) % p.size()];
+                }
+                if (!hero_low.empty()) {
+                    size_t nth = 0;
+                    for (auto& [t, enemy] : enemy_turn) if (enemy && t <= dq->turn) ++nth;
+                    const bool low = !hero_dead.count(dq->turn) && hero_of_spot(dq->spot).find(hero_low[(std::max<size_t>(1, nth) - 1) % hero_low.size()]) != std::string::npos;
+                    want = low ? "fail" : "dodge";
                 }
                 dr.result = defense_of(want, dq->jumpable != 0);
                 double at = now_s();
