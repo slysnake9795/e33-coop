@@ -745,7 +745,7 @@ void handle(Peer& p, proto::Message& m)
 // « Tour de X » / « À vous de jouer » au début du tour d'un héros ; effacé pendant les tours ennemis.
 void turn_indicator(const proto::Unit& u)
 {
-    if (u.kind != proto::ActorKind::Hero) { ui::clear_status("turn"); return; }
+    if (u.kind != proto::ActorKind::Hero || s.alone) { ui::clear_status("turn"); return; }
     const uint8_t owner = owner_of_spot(u.spot);
     if (owner == s.my_player_id) ui::set_status("turn", "your_turn");
     else ui::set_status("turn", "turn_of", {player_name(owner)});
@@ -879,6 +879,7 @@ void reload_options() { s.options_dirty = true; }
 
 Role role() { return s.role; }
 bool active() { return s.role != Role::Solo; }
+bool alone() { return s.role == Role::Host && s.alone; }
 int connected_players()
 {
     if (s.role == Role::Client) return s.accepted && !s.rejected ? 1 : 0;
@@ -1083,11 +1084,21 @@ void coopsave_init(bool host)
     coopsave::init(host, [](const char* c, int n) { s.counters[c] += n; }, become);
 }
 
+// The host's messages in a file, for the stand-in player of the tests. Not while nobody can join.
+void open_recorder()
+{
+    static bool open = false;
+    if (open) return;
+    open = true;
+    s.recorder.open(ue::to_utf8((std::filesystem::path(launch_args().run_dir) / (s.role == Role::Host ? L"recording-host.jsonl" : L"recording-client.jsonl")).wstring()));
+}
+
 // Rôle décidé (option de lancement, ou en jeu en mode neutre) : modules initialisés pour ce rôle, hooks abonnés une
 // fois. En mode neutre, les hooks du coop ne sont abonnés qu'ici (partie solo sans session : rien d'accroché).
-void start_session(Role r, const char* why)
+void start_session(Role r, const char* why, bool alone)
 {
     s.role = r;
+    s.alone = alone;
     s.my_player_id = 0;
     s.runtime_session = s.neutral;
     if (r == Role::Client && s.neutral) s.want_join = true;   // en jeu, un client rejoint toujours la partie de l'hôte
@@ -1095,18 +1106,14 @@ void start_session(Role r, const char* why)
         const std::string pn = s.steam && net::steam::loaded() ? net::steam::persona_name() : std::string();
         s.my_name = !pn.empty() ? pn : r == Role::Host ? "Hôte" : "Joueur";
     }
-    static bool recorder_open = false;
-    if (!recorder_open) {
-        recorder_open = true;
-        s.recorder.open(ue::to_utf8((std::filesystem::path(launch_args().run_dir) / (r == Role::Host ? L"recording-host.jsonl" : L"recording-client.jsonl")).wstring()));
-    }
+    if (!alone) open_recorder();
     log().set_role(r == Role::Host ? "host" : "client");
 
     std::string mods = "[";
     for (auto& m : s.gameplay_mods) { if (mods.size() > 1) mods += ","; mods += "\"" + json_escape(m) + "\""; }
     log().write("coop_init", JsonObj().add("role", r == Role::Host ? "host" : "client").add("local", s.transport ? s.transport->local_address() : std::string("steam (pending)"))
                                  .add("game_build", s.game_build).add("mod_version", kModVersion).add("duo_parry", s.duo_parry).raw("gameplay_mods", mods + "]")
-                                 .add("why", why ? why : "").add("runtime", s.runtime_session));
+                                 .add("why", why ? why : "").add("runtime", s.runtime_session).add("alone", alone));
 
     if (r == Role::Client && !s.steam) connect_to_host(ue::to_utf8(arg(L"e33connect")));
     explore::Net net;
@@ -1177,7 +1184,7 @@ void init()
     if (r == L"host") role = Role::Host;
     else if (r == L"client") role = Role::Client;
     // En test sans rôle : solo pur, comme avant (aucune lecture, aucun hook).
-    if (role == Role::Solo && cmdline::test_mode()) return;
+    if (role == Role::Solo && cmdline::test_mode() && arg(L"e33solo") != L"1") return;   // -e33solo=1: as in normal play, without F7
 
     read_settings();
     update::init();

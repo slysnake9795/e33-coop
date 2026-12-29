@@ -410,6 +410,7 @@ struct State {
     bool runtime_session = false;                          // session ouverte en jeu : retour au mode neutre à la fin
     bool hooks_subscribed = false;
     std::map<std::string, uint8_t> owner_overrides_arg;    // -e33owners (rétabli au retour au mode neutre)
+    bool alone = false;                                    // hôte dès la partie chargée, pour les effets du mod : aucun lobby avant F7
     bool invite_on_ready = false;                          // hôte ouvert par F7 : fenêtre d'invitation dès le lobby prêt
     uint64_t pending_lobby = 0;                            // invitation acceptée en pleine partie : rejointe au menu principal
     bool cmdline_lobby_used = false;
@@ -502,7 +503,8 @@ void connect_to_host(const std::string& addr);
 void apply_options();
 void read_settings();
 void coopsave_init(bool host);
-void start_session(Role r, const char* why);
+void start_session(Role r, const char* why, bool alone = false);   // alone: no lobby and nobody can join until F7
+void open_recorder();
 bool on_game_thread();
 UObject* script_caller(HookCtx& ctx, UFunction** node_out = nullptr);
 bool setup_window();

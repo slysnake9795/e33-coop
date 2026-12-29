@@ -336,7 +336,7 @@ void taunt_end(const char* why)
 
 void taunt_start()
 {
-    const int owner = coop::detail::owner_of_spot(g.actor), to = taunt_target(team(), owner);
+    const int owner = coop::detail::owner_of_spot(g.actor), to = taunt_target(team(), owner, g.actor);
     log().write("hs_taunt", JsonObj().add("on", to >= 0).add("by", g.actor).add("owner", owner).add("to", to), turn());
     if (to < 0) return;
     g.taunter = g.actor;
@@ -361,7 +361,7 @@ void retarget(HookCtx& ctx, UFunction* f, const wchar_t* out, const char* name)
         fr = prev;
     }
     // Decided only here, where both PCs do the same thing at the same moment of the fight.
-    const int spot = keep_target(team(), g.taunt_to, g.taunt_owner);
+    const int spot = keep_target(team(), g.taunt_to, g.taunt_owner, g.taunter);
     UObject* to = game::find_unit(true, spot);
     if (to && spot != g.taunt_to) {
         log().write("hs_taunt_moved", JsonObj().add("from", g.taunt_to).add("to", spot), turn());
@@ -706,7 +706,7 @@ void stains_spent(UObject* hero)
 
 void test_sure_crits(const std::vector<std::string>& skills) { g_sure_crits = skills; }
 
-int taunted_spot() { return on() && g.taunter >= 0 ? keep_target(team(), g.taunt_to, g.taunt_owner) : -1; }
+int taunted_spot() { return on() && g.taunter >= 0 ? keep_target(team(), g.taunt_to, g.taunt_owner, g.taunter) : -1; }
 
 void tick()
 {

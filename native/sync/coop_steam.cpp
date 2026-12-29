@@ -61,6 +61,20 @@ void steam_tick()
     }
     const bool f7 = key_pressed(VK_F7, s.f7_down);
     if (s.role == Role::Solo) { neutral_steam(f7); return; }   // mode neutre : rôle décidé ici
+    if (s.role == Role::Host && s.alone) {   // nobody has been let in yet
+        if (const uint64_t req = net::steam::take_join_request()) {   // as in neutral_steam: joined at the main menu
+            s.pending_lobby = req;
+            ui::toast("invite_in_game", {}, 10.0);
+            log().write("coop_invite_pending", JsonObj().add("lobby", std::to_string(req)));
+        }
+        if (!f7 || s.ended) return;
+        if (game::in_battle()) { ui::toast("open_not_in_battle", {}, 6.0); return; }
+        s.alone = false;
+        s.invite_on_ready = true;
+        open_recorder();
+        bump("coop_opened");
+        log().write("coop_opened_by_f7", JsonObj());
+    }
     if (s.role == Role::Host) {
         if (s.lobby.state == net::steam::LobbyState::None) net::steam::create_lobby(s.lobby, kModVersion, proto::kProtocolVersion);
         if (s.lobby.state == net::steam::LobbyState::Ready && !s.lobby_announced) {
@@ -195,7 +209,11 @@ void neutral_steam(bool f7)
         start_session(Role::Host, "F7");
         s.invite_on_ready = true;
         bump("coop_opened");
+        return;
     }
+    // The skills' effects, the helpers of bosses and the duels for two are on in every game, also before F7 (Dan's choice, 2026-12-29): this
+    // player is the host of a game that nobody can see or join yet.
+    if (s.in_world && !game::in_battle()) start_session(Role::Host, "game loaded", true);
 }
 
 // Session ouverte en jeu terminée, joueur revenu au menu principal : tout ce qui dépend du rôle est remis à zéro. Les
@@ -246,7 +264,7 @@ void back_to_neutral(const char* why)
     s.lobby = {};
     s.lobby_announced = s.lobby_error_shown = false;
     s.next_punch = 0;
-    s.invite_on_ready = false;
+    s.invite_on_ready = s.alone = false;
     s.keys_shown = false;
     s.in_world = false;
     for (const char* slot : {"turn", "pause", "wait", "waited", "peer", "keys", "invite"}) ui::clear_status(slot);

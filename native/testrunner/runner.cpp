@@ -13,6 +13,7 @@
 #include <sstream>
 #include <vector>
 
+#include "../common/cmdline.hpp"
 #include "../common/jsonlog.hpp"
 #include "../common/minijson.hpp"
 #include "../hooks/game.hpp"
@@ -2042,6 +2043,7 @@ void tick(float dt)
             break;
         }
         if (coop::connected_players() < g.sc.wait_players) break;
+        if (cmdline::arg(L"e33solo") == L"1" && !coop::active() && g.phase_t < 30.0) break;   // the mod turns itself on once the save is loaded
         if (!game::trigger_battle(g.sc.encounter, g.sc.battle_party.empty() ? g.sc.party : g.sc.battle_party, err)) { fail("trigger_battle: " + err); return; }
         set_phase(Phase::WaitBattle);
         break;

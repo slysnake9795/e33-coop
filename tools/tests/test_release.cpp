@@ -262,6 +262,8 @@ static void test_hero_skills()
     CHECK(taunt_target(t, 1) == -1);
     t[1].alive = t[2].alive = true; t[1].hp = 160;
     CHECK(taunt_target(t, 1) == 1 && taunt_target({}, 1) == -1);
+    for (auto& h : t) h.owner = 0;   // nobody has joined: another hero than Lune (0)
+    CHECK(taunt_target(t, 0, 0) == 3 && taunt_target(t, 0, 3) == 0 && taunt_target(t, 0) == -1);
     {   // a running taunt stays on its hero, also with less health than the other; down or gone: the other one
         std::vector<Hero> k = {{0, 1, true, 100}, {1, 0, true, 10}, {2, 1, true, 100}, {3, 0, true, 90}};
         CHECK(keep_target(k, 1, 1) == 1);
