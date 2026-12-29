@@ -1182,9 +1182,9 @@ void subscribe()
 
     // Vérification de parade : le contexte est le composant de stats du DÉFENSEUR.
     if (!g.sc.pictos.empty()) {
-        // InitBattleGear : classe exacte jamais relevée, les deux possibles sont essayées (l'autre donne une ligne hook_error).
+        // Seulement sur le composant de stats. Une fonction qui n'existe pas (BattleChar:InitBattleGear, avant le 2026-12-29) est
+        // recherchée chaque seconde dans tous les objets du jeu : plantage dans cette recherche au tour 14.
         bus.post_first(fn(game::path::Stats, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ue::component_owner(ctx.Context), "gear"); });
-        bus.post_first(fn(game::path::BattleChar, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ctx.Context, "gear"); });
     }
     bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         if (g.phase != Phase::Battle) return;

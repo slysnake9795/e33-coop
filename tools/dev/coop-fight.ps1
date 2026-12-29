@@ -121,7 +121,9 @@ function Read-Status([string]$text) {
 try { Add-Type -Namespace E33 -Name Idle -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct LII { public uint cbSize; public uint dwTime; } [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII p); public static uint Last() { LII l = new LII(); l.cbSize = 8; GetLastInputInfo(ref l); return l.dwTime; }' } catch { }
 function Get-LastInput { try { [E33.Idle]::Last() } catch { 0 } }
 
+$hostCrashed = $false
 foreach ($stage in $Stages.Split(",")) {
+    if ($hostCrashed) { Write-Host "Stage '$stage' skipped: the host's launch crashed, there is no full fight to replay."; continue }
     $dir = Join-Path $batch $stage
     New-Item -ItemType Directory -Force $dir | Out-Null
     $isHost = $stage -like "host*"
@@ -249,6 +251,7 @@ foreach ($stage in $Stages.Split(",")) {
     while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; if ($peer) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }; exit 1 }
     if ($isHost) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+    $gameDir = if ($game.Path) { Split-Path $game.Path }
     $input0 = Get-LastInput
     $touched = @()
     while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {
@@ -260,6 +263,14 @@ foreach ($stage in $Stages.Split(",")) {
     Start-Sleep 8   # let Steam notice that the game has closed, and the fake player finish its file
     if (-not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
     $res = Join-Path $dir "result.json"
+    if (-not (Test-Path $res)) {
+        # A crash: the game's crash file goes in the zip too.
+        if (-not $gameDir) { $gameDir = Join-Path (Split-Path $SteamExe) "steamapps\common\Expedition 33\Sandfall\Binaries\Win64" }
+        $dmp = @(Get-ChildItem (Join-Path $gameDir "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
+        $dmp | ForEach-Object { Copy-Item $_.FullName $dir }
+        Write-Host "   crash files copied: $($dmp.Count)"
+        if ($isHost -and ($Weak -or $Pictos)) { $hostCrashed = $true }
+    }
     Write-Host ("Stage '$stage' done. " + $(if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "No result written (crash, freeze or timeout)." }))
     if ($Popup) {
         [IO.File]::WriteAllText((Join-Path $dir "input.txt"), ($touched -join "`r`n"))
@@ -322,7 +333,7 @@ foreach ($stage in $Stages.Split(",")) {
 # Hits per enemy turn, stage by stage.
 $count = @{}
 foreach ($stage in $Stages.Split(",")) {
-    $log = Get-ChildItem (Join-Path $batch $stage) -Filter "e33coop-*.jsonl" | Select-Object -First 1
+    $log = Get-ChildItem (Join-Path $batch $stage) -Filter "e33coop-*.jsonl" -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $log) { continue }
     foreach ($m in (Select-String -Path $log.FullName -Pattern '"ev":"coop_enemy_hit","turn":(\d+)')) {
         $t = [int]$m.Matches[0].Groups[1].Value
