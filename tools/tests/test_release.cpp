@@ -6,6 +6,7 @@
 #include <string>
 
 #include "../../native/common/balance.hpp"
+#include "../../native/common/skills.hpp"
 #include "../../native/common/release.hpp"
 
 using namespace e33::release;
@@ -59,18 +60,24 @@ static void test_balance()
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
     CHECK(normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier"});
     for (const char* e : {"MM_MirrorRenoir", "Petank_Blue", "SI_Mime*1", "GO_LusterAlpha", "Merchant_SeaCliff", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
-    CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "GO_Goblu").empty());
+    CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Eveque*1").empty());
     CHECK(extra_for(r, "SM_Portier*1", false, true).empty() && extra_for(r, "SM_Portier*1", true, false).size() == 1);
-    CHECK(extra_for(r, "GO_Goblu", false, true) == V{"GO_Bruler"} && extra_for(r, "GO_Goblu", true, false).empty());
+    CHECK(extra_for(r, "SM_Eveque*1", false, true) == V{"SM_Lancelier"} && extra_for(r, "SM_Eveque*1", true, false).empty() && normal(r, "GO_Goblu").empty());
     CHECK((extra_for(r, "GO_Bourgeon*1", false, true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
     for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, false, true).size() == 3 && extra_for(r, e, true, false).empty());
     CHECK(normal(r, "RE_OrphelinAlpha") == V{"SC_Hexga"});
     std::vector<std::string> mimes;
     for (const char* e : {"SM_Mime*1", "GO_Mime*1", "AS_Mime*1", "EN_Mime*1", "YF_Mime*1"}) { const V x = extra_for(r, e, false, true); CHECK(x.size() == 1 && std::find(mimes.begin(), mimes.end(), x[0]) == mimes.end()); mimes.push_back(x[0]); }
     CHECK((normal(sent, "SC_LampMaster") == V{"SC_Hexga", "SC_CultistHeavy", "SC_CultistFlying"}));
-    const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra SC_LampMaster = SC_Hexga, SC_Rocher\nextra GO_Goblu = none", defaults(), &bad)));
-    CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "GO_Goblu").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester"}));
+    const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra SC_LampMaster = SC_Hexga, SC_Rocher\nextra SM_Eveque*1 = none", defaults(), &bad)));
+    CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "SM_Eveque*1").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester"}));
     CHECK((*find(own, "normal", "X", true) == Change{5, 10, 5}) && (*find(own, "boss", "X", true) == Change{15, 10, 10}) && (*find(own, "boss", "X") == Change{25, 15, 15}) && !find(own, "", "X", true) && (*find(own, "normal", "X") == Change{15, 10, 10}));
+    CHECK(r.skills && sent.skills && !from_host("boss 1 1 1").skills && !from_host(text(parse("skills off", defaults()))).skills);
+    using e33::skills::Skill; using e33::skills::goblu_skill;
+    CHECK(goblu_skill({"ReceiveDamage", "PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "JumpAttackActionEvent"}) == Skill::Jumps);
+    CHECK(goblu_skill({"ExecuteUbergraph_SEQ_Goblu_2hitCombo_DirectorBP", "BP_jRPG_Enemy_Battle_Goblu_Event_1"}) == Skill::Punches && goblu_skill({"SEQ_Goblu_4HitCombo_DirectorBP_C"}) == Skill::Punches);
+    CHECK(goblu_skill({"SEQ_Goblu_3AoECombo_DirectorBP_C"}) == Skill::Jumps && goblu_skill({"SEQ_Goblu_BigHit_DirectorBP_C"}) == Skill::Slam);
+    CHECK(goblu_skill({"PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu"}) == Skill::Unknown && goblu_skill({}) == Skill::Unknown);
     for (size_t i = 1; i < std::size(kExtra); ++i) CHECK(kExtra[i - 1].first < kExtra[i].first);
     const std::vector<Standing> boss{{0, 0, 300}};
     CHECK(!stands_well({100, 0, 50}, boss) && !stands_well({50000, 0, 50}, boss) && stands_well({0, 500, 50}, boss));

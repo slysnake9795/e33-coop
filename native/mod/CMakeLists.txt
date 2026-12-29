@@ -34,6 +34,7 @@ add_library(${TARGET} SHARED
     ../sync/presence.cpp
     ../sync/four.cpp
     ../sync/balance.cpp
+    ../sync/skills.cpp
     ../sync/update.cpp
     ../protocol/messages.cpp
     ../net/link.cpp

@@ -561,7 +561,6 @@ inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     // Act 1
     {"SM_Eveque*1", "SM_Lancelier"},
     {"SM_Eveque_ShieldTutorial*1", "SM_Lancelier"},   // the same boss with the game's tutorials on
-    {"GO_Goblu", "GO_Bruler"},                        // may call in Lusters (its fight loads them), not seen yet
     {"AS_PotatoBag_Boss", "AS_PotatoBag_Ranger AS_PotatoBag_Mage"},
     // EN_Francois: alone on purpose
     {"SC_LampMaster", "SC_Hexga SC_CultistHeavy SC_CultistFlying"},

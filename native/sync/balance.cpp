@@ -183,10 +183,12 @@ constexpr const char* kTemplate =
     "# mixed = 5, 10, 5\r\n"
     "# mixed_boss = 15, 10, 10\r\n"
     "# No extra enemy, or other ones (three at most), in one fight:\r\n"
-    "# extra GO_Goblu = none\r\n"
+    "# extra SM_Eveque*1 = none\r\n"
     "# extra SC_LampMaster = SC_Hexga, SC_CultistHeavy\r\n"
     "# No extra enemies:\r\n"
     "# extra off\r\n"
+    "# Goblu's own skills as in the game:\r\n"
+    "# skills off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 
@@ -218,6 +220,7 @@ void load()
 } // namespace
 
 const std::string& mine() { return g_text; }
+bool skills_on() { return g_now.on && g_now.skills; }
 
 void init(HookBus& bus)
 {
