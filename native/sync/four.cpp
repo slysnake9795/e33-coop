@@ -3,7 +3,8 @@
 //  - the party (a variable of the characters manager) and the team menu (two constants too);
 //  - the arenas have three places: the fourth is put past the end of the line that the other three form;
 //  - the overview camera is framed for three: moved to the middle of the four and back;
-//  - so are the cameras of the enemies' attacks (each attack brings its own): opened wider when they show the other three but not the fourth.
+//  - so are the cameras of the enemies' attacks (each attack brings its own): opened wider when they show the other three but not the fourth;
+//  - the group counter's sequence has three actors that carry the heroes to the enemy: the fourth rides along with one of them, next to it.
 // If a constant isn't where it is expected (game update, another mod that changes the party size), nothing is touched and the game keeps three.
 #include "four.hpp"
 #include <algorithm>
@@ -258,6 +259,105 @@ void attack_camera_tick(double dt)
     set_width(actor_now, s, s.wider);
 }
 
+// --- Group counter ------------------------------------------------------------------------
+// Skill_AOECounter_V1 attaches the countering heroes, in the order of the battle manager's list, to three actors of its own. The fourth finds
+// none: it does its attack and its damage counts, but it stays at its own place, out of the picture. Once the other three are attached, it is
+// put past one end of their line, attached to the same actor as the hero at that end. When the sequence is over its actors go away, which lets
+// all four go, and the game walks every hero back to its place.
+bool g_counter = false, g_counter_placed = false;
+bool g_check_back = false;
+
+UObject* carrier(UObject* hero)
+{
+    ue::Call c(hero, STR("GetAttachParentActor"));
+    return c && c.invoke() ? c.out_object(STR("ReturnValue")) : nullptr;
+}
+
+// How many times wider the current shot would have to be to show this point; a big number if it is behind the camera.
+double shot_needs(const double cam[3], const double rot[3], double fov, const double p[3])
+{
+    constexpr double rad = 3.14159265358979 / 180;
+    const double x = p[0] - cam[0], y = p[1] - cam[1], z = p[2] - cam[2];
+    const double cp = std::cos(rot[0] * rad), sp = std::sin(rot[0] * rad), cy = std::cos(rot[1] * rad), sy = std::sin(rot[1] * rad);
+    const double ahead = (x * cy + y * sy) * cp + z * sp;
+    return ahead < 50 ? 1000 : (std::fabs(y * cy - x * sy) + kBody) / ahead / std::tan(fov * rad / 2) / kEdge;
+}
+
+void group_counter_tick()
+{
+    UObject* bm = g_places.size() == static_cast<size_t>(kHeroes) && game::in_battle() ? game::battle_manager() : nullptr;
+    if (!bm || !ue::get_bool(bm, STR("HasActiveCounterAttack"))) {
+        g_check_back = g_check_back || g_counter;
+        g_counter = g_counter_placed = false;
+        return;
+    }
+    if (g_counter_placed) return;
+    std::vector<UObject*> heroes;
+    for (UObject* st : ue::get_object_array(bm, STR("CurrentlyCounteringCharacters"))) heroes.push_back(st ? ue::component_owner(st) : nullptr);
+    if (heroes.size() != static_cast<size_t>(kHeroes) || std::count(heroes.begin(), heroes.end(), nullptr)) return;
+    UObject* by[kGameHeroes]{};
+    double at[kHeroes][3]{};
+    for (int i = 0; i < kHeroes; ++i) if (!game::location(heroes[i], at[i])) return;
+    for (int i = 0; i < kGameHeroes; ++i) if (!(by[i] = carrier(heroes[i]))) return;   // not yet: looked at again in the next frame
+    g_counter_placed = true;
+    UObject* own = carrier(heroes[3]);
+    if (own && std::find(std::begin(by), std::end(by), own) == std::end(by)) return;   // already has one of its own (game update, another mod)
+    int a = 0, b = 1;   // ends of the line
+    double best = -1;
+    for (int i = 0; i < kGameHeroes; ++i)
+        for (int k = i + 1; k < kGameHeroes; ++k)
+            if (const double d = std::hypot(at[i][0] - at[k][0], at[i][1] - at[k][1]); d > best) { best = d; a = i; b = k; }
+    if (best < 1) { log().write("four_counter", JsonObj().add("err", "no line").add("length", best)); return; }
+    // The end that the shot shows best; without a shot, the one closer to where the fourth hero comes from.
+    UObject* cm = ue::get_object(game::controller(), STR("PlayerCameraManager"));
+    double cam[3]{}, rot[3]{}, fov = 0;
+    ue::Call gf(cm, STR("GetFOVAngle"));
+    if (gf && gf.invoke()) fov = gf.out_double(STR("ReturnValue"), 0);
+    const bool shot = fov > 5 && fov < 170 && call_vector(cm, STR("GetCameraLocation"), cam) && call_vector(cm, STR("GetCameraRotation"), rot);
+    int to = a;
+    double place[3]{}, score = 0;
+    for (int end : {a, b}) {
+        const int from = end == a ? b : a;
+        double p[3]{};
+        for (int i = 0; i < 3; ++i) p[i] = at[end][i] + (i < 2 ? (at[end][i] - at[from][i]) / 2 : 0);   // one gap further
+        const double sc = shot ? shot_needs(cam, rot, fov, p) : std::hypot(p[0] - at[3][0], p[1] - at[3][1]);
+        if (end == a || sc < score) { to = end; score = sc; std::copy_n(p, 3, place); }
+    }
+    double turned[3]{};
+    ue::Call gr(heroes[to], STR("K2_GetActorRotation"));
+    const bool have_rot = gr && gr.invoke() && gr.param_size(STR("ReturnValue")) == 24;
+    if (have_rot) std::copy_n(static_cast<const double*>(gr.param_ptr(STR("ReturnValue"))), 3, turned);
+    ue::Call mv(heroes[3], STR("K2_SetActorLocationAndRotation"));
+    const bool moved = have_rot && mv && mv.param_size(STR("NewLocation")) == 24 && mv.param_size(STR("NewRotation")) == 24
+        && mv.set_raw(STR("NewLocation"), place).set_raw(STR("NewRotation"), turned).set_bool(STR("bSweep"), false).set_bool(STR("bTeleport"), true).invoke();
+    bool attached = false;
+    if (moved) {
+        constexpr int kKeepWorld = 1;
+        ue::Call at_to(heroes[3], STR("K2_AttachToActor"));
+        if (at_to) at_to.set_object(STR("ParentActor"), by[to]).set_int(STR("LocationRule"), kKeepWorld).set_int(STR("RotationRule"), kKeepWorld)
+                       .set_int(STR("ScaleRule"), kKeepWorld).invoke();
+        attached = carrier(heroes[3]) == by[to];
+    }
+    g_counter = attached;
+    log().write("four_counter", JsonObj().add("hero", game::hardcoded_name(heroes[3])).add("next_to", game::hardcoded_name(heroes[to])).add("moved", moved)
+                                    .add("attached", attached).add("had", own != nullptr).add("shot", shot).add("score", score).add("line", best)
+                                    .add("from_x", at[3][0]).add("from_y", at[3][1]).add("x", place[0]).add("y", place[1]).add("z", place[2]));
+}
+
+// After a group counter with four, at the next turn: is every hero back at its place, and free of the sequence's actors?
+void counter_back_check()
+{
+    if (!g_check_back) return;
+    g_check_back = false;
+    for (UObject* h : game::players()) {
+        double p[3]{};
+        const auto it = g_places.find(game::spot(h));
+        if (it == g_places.end() || !game::location(h, p)) continue;
+        log().write("four_counter_back", JsonObj().add("spot", game::spot(h)).add("off", std::hypot(p[0] - it->second[4], p[1] - it->second[5]))
+                                             .add("held", carrier(h) != nullptr));
+    }
+}
+
 } // namespace
 
 void init(HookBus& bus)
@@ -304,7 +404,7 @@ void init(HookBus& bus)
         g_places[*spot] = now;
         log().write("four_place", JsonObj().add("x", now[4]).add("y", now[5]).add("z", now[6]).add("gap", best / 2));
     });
-    bus.pre(fn(game::path::BattleMgr, L"StartCharacterTurn"), [](HookCtx&, UFunction*) { frame_overview_camera(); });
+    bus.pre(fn(game::path::BattleMgr, L"StartCharacterTurn"), [](HookCtx&, UFunction*) { frame_overview_camera(); counter_back_check(); });
 }
 
 int raise_team_menu()
@@ -317,6 +417,7 @@ int raise_team_menu()
 void tick(double dt)
 {
     if (!g_wanted) return;
+    group_counter_tick();   // before the camera, which then sees the fourth hero at its new place
     attack_camera_tick(dt);
     static double wait = 0;
     static int menu_misses = 0;
