@@ -26,6 +26,7 @@ param(
     [string]$Moves = "parry:parry,parry:fail,fail:parry,dodge:fail,fail:dodge,parry:dodge,dodge:parry,dodge:dodge",   # the next one comes after a group attack
     [string]$GroupEncounter = "MM_MirrorRenoir",
     [int]$GroupTurns = 60,
+    [string]$BossHP = "",      # -Balance: "Goblu:5:45,Goblu:12:20" holds that enemy at 45 % of its real health from turn 5, at 20 % from turn 12: for a boss's phases
     [string]$LowPlan = "-,Sciel:30,Maelle:80,-,Sciel:30,Lune:80,Frey:1,-,Lune:55,Maelle:1,Frey:80,-",
     [int]$PartFlip = 8,        # -Gauntlet: turn from which one weak point is switched off on the joining side
     # -Gauntlet: turn:unit:status:stacks:turns:source (H0 Lune, H1 Maelle, H2 Gustave, H3 Sciel, E0 Portier, E1, E2), on both sides.
@@ -240,7 +241,8 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
-        if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[[int]($stage -like "boss2*")]; $sc.Remove("target_hero") }
+        if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[[int]($stage -like "boss2*")]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
+        if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         if ($isHost) {
             # The host goes further than the joining player, so that the recording never ends first.
             $sc.max_turns = $limit + 3; $sc.wait_players = 1
@@ -319,6 +321,18 @@ try {
         $in = @(); if ($turns) { $in = @($turns[0].data.state.players) }
         Write-Host "   $(if ($in.Count -eq 4) { 'OK ' } else { 'BAD' }) $($in.Count) of 4 heroes in the fight, $($turns.Count) turns"
         if ($Balance -and $turns) { $foes = @($turns[0].data.state.enemies); Write-Host "   $($foes.Count) enemies in the fight: $(($foes | ForEach-Object { $_.name }) -join ', ')"; foreach ($f in $foes) { Write-Host "   $($f.name): $(@($turns | Where-Object { $_.data.actor -eq $f.name }).Count) turns" } }
+        # Who joined the fight later, and a boss's phases.
+        if ($Balance -and $turns) {
+            $seen = @($turns[0].data.state.enemies | ForEach-Object { "$($_.name):$($_.spot)" })
+            foreach ($t in $turns) { foreach ($f in @($t.data.state.enemies)) { if ($seen -notcontains "$($f.name):$($f.spot)") { $seen += "$($f.name):$($f.spot)"; Write-Host "   joined the fight, turn $($t.turn): $($f.name) at place $($f.spot)" } } }
+            $phase = ""
+            foreach ($e in @(& $ev '"ev":"coop_enemy_state".*"CurrentPhase"')) {
+                $m = [regex]::Matches(($e | ConvertTo-Json -Depth 12 -Compress), '"(CurrentPhase|EnterPhase2|EnterPhase3|AlreadySummoned|AlliesAlive)":\s*(-?[0-9]+)')
+                $now = @($m | ForEach-Object { "$($_.Groups[1].Value) $($_.Groups[2].Value)" }) -join ", "
+                if ($now -ne $phase) { $phase = $now; Write-Host "   boss phase, turn $($e.turn): $now" }
+            }
+        }
+        foreach ($b in @(& $ev '"ev":"balance_summon"')) { Write-Host "   $(if ($b.data.got -ge 0) { 'OK ' } else { 'BAD' }) called in: $($b.data.enemy) wanted place $($b.data.asked), got $($b.data.got)" }
         $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.data.actor })   # not by turn: a skipped turn is logged after the next one started
         foreach ($h in $in) {
             $all = @($turns | Where-Object { $_.data.actor -eq $h.name })

@@ -102,6 +102,9 @@ struct Scenario {
     json::Value expect;
     bool immortal_heroes = false;         // héros soignés à chaque début de tour : combats longs contre un boss
     std::vector<std::pair<int, double>> enemy_hp;   // [{"turn": n, "pct": 60}] : PV des ennemis ramenés à n % au tour n (phases d'un boss)
+    // Same with "enemy": "Goblu" (part of the class name): only that enemy, held at n % at the start of every turn from there on, also with heal_enemies.
+    struct HoldHP { int turn = 1; double pct = 100; std::string enemy; };
+    std::vector<HoldHP> hold_hp;
     struct EnemySet { int turn = 1; std::vector<std::pair<std::string, int64_t>> fields; std::string buff; };
     // [{"turn": n, "unit": "E0", "buff": "Burn", "stacks": 3, "turns": 5, "source": "H2", "do": "add"}] : statut ajouté (add), retiré
     // (remove) ou faussé (edit : cumuls, durée, source), au premier tour d'un héros à partir de n.  "wait": true: see status_ready.
@@ -339,8 +342,13 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.hero_hp = v["hero_hp"].as_number(0);
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
         s.tutorial_hold.push_back({static_cast<int>(v["tutorial_hold"][i]["n"].as_int(1)), v["tutorial_hold"][i]["s"].as_number(20)});
-    for (size_t i = 0; i < v["enemy_hp"].size(); ++i)
-        s.enemy_hp.push_back({static_cast<int>(v["enemy_hp"][i]["turn"].as_int(1)), v["enemy_hp"][i]["pct"].as_number(100)});
+    for (size_t i = 0; i < v["enemy_hp"].size(); ++i) {
+        const int turn = static_cast<int>(v["enemy_hp"][i]["turn"].as_int(1));
+        const double pct = v["enemy_hp"][i]["pct"].as_number(100);
+        const std::string enemy = v["enemy_hp"][i]["enemy"].as_string();
+        if (enemy.empty()) s.enemy_hp.push_back({turn, pct});
+        else s.hold_hp.push_back({turn, pct, enemy});
+    }
     s.join = v["join"].as_bool(false);
     s.new_game = v["new_game"].as_bool(false);
     s.host_copy = v["host_copy"].as_bool(false);
@@ -897,7 +905,13 @@ void heal_enemy(UObject* e, bool turn_start)
 {
     if (!g.sc.heal_enemies || g.phase != Phase::Battle || !e || game::is_player(e) || game::is_dead_fast(e)) return;
     UObject* st = game::stats(e);
-    const double want = game::max_hp(e) * std::max(1.0, g.sc.enemy_hp_x), hp = ue::get_double(st, STR("CurrentHP"));
+    double times = std::max(1.0, g.sc.enemy_hp_x);
+    for (const auto& h : g.sc.hold_hp) {
+        if (g.turn < h.turn || game::char_class(e).find(h.enemy) == std::string::npos) continue;
+        if (!turn_start) return;
+        times = h.pct / 100.0;   // the last one that has begun counts
+    }
+    const double want = game::max_hp(e) * times, hp = ue::get_double(st, STR("CurrentHP"));
     if (want <= 0 || (!turn_start && hp >= want * 0.5)) return;
     if (hp != want) log().write("tr_enemy_heal", JsonObj().add("enemy", game::char_class(e)).add("spot", game::spot(e)).add("turn_start", turn_start)
                                                      .add("hp", hp).add("to", want).add("lost", want - hp), g.turn);
