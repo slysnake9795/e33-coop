@@ -63,6 +63,8 @@ static void test_balance()
     CHECK(extra_for(r, "SM_Portier*1", false, true).empty() && extra_for(r, "SM_Portier*1", true, false).size() == 1);
     CHECK(extra_for(r, "GO_Goblu", false, true) == V{"GO_Bruler"} && extra_for(r, "GO_Goblu", true, false).empty());
     CHECK((extra_for(r, "GO_Bourgeon*1", false, true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
+    for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, false, true).size() == 3 && extra_for(r, e, true, false).empty());
+    CHECK(normal(r, "RE_OrphelinAlpha") == V{"SC_Hexga"});
     CHECK((normal(sent, "SC_LampMaster") == V{"SC_Hexga", "SC_CultistHeavy", "SC_CultistFlying"}));
     const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra SC_LampMaster = SC_Hexga, SC_Rocher\nextra GO_Goblu = none", defaults(), &bad)));
     CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "GO_Goblu").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester"}));

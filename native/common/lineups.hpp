@@ -569,6 +569,12 @@ inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     {"GO_Bourgeon*1", "GO_Luster"},
     {"QUEST_GrownBourgeon", "GO_Luster GO_Demineur"},
     {"YF_GlaiseBoss*1", "YF_Jar YF_Potier"},
+    // Act 1, Chromatic: harder than most bosses, always four enemies (the Orphelins are three on their own)
+    {"SM_Lancelier_Alpha", "SM_Portier SM_Abbest SM_Volester"},
+    {"FB_TroubadourAlpha", "GO_Cruler GO_Bruler GO_Demineur"},
+    {"SM_Abbest_Alpha*1", "SM_Portier SM_Portier GO_Bruler"},
+    {"WM_Bruler_Alpha", "GO_Bourgeon GO_Cruler GO_Demineur"},
+    {"RE_OrphelinAlpha", "SC_Hexga"},
 };
 
 // "" : not a boss with helpers. Several names are separated by a space.
