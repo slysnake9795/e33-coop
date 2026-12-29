@@ -68,7 +68,8 @@ bool load_save_slot(const std::wstring& slot, std::string& err);
 // Nouvelle partie (SaveManager.StartNewGame depuis le menu principal) ; no_autosave : aucune sauvegarde écrite.
 bool start_new_game(bool no_autosave, std::string& err);
 // Déclenche un combat (recette E33 Versus) sur l'arène la plus proche ; party non vide = équipe imposée.
-bool trigger_battle(const std::wstring& encounter, const std::vector<std::wstring>& party, std::string& err);
+// global_id : EnemyGlobalID, sous lequel le jeu note une victoire (marchand) ; vide = combat d'essai.
+bool trigger_battle(const std::wstring& encounter, const std::vector<std::wstring>& party, std::string& err, const std::string& global_id = {});
 // Dernière rencontre / équipe déclenchées par trigger_battle (vide sinon).
 const std::wstring& last_encounter();
 const std::vector<std::wstring>& last_party();
@@ -229,6 +230,11 @@ bool choose_dialogue(int index);
 bool playing_cinematic();
 // Combat d'exploration : paramètres du combat courant (CurrentBattleStartParams du gestionnaire).
 bool battle_params(std::string& encounter, std::string& enemy_global_id, int& engage);
+// This fight's own list of heroes (OverrideParty), in its order. Empty: the team of the exploration.
+std::vector<std::string> battle_party();
+// Before StartBattleNEW: the parameters of the fight that is about to start, and one more hero in its own list.
+bool start_params(RC::Unreal::UnrealScriptFunctionCallableContext& ctx, RC::Unreal::UFunction* fn, std::string& encounter, std::string& enemy_global_id, std::vector<std::string>& heroes);
+bool start_params_add_hero(RC::Unreal::UnrealScriptFunctionCallableContext& ctx, RC::Unreal::UFunction* fn, const std::string& hero);
 // Ennemi du monde par nom d'acteur ; plus proche du pion si name est vide.
 UObject* find_world_enemy(const std::string& name);
 // Client : ennemis de la carte sans détection, poursuite ni combat au contact (le combat vient de l'hôte). Renvoie le nombre traité.

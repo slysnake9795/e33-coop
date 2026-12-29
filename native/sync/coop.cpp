@@ -596,6 +596,7 @@ void handle(Peer& p, proto::Message& m)
             send_roster();
             bump("sessions_accepted");
             if (!s.owner_overrides.empty()) send_to(p, character_owner_map());
+            duel_send_choices(p);
             ui::toast("player_joined", {p.name});
             log().write("session_join", JsonObj().add("player", p.name).add("player_id", static_cast<int>(p.player_id)).add("join", h->join));
             return;
@@ -614,6 +615,7 @@ void handle(Peer& p, proto::Message& m)
         // Demande de combat du client meneur (BattleStart sans n°, D34) : le même ennemi est lancé ici ; l'avis précoce
         // et le BattleStart partent ensuite comme pour un combat de l'hôte.
         if (auto* rq = std::get_if<proto::BattleStart>(&m); rq && rq->battle_id == 0) {
+            if (duel_request(p.player_id, *rq)) return;
             std::string why, err;
             if (p.player_id != explore::pilot()) why = "not_pilot";
             else if (s.battle.active || game::in_battle()) why = "in_battle";
@@ -625,12 +627,18 @@ void handle(Peer& p, proto::Message& m)
                                                             .add("engage", static_cast<int>(rq->engage)).add("started", why.empty()).add("why", why));
             return;
         }
+        if (auto* dh = std::get_if<proto::DuelHero>(&m)) {   // the sender's own choice only
+            duel_choice(p.player_id, dh->hero);
+            publish(proto::DuelHero{p.player_id, dh->hero}, &p);
+            return;
+        }
         if (builds::handle(p.player_id, m)) return;
         if (explore::handle(p.player_id, m)) return;
         if (handle_battle_common(p, m)) return;
         return;
     }
     // Client
+    if (auto* dh = std::get_if<proto::DuelHero>(&m)) { duel_choice(dh->player, dh->hero); return; }
     if (auto* w = std::get_if<proto::Welcome>(&m)) {
         s.accepted = true; s.my_player_id = w->player_id; s.session_id = w->session_id;
         explore::set_player_id(w->player_id);

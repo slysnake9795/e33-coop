@@ -2,7 +2,7 @@
 // One rule per line (or per ';'): "name hp speed attack". Names: boss, mini, normal (kinds of enemy), or one enemy's own name
 // (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "mixed" (normal enemies) and "mixed_boss" (bosses, Elite, Alpha) are for a fight that gets one more enemy
 // (common/lineups.hpp): smaller numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or
-// "none"): another one there, or several enemies. "skills off": bosses' own skills as in the game. "off" anywhere: no change at all.
+// "none"): another one there, or several enemies. "duo off": one hero against a merchant, as in the game. "skills off": bosses' own skills as in the game. "off" anywhere: no change at all.
 #pragma once
 
 #include <algorithm>
@@ -25,12 +25,13 @@ struct Rules {
     std::map<std::string, Change> by_name;
     bool extra = false;                         // one more enemy in the fights of the list
     std::map<std::string, std::string> extra_by_encounter;   // instead of the lists ("none": no extra enemy; several: with a space)
+    bool duo = false;                           // two heroes in merchant fights (sync/duel.cpp)
     bool skills = false;                        // some bosses' own skills do more (sync/skills.cpp)
 };
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -53,6 +54,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.empty()) continue;
         if (w.size() == 1 && w[0] == "off") { base.on = false; return base; }
         if (w.size() == 2 && w[0] == "skills" && (w[1] == "on" || w[1] == "off")) { base.skills = w[1] == "on"; continue; }
+        if (w.size() == 2 && w[0] == "duo" && (w[1] == "on" || w[1] == "off")) { base.duo = w[1] == "on"; continue; }
         if (w[0] == "extra") {
             if (w.size() == 2 && (w[1] == "on" || w[1] == "off")) { base.extra = w[1] == "on"; continue; }
             bool fine = w.size() >= 3 && w.size() <= 5;
@@ -86,6 +88,7 @@ inline std::string text(const Rules& r)
     for (const auto& [n, c] : r.by_name) out += (out.empty() ? "" : ";") + n + " " + num(c.hp) + " " + num(c.speed) + " " + num(c.attack);
     out += out.empty() ? "" : ";";
     out += r.extra ? "extra on" : "extra off";
+    out += r.duo ? ";duo on" : ";duo off";
     out += r.skills ? ";skills on" : ";skills off";
     for (const auto& [enc, e] : r.extra_by_encounter) out += ";extra " + enc + " " + e;
     return out;

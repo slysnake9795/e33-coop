@@ -574,6 +574,12 @@ inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     {"SM_Abbest_Alpha*1", "SM_Portier SM_Portier GO_Bruler"},
     {"WM_Bruler_Alpha", "GO_Bourgeon GO_Cruler GO_Demineur"},
     {"RE_OrphelinAlpha", "SC_Hexga"},
+    // Act 1, merchants: two heroes against them (sync/duel.cpp), a little harder from one to the next
+    {"Merchant_GoblusLair", "Merchant_GestralVillage3_Minions"},          // Noco
+    {"Merchant_GestralVillage1", "AS_PotatoBag_Ranger"},                  // Jujubree
+    {"Merchant_GestralVillage2", "Merchant_GestralVillage3_Minions Merchant_GestralVillage3_Minions"},   // Eesda, an ambush
+    {"Merchant_SeaCliff", "GA_GestralBuff"},                              // Jerijeri
+    {"Merchant_YellowForest", "GA_GestralChad Merchant_GestralVillage3_Minions"},   // Pinabby
     // Act 1, mimes: one Orphelin each, always another one, from small to big. Free for later: RE_OrphelinSpoon_Big
     {"SM_Mime*1", "RE_OrphelinNail"},
     {"GO_Mime*1", "RE_OrphelinSpoon"},

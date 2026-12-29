@@ -182,6 +182,8 @@ void encode_payload(const Message& m, wire::Writer& w)
             w.u8(x.player); w.u32(x.seq); w.str(x.scene); w.str(x.sequence); w.u8(static_cast<uint8_t>(x.cause)); w.str(x.cause_path);
             w.str(x.action); w.f64(x.x); w.f64(x.y); w.f64(x.z);
             w.u8(static_cast<uint8_t>(x.kind));   // champ final facultatif
+        } else if constexpr (std::is_same_v<T, DuelHero>) {
+            w.u8(x.player); w.str(x.hero);
         } else if constexpr (std::is_same_v<T, DefeatChoice>) {
             w.u32(x.battle_id); w.u8(x.prompt); w.u8(x.yes);
         } else if constexpr (std::is_same_v<T, FlagSet>) {
@@ -444,6 +446,7 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
         x.cause = static_cast<SceneCause>(c); return finish(x);
     }
     case MsgType::DefeatChoice: { DefeatChoice x; x.battle_id = r.u32(); x.prompt = r.u8(); x.yes = r.u8(); if (x.prompt > 1 || x.yes > 1) r.fail(); return finish(x); }
+    case MsgType::DuelHero: { DuelHero x; x.player = r.u8(); x.hero = r.str(64); return finish(x); }
     case MsgType::FlagSet: {
         FlagSet x; x.seq = r.u32(); x.name = r.str(256);
         for (auto& g : x.guid) g = r.u32();
@@ -591,6 +594,7 @@ const char* type_name(MsgType t)
     case MsgType::DefeatChoice: return "DefeatChoice";
     case MsgType::EnemyActionDone: return "EnemyActionDone";
     case MsgType::FlagSet: return "FlagSet";
+    case MsgType::DuelHero: return "DuelHero";
     case MsgType::WorldLeavesRequest: return "WorldLeavesRequest";
     case MsgType::WorldLeaves: return "WorldLeaves";
     case MsgType::PauseState: return "PauseState";
@@ -621,7 +625,8 @@ MsgType type_of(const Message& m)
                                         MsgType::Owners, MsgType::BattleReady, MsgType::Roster, MsgType::WorldHash, MsgType::ResyncRequest,
                                         MsgType::BuildOffer, MsgType::BuildChunk, MsgType::EconomyDelta,
                                         MsgType::IntentPreview, MsgType::AimView, MsgType::MenuState, MsgType::SceneStart, MsgType::SceneSkip,
-                                        MsgType::DefeatChoice, MsgType::EnemyActionDone, MsgType::FlagSet, MsgType::WorldLeavesRequest, MsgType::WorldLeaves};
+                                        MsgType::DefeatChoice, MsgType::EnemyActionDone, MsgType::FlagSet, MsgType::WorldLeavesRequest, MsgType::WorldLeaves,
+                                        MsgType::DuelHero};
     static_assert(std::size(order) == std::variant_size_v<Message>);
     return order[m.index()];
 }
@@ -779,6 +784,8 @@ std::string to_json(const Message& m)
             std::string hs = "{";
             for (size_t i = 0; i < x.hits.size(); ++i) { if (i) hs += ","; hs += "\"" + std::to_string(x.hits[i].spot) + "\":" + std::to_string(x.hits[i].hits); }
             o.add("battle", x.battle_id).add("turn", x.turn).raw("actor", unit_json(x.actor)).add("player", static_cast<int>(x.player)).raw("hits", hs + "}");
+        } else if constexpr (std::is_same_v<T, DuelHero>) {
+            o.add("player", static_cast<int>(x.player)).add("hero", x.hero);
         } else if constexpr (std::is_same_v<T, FlagSet>) {
             char g[40];
             std::snprintf(g, sizeof g, "%08x%08x%08x%08x", x.guid[0], x.guid[1], x.guid[2], x.guid[3]);

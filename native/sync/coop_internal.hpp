@@ -453,6 +453,15 @@ void broadcast(const proto::Message& m);
 void publish(const proto::Message& m, const Peer* origin = nullptr, bool reliable = true);
 std::string player_name(uint8_t id);
 uint8_t character_owner(const std::string& name);
+// Merchant fights for two (duel.cpp).
+void duel_prepare(HookCtx& ctx, UFunction* f);                       // before StartBattleNEW: adds the second hero
+bool duel_request(uint8_t player, const proto::BattleStart& rq);      // host: false if it isn't about a merchant
+void duel_choice(uint8_t player, const std::string& hero);
+void duel_send_choices(Peer& p);
+void duel_reset();
+void duel_tick();
+bool key_pressed(int vk, bool& was_down);
+bool game_menu_open();                                               // a menu of the game is open here (a fight started then freezes it)
 std::string owners_summary();
 void toast_owners_if_changed();
 proto::Owners character_owner_map();

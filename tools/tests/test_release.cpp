@@ -6,6 +6,7 @@
 #include <string>
 
 #include "../../native/common/balance.hpp"
+#include "../../native/common/duel.hpp"
 #include "../../native/common/skills.hpp"
 #include "../../native/common/release.hpp"
 
@@ -59,12 +60,26 @@ static void test_balance()
     auto normal = [](const Rules& x, const char* e) { return extra_for(x, e, true, true); };
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
     CHECK(normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier"});
-    for (const char* e : {"MM_MirrorRenoir", "Petank_Blue", "SI_Mime*1", "GO_LusterAlpha", "Merchant_SeaCliff", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
+    for (const char* e : {"MM_MirrorRenoir", "Petank_Blue", "SI_Mime*1", "GO_LusterAlpha", "Merchant_Reacher", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
     CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Eveque*1").empty());
     CHECK(extra_for(r, "SM_Portier*1", false, true).empty() && extra_for(r, "SM_Portier*1", true, false).size() == 1);
     CHECK(extra_for(r, "SM_Eveque*1", false, true) == V{"SM_Lancelier"} && extra_for(r, "SM_Eveque*1", true, false).empty() && normal(r, "GO_Goblu").empty());
     CHECK((extra_for(r, "GO_Bourgeon*1", false, true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
     for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, false, true).size() == 3 && extra_for(r, e, true, false).empty());
+    {
+        size_t helpers = 0;
+        for (const char* e : {"Merchant_GoblusLair", "Merchant_GestralVillage1", "Merchant_GestralVillage2", "Merchant_SeaCliff", "Merchant_YellowForest"}) { const V x = extra_for(r, e, false, true); CHECK(!x.empty() && x.size() <= 2 && extra_for(r, e, true, false).empty()); helpers += x.size(); }
+        CHECK(helpers == 7);
+        CHECK(r.duo && sent.duo && !from_host(text(parse("duo off", defaults()))).duo && !from_host("boss 1 1 1").duo);
+        using namespace e33::duel;
+        const std::vector<Member> four{{"Frey", 0}, {"Lune", 1}, {"Maelle", 0}, {"Sciel", 1}};
+        CHECK(is_merchant("Merchant_SeaCliff") && !is_merchant("SM_Portier*1") && !is_merchant("QUEST_Merchant_"));
+        CHECK(second_hero("Frey", four, {}) == "Lune" && second_hero("Maelle", four, {{1, "Sciel"}}) == "Sciel" && second_hero("Sciel", four, {}) == "Frey" && second_hero("Lune", four, {{0, "Maelle"}}) == "Maelle");
+        CHECK(second_hero("Frey", four, {{1, "Maelle"}, {0, "Lune"}}) == "Lune" && second_hero("Verso", four, {}).empty());   // a choice that isn't theirs (any more)
+        CHECK(second_hero("Frey", {{"Frey", 0}}, {}).empty() && second_hero("Frey", {{"Frey", 0}, {"Lune", 0}}, {}) == "Lune" && second_hero("Frey", {{"Frey", 0}, {"Lune", 1}}, {}) == "Lune");
+        CHECK(next_hero(1, "Lune", four) == "Sciel" && next_hero(1, "Sciel", four) == "Lune" && next_hero(0, "Lune", four) == "Frey" && next_hero(2, "", four).empty() && next_hero(1, "Lune", {{"Lune", 1}}) == "Lune");
+        CHECK(valid_heroes({"Lune", "Frey"}, four) && valid_heroes({"Lune"}, four) && !valid_heroes({}, four) && !valid_heroes({"Lune", "Lune"}, four) && !valid_heroes({"Verso"}, four) && !valid_heroes({"Frey", "Lune", "Maelle"}, four));
+    }
     CHECK(normal(r, "RE_OrphelinAlpha") == V{"SC_Hexga"});
     std::vector<std::string> mimes;
     for (const char* e : {"SM_Mime*1", "GO_Mime*1", "AS_Mime*1", "EN_Mime*1", "YF_Mime*1"}) { const V x = extra_for(r, e, false, true); CHECK(x.size() == 1 && std::find(mimes.begin(), mimes.end(), x[0]) == mimes.end()); mimes.push_back(x[0]); }

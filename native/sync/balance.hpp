@@ -10,6 +10,8 @@ namespace e33::balance {
 void init(HookBus& bus);
 // This game's own numbers, for the host to send with each fight.
 const std::string& mine();
+// Two heroes in merchant fights (sync/duel.cpp)?
+bool duo_on();
 // This fight: may bosses' own skills do more (sync/skills.cpp)?
 bool skills_on();
 

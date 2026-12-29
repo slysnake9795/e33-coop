@@ -1,5 +1,6 @@
 // Interactions et choix de dialogue rejoués, miroir du marchand.
 #include "explore_internal.hpp"
+#include "coop.hpp"
 
 namespace e33::explore::detail {
 
@@ -125,7 +126,7 @@ void merchant_tick()
             if (s.merchant_open) { s.merchant_open = false; s.net.publish(proto::DialogueChoice{++s.seq, 0, 3}, true); log().write("coop_merchant_closed", JsonObj()); }
             return;
         }
-        if (!s.merchant_open) { s.merchant_open = true; s.merchant_sent = -1; s.merchant_diag = 0; log().write("coop_merchant_opened", JsonObj()); }
+        if (!s.merchant_open) { s.merchant_open = true; s.merchant_sent = -1; s.merchant_diag = 0; log().write("coop_merchant_opened", JsonObj()); e33::coop::detail::duel_hint(); }
         UObject* focused = ue::get_object(win, STR("FocusedMerchantItem"));
         const auto entries = merchant_entries(win);
         int idx = -1;
@@ -185,6 +186,7 @@ void merchant_tick()
         bump("merchant_mirrors");
         log().write("coop_follower_merchant_mirror", JsonObj().add("entries", static_cast<int64_t>(merchant_entries(win).size())));
         ui::toast("pilot_at_merchant");
+        e33::coop::detail::duel_hint();
     }
     if (s.merchant_close) {
         s.merchant_close = false;

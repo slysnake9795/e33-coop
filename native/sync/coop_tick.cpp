@@ -289,6 +289,7 @@ void tick(double dt)
             else ui::clear_status("keys");
         }
     }
+    duel_tick();   // F3
     // Hôte, hors combat, fenêtre du jeu au premier plan : F5 choisit un personnage de l'équipe, F6 le donne au joueur
     // suivant (menu de réattribution du brief, version touches). Diffusé aux clients ; vaut pour les builds et les
     // combats suivants. Avant : F6 seul passait aussi au personnage suivant à chaque appui (peu pratique, Killian).

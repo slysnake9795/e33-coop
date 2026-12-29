@@ -74,7 +74,8 @@ static std::vector<proto::Message> samples()
             proto::FlagSet{9, "NID_CuratorTutorial", {0x12345678u, 0x9ABCDEF0u, 0u, 0xFFFFFFFFu}, true}, proto::FlagSet{10, "NID_X", {}, false},
             proto::WorldLeavesRequest{1, {"gold", "inventory2", "flags"}}, proto::WorldLeavesRequest{2, {}},
             proto::WorldLeaves{1, "inventory2", 0xFEDCBA9876543210ull, 0, 2, {{"item:CritChanceOnWeak", "1"}, {"level:Weapon_X", "4"}}},
-            proto::WorldLeaves{1, "flags", 7, 1, 2, {{"NID_CuratorTutorial", "1"}}}, proto::WorldLeaves{1, "gold", 0, 0, 1, {}}};
+            proto::WorldLeaves{1, "flags", 7, 1, 2, {{"NID_CuratorTutorial", "1"}}}, proto::WorldLeaves{1, "gold", 0, 0, 1, {}},
+            proto::DuelHero{1, "Lune"}};
 }
 
 static void test_roundtrip()

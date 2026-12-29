@@ -40,7 +40,7 @@ enum class MsgType : uint16_t {
     WorldInteract = 47, DialogueChoice = 48, MapChange = 49, NarrativeState = 50, BarrierRelease = 51, PauseState = 52, SceneStart = 53, SceneSkip = 54,
     Owners = 60, BattleReady = 61, Roster = 62, WorldHash = 63, ResyncRequest = 64,
     BuildOffer = 65, BuildChunk = 66, EconomyDelta = 67, DefeatChoice = 68,
-    EnemyActionDone = 70, FlagSet = 72, WorldLeavesRequest = 73, WorldLeaves = 74,
+    EnemyActionDone = 70, FlagSet = 72, WorldLeavesRequest = 73, WorldLeaves = 74, DuelHero = 75,
 };
 
 const char* type_name(MsgType t);
@@ -384,6 +384,9 @@ struct WorldLeavesRequest { uint32_t seq = 0; std::vector<std::string> parts; };
 struct LeafEntry { std::string key; std::string value; };
 struct WorldLeaves { uint32_t seq = 0; std::string part; uint64_t hash = 0; uint16_t page = 0; uint16_t pages = 1; std::vector<LeafEntry> leaves; };
 
+// The hero this player brings to merchant fights (F3): client -> host -> the others.
+struct DuelHero { uint8_t player = 0; std::string hero; };
+
 using Message = std::variant<Hello, Welcome, Reject, Bye, Ping, Pong, BattleStart, TurnStart, ActionCommand,
                              DefenseRequest, DefenseResult, StateHash, BattleEnd, Draws, ComboResult, StateSync,
                              BattleRewards, FreeAimEvent,
@@ -391,7 +394,7 @@ using Message = std::variant<Hello, Welcome, Reject, Bye, Ping, Pong, BattleStar
                              WorldInteract, DialogueChoice, MapChange, NarrativeState, BarrierRelease, PauseState,
                              Owners, BattleReady, Roster, WorldHash, ResyncRequest, BuildOffer, BuildChunk, EconomyDelta,
                              IntentPreview, AimView, MenuState, SceneStart, SceneSkip, DefeatChoice, EnemyActionDone,
-                             FlagSet, WorldLeavesRequest, WorldLeaves>;
+                             FlagSet, WorldLeavesRequest, WorldLeaves, DuelHero>;
 
 MsgType type_of(const Message& m);
 // Sérialise un message (type u16 + longueur u16 + charge utile).

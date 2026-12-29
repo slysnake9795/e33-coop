@@ -1,7 +1,17 @@
 // Combat côté client : lancement du combat de l'hôte, rejeu de la visée libre et des actions des autres joueurs.
 #include "coop_internal.hpp"
+#include "../common/duel.hpp"
 
 namespace e33::coop {
+
+static bool names_a_menu(const std::string& widgets)
+{
+    for (const char* k : {"Menu", "Inventory", "Character", "Equip", "Picto", "Lumina", "Skill", "Shop", "Merchant", "Journal", "Outfit", "Weapon"})
+        if (widgets.find(k) != std::string::npos) return true;
+    return false;
+}
+
+bool detail::game_menu_open() { return game::pause_menu_visible() || names_a_menu(game::active_common_widgets()); }
 
 // Client : lance le combat reçu de l'hôte quand le monde local est chargé et stable depuis quelques secondes.
 void start_pending_battle()
@@ -18,9 +28,7 @@ void start_pending_battle()
     // Écrans de menu CommonUI actifs (l'inventaire ne lève peut-être pas IsPauseMenuVisible : jeu de TOTOFFF figé
     // encore en 0.6.20, 21:15). Liste relevée pour le diagnostic.
     const std::string widgets = game::active_common_widgets();
-    bool menu_widget = false;
-    for (const char* k : {"Menu", "Inventory", "Character", "Equip", "Picto", "Lumina", "Skill", "Shop", "Merchant", "Journal", "Outfit", "Weapon"})
-        menu_widget = menu_widget || widgets.find(k) != std::string::npos;
+    const bool menu_widget = names_a_menu(widgets);
     // Filet : un écran « menu » qui resterait actif sans en être un (nom trompeur) ne bloque pas le combat plus de 90 s.
     if (menu_widget && !game::pause_menu_visible()) { if (s.menu_widget_since < 0) s.menu_widget_since = s.now; }
     else s.menu_widget_since = -1;
@@ -62,7 +70,7 @@ void start_pending_battle()
         if (!started) log().write("coop_error", JsonObj().add("what", "start_world_battle: " + err));
         else bump("world_battles");
     }
-    if (!started && !game::trigger_battle(ue::from_utf8(bs.encounter), party_wide(bs.party), err)) {
+    if (!started && !game::trigger_battle(ue::from_utf8(bs.encounter), party_wide(bs.party), err, duel::is_merchant(bs.encounter) ? bs.enemy_global_id : std::string())) {
         log().write("coop_error", JsonObj().add("what", "trigger_battle: " + err));
         s.next_trigger_try = s.now + 2.0;
         return;

@@ -86,6 +86,7 @@ struct Scenario {
     std::wstring save;
     std::wstring encounter;
     std::vector<std::wstring> party;
+    std::vector<std::wstring> battle_party;   // heroes of this fight only, like the one picked at a merchant (default: party)
     std::vector<std::string> add_heroes;  // ["Maelle", "Sciel"]: heroes the save does not have yet, added in memory before the fight, at Lune's level
     std::string target_hero;              // every second enemy turn, an enemy that picks a hero at random picks this one (same on every instance); "low": the hero_low one
     double timeout_s = 600;
@@ -289,6 +290,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.save = ue::from_utf8(v["save"].as_string());
     s.encounter = ue::from_utf8(v["encounter"].as_string());
     for (size_t i = 0; i < v["party"].size(); ++i) s.party.push_back(ue::from_utf8(v["party"][i].as_string()));
+    for (size_t i = 0; i < v["battle_party"].size(); ++i) s.battle_party.push_back(ue::from_utf8(v["battle_party"][i].as_string()));
     for (size_t i = 0; i < v["add_heroes"].size(); ++i) s.add_heroes.push_back(v["add_heroes"][i].as_string(""));
     s.target_hero = v["target_hero"].as_string("");
     s.timeout_s = v["timeout_s"].as_number(600);
@@ -1981,7 +1983,7 @@ void tick(float dt)
             break;
         }
         if (coop::connected_players() < g.sc.wait_players) break;
-        if (!game::trigger_battle(g.sc.encounter, g.sc.party, err)) { fail("trigger_battle: " + err); return; }
+        if (!game::trigger_battle(g.sc.encounter, g.sc.battle_party.empty() ? g.sc.party : g.sc.battle_party, err)) { fail("trigger_battle: " + err); return; }
         set_phase(Phase::WaitBattle);
         break;
     case Phase::WaitBattle:

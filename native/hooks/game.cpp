@@ -84,6 +84,20 @@ bool set_member_fname(UStruct* st, void* base, const wchar_t* name, const wchar_
     return true;
 }
 
+// The names in a TArray<FS_jRPG_PartySlot>.
+std::vector<std::string> slot_names(FArrayProperty* ap, void* base)
+{
+    std::vector<std::string> out;
+    auto* inner = ap ? CastField<FStructProperty>(ap->GetInner()) : nullptr;
+    FProperty* name = inner ? ue::struct_member(inner->GetStruct(), STR("CharacterHardcodedName")) : nullptr;
+    if (!name) return out;
+    auto* arr = static_cast<FScriptArray*>(ap->ContainerPtrToValuePtr<void>(base));
+    auto* data = static_cast<uint8_t*>(arr->GetData());
+    for (int32 i = 0; i < arr->Num(); ++i)
+        out.push_back(ue::to_utf8(static_cast<FName*>(name->ContainerPtrToValuePtr<void>(data + static_cast<size_t>(i) * inner->GetSize()))->ToString()));
+    return out;
+}
+
 // Remplit un TArray<FS_jRPG_PartySlot> (membre OverrideParty des paramètres de combat).
 bool set_party(UStruct* st, void* base, const std::vector<std::wstring>& party)
 {
@@ -263,7 +277,7 @@ bool start_new_game(bool no_autosave, std::string& err)
     return true;
 }
 
-bool trigger_battle(const std::wstring& encounter, const std::vector<std::wstring>& party, std::string& err)
+bool trigger_battle(const std::wstring& encounter, const std::vector<std::wstring>& party, std::string& err, const std::string& global_id)
 {
     UObject* ctrl = controller();
     if (!ctrl) { err = "no controller"; return false; }
@@ -317,7 +331,7 @@ bool trigger_battle(const std::wstring& encounter, const std::vector<std::wstrin
     void* row = row_prop->ContainerPtrToValuePtr<void>(base);
     bool ok = set_member_object(row_prop->GetStruct(), row, STR("DataTable"), dt) &&
               set_member_fname(row_prop->GetStruct(), row, STR("RowName"), encounter.c_str()) &&
-              set_member_fname(st, base, STR("EnemyGlobalID"), STR("E33CoopTest")) &&
+              set_member_fname(st, base, STR("EnemyGlobalID"), global_id.empty() || global_id == "None" ? STR("E33CoopTest") : ue::from_utf8(global_id).c_str()) &&
               set_member_byte(st, base, STR("EngagementType"), 0) &&
               set_member_object(st, base, STR("BattleMapBP"), maps.front()) &&
               set_member_byte(st, base, STR("TransitionType"), 0) &&
@@ -1398,13 +1412,10 @@ bool choose_dialogue(int index)
 
 bool playing_cinematic() { return ue::get_bool(ue::get_object(controller(), STR("BP_CinematicSystem")), STR("IsPlayingCinematic")); }
 
-bool battle_params(std::string& encounter, std::string& enemy_global_id, int& engage)
+namespace {
+
+void read_battle_params(UStruct* st, void* base, std::string& encounter, std::string& enemy_global_id)
 {
-    UObject* bm = battle_manager();
-    auto* sp = CastField<FStructProperty>(ue::prop(bm, STR("CurrentBattleStartParams")));
-    if (!sp) return false;
-    UStruct* st = sp->GetStruct();
-    void* base = sp->ContainerPtrToValuePtr<void>(bm);
     if (auto* row = CastField<FStructProperty>(ue::struct_member(st, STR("EncounterRow")))) {
         void* rb = row->ContainerPtrToValuePtr<void>(base);
         if (FProperty* rn = ue::struct_member(row->GetStruct(), STR("RowName")))
@@ -1412,6 +1423,59 @@ bool battle_params(std::string& encounter, std::string& enemy_global_id, int& en
     }
     if (FProperty* id = ue::struct_member(st, STR("EnemyGlobalID")))
         enemy_global_id = ue::to_utf8(static_cast<FName*>(id->ContainerPtrToValuePtr<void>(base))->ToString());
+}
+
+// The parameter of StartBattleNEW: by value (locals) or by reference.
+void* start_params_address(UnrealScriptFunctionCallableContext& ctx, UFunction* fn, UStruct*& st)
+{
+    auto* sp = fn ? CastField<FStructProperty>(fn->FindProperty(FName(STR("BattleStartParams"), FNAME_Find))) : nullptr;
+    if (!sp) return nullptr;
+    st = sp->GetStruct();
+    return sp->HasAnyPropertyFlags(EPropertyFlags::CPF_OutParm) ? ue::out_param_address(ctx, fn, STR("BattleStartParams")) : ue::param_address(ctx, fn, STR("BattleStartParams"));
+}
+
+} // namespace
+
+std::vector<std::string> battle_party()
+{
+    UObject* bm = battle_manager();
+    auto* sp = CastField<FStructProperty>(ue::prop(bm, STR("CurrentBattleStartParams")));
+    if (!sp) return {};
+    return slot_names(CastField<FArrayProperty>(ue::struct_member(sp->GetStruct(), STR("OverrideParty"))), sp->ContainerPtrToValuePtr<void>(bm));
+}
+
+bool start_params(UnrealScriptFunctionCallableContext& ctx, UFunction* fn, std::string& encounter, std::string& enemy_global_id, std::vector<std::string>& heroes)
+{
+    UStruct* st = nullptr;
+    void* base = start_params_address(ctx, fn, st);
+    if (!base) return false;
+    read_battle_params(st, base, encounter, enemy_global_id);
+    heroes = slot_names(CastField<FArrayProperty>(ue::struct_member(st, STR("OverrideParty"))), base);
+    return true;
+}
+
+bool start_params_add_hero(UnrealScriptFunctionCallableContext& ctx, UFunction* fn, const std::string& hero)
+{
+    UStruct* st = nullptr;
+    void* base = start_params_address(ctx, fn, st);
+    auto* ap = base ? CastField<FArrayProperty>(ue::struct_member(st, STR("OverrideParty"))) : nullptr;
+    auto* inner = ap ? CastField<FStructProperty>(ap->GetInner()) : nullptr;
+    if (!inner || !ue::struct_member(inner->GetStruct(), STR("CharacterHardcodedName"))) return false;
+    auto* arr = static_cast<FScriptArray*>(ap->ContainerPtrToValuePtr<void>(base));
+    const int32 at = arr->Num();
+    arr->AddZeroed(1, inner->GetSize(), static_cast<uint32>(alignof(uint64_t)));
+    void* slot = static_cast<uint8_t*>(arr->GetData()) + static_cast<size_t>(at) * inner->GetSize();
+    return set_member_fname(inner->GetStruct(), slot, STR("CharacterHardcodedName"), ue::from_utf8(hero).c_str());
+}
+
+bool battle_params(std::string& encounter, std::string& enemy_global_id, int& engage)
+{
+    UObject* bm = battle_manager();
+    auto* sp = CastField<FStructProperty>(ue::prop(bm, STR("CurrentBattleStartParams")));
+    if (!sp) return false;
+    UStruct* st = sp->GetStruct();
+    void* base = sp->ContainerPtrToValuePtr<void>(bm);
+    read_battle_params(st, base, encounter, enemy_global_id);
     if (FProperty* e = ue::struct_member(st, STR("EngagementType"))) engage = *static_cast<uint8_t*>(e->ContainerPtrToValuePtr<void>(base));
     return !encounter.empty() && encounter != "None";
 }

@@ -189,6 +189,8 @@ constexpr const char* kTemplate =
     "# extra off\r\n"
     "# Goblu's own skills as in the game:\r\n"
     "# skills off\r\n"
+    "# Merchant fights with one hero, as in the game:\r\n"
+    "# duo off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 
@@ -220,6 +222,7 @@ void load()
 } // namespace
 
 const std::string& mine() { return g_text; }
+bool duo_on() { return g_mine.on && g_mine.duo; }
 bool skills_on() { return g_now.on && g_now.skills; }
 
 void init(HookBus& bus)

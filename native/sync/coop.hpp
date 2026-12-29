@@ -13,6 +13,8 @@
 
 namespace e33::coop {
 
+namespace detail { void duel_hint(); }   // merchant window opened: says who this player brings to a merchant fight
+
 enum class Role { Solo, Host, Client };
 
 void init();                 // on_unreal_init : lit les arguments, ouvre le transport, abonne les hooks
