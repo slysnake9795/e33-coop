@@ -13,7 +13,7 @@ std::vector<std::wstring> party_wide(const std::vector<std::string>& v)
 }
 
 // Propriétaire d'un héros : -e33owners (emplacement ou nom interne), sinon règle du brief :
-// le k-ième héros (ordre des emplacements) va au k-ième joueur connecté, l'hôte prend le reste.
+// le k-ième héros de l'équipe va au k-ième joueur connecté, puis on recommence (character_owner).
 uint8_t default_owner(int index, int spot, const std::string& name)
 {
     if (auto it = s.owner_overrides.find(std::to_string(spot)); it != s.owner_overrides.end()) return it->second;

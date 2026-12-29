@@ -1,19 +1,20 @@
-# Does the game accept a fourth hero? One player, no co-op. Maelle and Sciel are added in memory to a COPY of the test save (REPEAT.sav).
-#   powershell -ExecutionPolicy Bypass -File four-heroes.ps1 -Build "...\build-39"
-# One launch by default (-Stages "four,three,plain" for all):
-#   four:  Gustave, Lune, Maelle and Sciel. The test raises the game's limit of three in memory and gives the fourth a spot, because the arenas only have three
-#   three: Gustave, Lune and Maelle. If this one fails too, the trouble is the added heroes, not their number
-#   plain: four heroes, and the game places the fourth by itself (known since 2026-12-29: it refuses the fourth, "team is already full")
+# Four heroes in a co-op fight, tested on one PC: heroes 1 and 3 (Gustave, Maelle) for the host, 2 and 4 (Lune, Sciel) for the joining player.
+# Maelle and Sciel are added in memory to a COPY of the test save (REPEAT.sav).
+#   powershell -ExecutionPolicy Bypass -File four-heroes.ps1 -Build "...\build-42" -Tools "...\tools-42"
+# Two launches of the same fight:
+#   host:   the game hosts; fakepeer.exe plays Lune and Sciel and records everything the host sends
+#   client: the game joins that recorded fight, so it plays Lune and Sciel. Both sides must see the same fight, turn by turn
+# Every second enemy turn, an enemy that picks its target at random picks Sciel. Same dodges, parries and misses on both sides.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
-    [string]$Stages = "four",
+    [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe (CI artifact e33coop-tools)
+    [string]$Stages = "host,client",
     [string]$Encounter = "SM_Portier*1Lancelier*1Volester*1",
-    [int]$MaxTurns = 22,
-    [string]$CameraBack = "1.25,1.45,1.7",   # overview camera with four heroes: times the game's distance, the next one every 7 turns
+    [int]$MaxTurns = 30,
     [int]$Seed = 1234,
-    [int]$TimeoutSec = 480,
+    [int]$TimeoutSec = 600,
     [int]$PictureEvery = 5,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -35,8 +36,10 @@ foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-
 # Left by a run that was cut off (power, closed window): that file is the real installed build.
 if (Test-Path $keep) { Copy-Item $keep $dll -Force; Remove-Item $keep }
 $before = (Get-FileHash $dll).Hash
+$fakePeer = Get-ChildItem $Tools -Recurse -Filter "fakepeer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.FullName }
+if (-not $fakePeer) { Write-Host "STOP: fakepeer.exe not found in $Tools"; exit 1 }
 
-function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 8)) }   # no BOM
+function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 12)) }   # no BOM
 function Save-Picture($dir) {
     try {
         $png = Join-Path $dir "tmp.png"
@@ -50,39 +53,62 @@ function Save-Picture($dir) {
 
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-four")
 New-Item -ItemType Directory -Force $batch | Out-Null
+$peer = $null
+$fight = @{}   # launch -> turn -> what happened
+$party = @("Frey", "Lune", "Maelle", "Sciel")
+# One plan per enemy turn. Sciel is the target on every second one, so she goes through all five too.
+$defPlan = @(@("dodge"), @("parry"), @("parry"), @("dodge", "parry"), @("fail"))
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
     foreach ($stage in $Stages.Split(",")) {
         $dir = Join-Path $batch $stage
         New-Item -ItemType Directory -Force $dir | Out-Null
-        $party = @("Frey", "Lune", "Maelle")
-        if ($stage -ne "three") { $party += "Sciel" }
-        $scenario = Join-Path $dir "scenario.json"
-        Save-Json $scenario ([ordered]@{
+        $isHost = $stage -eq "host"
+        $rec = Join-Path $batch "host\recording.jsonl"
+        if (-not $isHost -and -not (Test-Path $rec)) { Write-Host "Launch '$stage' skipped: no recording from the host's launch."; continue }
+        $sc = [ordered]@{
             name = "four_heroes_$stage"; save = "e33coop-test/REPEAT"; encounter = $Encounter
-            add_heroes = @("Maelle", "Sciel"); party = $party; fourth_spot = ($stage -eq "four"); camera_back = @($CameraBack.Split(",") | ForEach-Object { [double]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) })
-            timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0; max_turns = $MaxTurns
-            launch_args = @("-e33role=host", "-e33transport=steam", "-e33seed=$Seed", "-e33updates=off")
-            actions = @(@{ type = "attack"; target = 0 }); defense = @("dodge", "fail", "parry")
+            add_heroes = @("Maelle", "Sciel"); party = $party; target_hero = "Sciel"
+            timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0
+            actions = @(@{ type = "attack"; target = 0 }); defense_turns = $defPlan
             immortal_heroes = $true; heal_enemies = $true; enemy_hp_x = 100
             expect = @{ battle_end = "any" }
-        })
+        }
+        if ($isHost) {
+            # The host goes further than the joining player, so that the recording never ends first.
+            $sc.max_turns = $MaxTurns + 3; $sc.wait_players = 1
+            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off")
+            $script = Join-Path $dir "fakeclient.json"
+            Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
+                actions = @(@{ type = "attack" }); defense_turns = $defPlan })
+            $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec)
+        } else {
+            $sc.max_turns = $MaxTurns
+            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off")
+            $peerArgs = @("host", "--port", "7777", "--replay", $rec)
+        }
+        $peerArgs += @("--timeout", "$TimeoutSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
+        $scenario = Join-Path $dir "scenario.json"
+        Save-Json $scenario $sc
+        if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
+        if (-not $isHost) { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
         Write-Host "Launch '$stage': starting the game. Hands off until it closes by itself."
         & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
         $t0 = Get-Date
         $game = $null
         while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
         if (-not $game) { Write-Host "STOP: the game did not start in 2 minutes. Is Steam asking you to confirm something?"; break }
-        $log = $null; $fight = $false
+        if ($isHost) { $peer = Start-Process $fakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+        $log = $null; $started = $false
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {
             Start-Sleep $PictureEvery
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
-            if ($log -and -not $fight) { try { $fight = Select-String -Path $log.FullName -Pattern '"ev":"(battle_trigger|tr_turn)"' -Quiet } catch { } }
-            if ($fight) { Save-Picture $dir }
+            if ($log -and -not $started) { try { $started = Select-String -Path $log.FullName -Pattern '"ev":"(battle_trigger|tr_turn)"' -Quiet } catch { } }
+            if ($started) { Save-Picture $dir }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $TimeoutSec s, closing it."; Stop-Process -Name $proc -Force }
-        Start-Sleep 8   # let Steam notice that the game has closed
+        Start-Sleep 8   # let Steam notice that the game has closed, and the stand-in player finish its file
         $res = Join-Path $dir "result.json"
         if (-not (Test-Path $res)) {
             $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
@@ -92,15 +118,42 @@ try {
         if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
         if (-not $log) { Write-Host "   BAD no log"; continue }
         Select-String -Path $log.FullName -Pattern '"ev":"story_hero_added"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   added $($e.data.hero): level $($e.data.level), $($e.data.hp) HP, weapon $($e.data.weapon)" }
-        $turns = @(Select-String -Path $log.FullName -Pattern '"ev":"tr_turn"' | ForEach-Object { $_.Line | ConvertFrom-Json })
+        $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line | ConvertFrom-Json }) }
+        & $ev '"ev":"four_limit"' | ForEach-Object { Write-Host "   $(if ($_.data.found -eq 2) { 'OK ' } else { 'BAD' }) limit of three found and raised: $($_.data.what)" }
+        $turns = @(& $ev '"ev":"tr_turn"')
         $in = @(); if ($turns) { $in = @($turns[0].data.state.players) }
-        Write-Host "   $(if ($in.Count -eq $party.Count) { 'OK ' } else { 'BAD' }) $($in.Count) of $($party.Count) heroes in the fight, $($turns.Count) turns"
+        Write-Host "   $(if ($in.Count -eq 4) { 'OK ' } else { 'BAD' }) $($in.Count) of 4 heroes in the fight, $($turns.Count) turns"
+        $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.turn })
         foreach ($h in $in) {
-            $n = @($turns | Where-Object { $_.data.actor -eq $h.name }).Count
-            Write-Host "   $(if ($n) { 'OK ' } else { 'BAD' }) $($h.name) on spot $($h.spot): $n turns played"
+            $all = @($turns | Where-Object { $_.data.actor -eq $h.name })
+            $here = @($all | Where-Object { $mine -contains $_.turn }).Count
+            $byHost = $h.name -match "Noah|Maelle"
+            $good = $all.Count -and $(if ($byHost -eq $isHost) { $here -ge $all.Count - 1 } else { $here -eq 0 })
+            Write-Host "   $(if ($good) { 'OK ' } else { 'BAD' }) $($h.name): $($all.Count) turns, $here of them played by this game ($(if ($byHost) { 'host' } else { 'joining player' })'s hero)"
+        }
+        $def = @(& $ev '"ev":"coop_defense_(local|imposed)"')
+        $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
+        $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
+        Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken"
+        $fixes = @(& $ev '"ev":"coop_resync"')
+        Write-Host "   turns the mod had to correct: $($fixes.Count)$(if ($fixes) { ' (turn ' + (@($fixes | ForEach-Object { $_.turn }) -join ', ') + ')' })"
+        $lost = @(& $ev '"ev":"tr_enemy_heal"')
+        $fight[$stage] = @{}
+        foreach ($t in $turns) {
+            if ($t.turn -gt $MaxTurns) { continue }
+            $d = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$($_.data.hit):$($_.data.result)" } | Sort-Object -Unique) -join " "
+            $l = @($lost | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$([math]::Round([double]$_.data.lost, 1))" } | Sort-Object -Unique) -join " "
+            $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l"
         }
     }
+    if ($fight["host"] -and $fight["client"]) {
+        $both = @($fight["host"].Keys | Where-Object { $fight["client"].ContainsKey($_) } | Sort-Object)
+        $diff = @($both | Where-Object { $fight["host"][$_] -ne $fight["client"][$_] })
+        Write-Host "$(if ($both.Count -ge $MaxTurns - 1 -and -not $diff) { 'OK ' } else { 'BAD' }) both sides compared: $($both.Count) turns, $($diff.Count) different"
+        foreach ($t in $diff) { Write-Host "   turn ${t}, host:   $($fight['host'][$t])"; Write-Host "   turn ${t}, client: $($fight['client'][$t])" }
+    }
 } finally {
+    if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
     Get-Process $proc -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 2
     Copy-Item $keep $dll -Force

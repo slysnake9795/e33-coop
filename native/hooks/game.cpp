@@ -1918,11 +1918,6 @@ bool add_story_hero(const std::string& name, int level, std::string& err)
 
 int64_t hero_level(const std::string& name) { return ue::get_int(character_data(name), STR("CurrentLevel"), -1); }
 
-bool allow_party_size(int n)
-{
-    return ue::set_int(ue::get_object(controller(), STR("AC_jRPG_CharactersManager")), STR("MaxCharactersAmountInParty"), n);
-}
-
 void economy_sample(std::map<std::string, int64_t>& out)
 {
     out.clear();

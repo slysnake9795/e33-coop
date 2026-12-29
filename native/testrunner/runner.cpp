@@ -24,6 +24,7 @@
 #include "../sync/coop.hpp"
 #include "../sync/coopsave.hpp"
 #include "../sync/explore.hpp"
+#include "../sync/four.hpp"
 #include "../sync/mount.hpp"
 #include "../ui/options.hpp"
 #include "../ui/owners_ui.hpp"
@@ -85,9 +86,7 @@ struct Scenario {
     std::wstring encounter;
     std::vector<std::wstring> party;
     std::vector<std::string> add_heroes;  // ["Maelle", "Sciel"]: heroes the save does not have yet, added in memory before the fight, at Lune's level
-    bool fourth_spot = false;             // with four in "party": the fourth gets spot 3 and a place next to the others (the arenas have three)
-    std::vector<double> camera_back;      // with four heroes: how much farther back the overview camera stands (1 = the game's distance); the next one every camera_turns turns
-    int camera_turns = 7;
+    std::string target_hero;              // every second enemy turn, an enemy that picks a hero at random picks this one (same on every instance)
     double timeout_s = 600;
     double action_delay_s = 1.5;
     int combo_auto_success = 10;
@@ -275,9 +274,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.encounter = ue::from_utf8(v["encounter"].as_string());
     for (size_t i = 0; i < v["party"].size(); ++i) s.party.push_back(ue::from_utf8(v["party"][i].as_string()));
     for (size_t i = 0; i < v["add_heroes"].size(); ++i) s.add_heroes.push_back(v["add_heroes"][i].as_string(""));
-    s.fourth_spot = v["fourth_spot"].as_bool(false);
-    for (size_t i = 0; i < v["camera_back"].size(); ++i) s.camera_back.push_back(v["camera_back"][i].as_number(1));
-    s.camera_turns = std::max(1, static_cast<int>(v["camera_turns"].as_int(7)));
+    s.target_hero = v["target_hero"].as_string("");
     s.timeout_s = v["timeout_s"].as_number(600);
     s.action_delay_s = v["action_delay_s"].as_number(1.5);
     s.combo_auto_success = static_cast<int>(v["combo_auto_success"].as_int(10));
@@ -746,143 +743,6 @@ void apply_setup()
     }
 }
 
-// Where the arena puts each hero spot in this fight: rotation (4 doubles), position (3 doubles + padding), scale.
-std::map<int64_t, std::array<double, 12>> g_places;
-
-// Four heroes: the overview camera is framed for three. The camera follows a path actor and looks at a focus point, both fixed in
-// the arena. Both move sideways with the middle of the heroes, then the path goes away from that middle, back times as far.
-// The arena puts the path back where it was for another fight, so the game's own place is read again whenever it isn't ours.
-void widen_overview_camera(double back)
-{
-    struct Seen { double loc[3], focus[3], ours[3]; bool set = false; };
-    static std::map<UObject*, Seen> seen;
-    if (g_places.size() < 4 || !(back >= 0.5 && back <= 4)) return;
-    double three[3]{}, four[3]{};
-    for (const auto& [spot, t] : g_places)
-        for (int i = 0; i < 3; ++i) { if (spot < 3) three[i] += t[4 + i] / 3; if (spot < 4) four[i] += t[4 + i] / 4; }
-    UObject* mgr = ue::get_object(game::controller(), STR("DynamicCameraManagerReference"));
-    std::vector<std::pair<void*, void*>> paths;
-    if (!mgr || !reflect::map_pairs(mgr, STR("DynamicCameraPaths"), paths, nullptr, nullptr)) {
-        log().write("tr_camera", JsonObj().add("error", mgr ? "no camera paths" : "no camera manager"), g.turn);
-        return;
-    }
-    std::string ids;
-    for (auto& [k, v] : paths) {
-        const std::string id = ue::to_utf8(static_cast<RC::Unreal::FName*>(k)->ToString());
-        UObject* path = *static_cast<UObject**>(v);
-        double at[3]{};
-        ids += (ids.empty() ? "" : ",") + id;
-        if (id.rfind("Overview", 0) != 0 || !path || !game::location(path, at)) continue;   // "Overview", "Overview_Static" (camera movement off)
-        ue::Call gf(path, STR("GetCameraFocusPoint"));
-        if (!gf || !gf.invoke() || gf.param_size(STR("FocusLocation")) != 24) continue;
-        Seen& s = seen[path];
-        if (!s.set || std::hypot(at[0] - s.ours[0], at[1] - s.ours[1], at[2] - s.ours[2]) > 1) {
-            std::copy_n(at, 3, s.loc);
-            std::copy_n(static_cast<const double*>(gf.param_ptr(STR("FocusLocation"))), 3, s.focus);
-        }
-        double focus[3]{};
-        for (int i = 0; i < 3; ++i) {
-            const double side = four[i] - three[i];
-            s.ours[i] = four[i] + (s.loc[i] + side - four[i]) * back;
-            focus[i] = s.focus[i] + side;
-        }
-        s.set = true;
-        ue::Call mv(path, STR("K2_SetActorLocation"));
-        if (mv && mv.param_size(STR("NewLocation")) == 24) mv.set_raw(STR("NewLocation"), s.ours).set_bool(STR("bSweep"), false).set_bool(STR("bTeleport"), true).invoke();
-        ue::Call sf(path, STR("SetCameraFocusPoint"));
-        if (sf && sf.param_size(STR("WorldLocation")) == 24) sf.set_raw(STR("WorldLocation"), focus).invoke();
-        double now[3]{};
-        game::location(path, now);
-        log().write("tr_camera", JsonObj().add("path", id).add("back", back).add("game_x", s.loc[0]).add("game_y", s.loc[1]).add("game_z", s.loc[2])
-                                     .add("x", now[0]).add("y", now[1]).add("z", now[2]).add("focus_x", focus[0]).add("focus_y", focus[1]).add("focus_z", focus[2]), g.turn);
-    }
-    log().write("tr_camera_paths", JsonObj().add("back", back).add("paths", ids), g.turn);
-}
-
-// The battle manager's "Spawn Player Character" refuses a hero once three are in the fight ("team is already full"), and looks for a
-// free spot modulo three. Both numbers are constants in the function's bytecode, so they are raised in memory, for this launch only.
-// Returns how many constants were found; anything but 2 means another game version, and then nothing is written.
-int raise_hero_cap(UObject* bm, int32_t cap)
-{
-    RC::Unreal::UFunction* f = bm ? bm->GetFunctionByNameInChain(STR("Spawn Player Character")) : nullptr;
-    if (!f) return -1;
-    const HANDLE self = GetCurrentProcess();
-    struct { uint8_t* data; int32_t num, max; } script{};   // UStruct::Script (TArray<uint8>), right after PropertiesSize and MinAlignment
-    SIZE_T got = 0;
-    if (!ReadProcessMemory(self, reinterpret_cast<const uint8_t*>(f) + 0x60, &script, sizeof script, &got) || got != sizeof script) return -2;
-    if (!script.data || script.num < 100 || script.num > script.max || script.num > 200000) return -2;
-    std::vector<uint8_t> code(static_cast<size_t>(script.num));
-    if (!ReadProcessMemory(self, script.data, code.data(), code.size(), &got) || got != code.size() || code.back() != 0x53) return -2;   // EX_EndOfScript
-    std::vector<size_t> at;
-    static const uint8_t three[] = {0x1D, 3, 0, 0, 0, 0x16};   // EX_IntConst 3, EX_EndFunctionParms: 3 as the last argument of a call
-    for (auto it = code.begin(); (it = std::search(it, code.end(), std::begin(three), std::end(three))) != code.end(); ++it)
-        at.push_back(static_cast<size_t>(it - code.begin()));
-    if (at.size() == 2) for (size_t i : at) std::memcpy(script.data + i + 1, &cap, sizeof cap);
-    else {
-        static const char* digits = "0123456789abcdef";
-        std::string hex;
-        for (uint8_t b : code) { hex += digits[b >> 4]; hex += digits[b & 15]; }
-        log().write("tr_hero_cap_code", JsonObj().add("code", hex), g.turn);
-    }
-    return static_cast<int>(at.size());
-}
-
-// Four heroes: how the game places them. It turns the rank in the party into a spot (0 to 2), then looks for that spot in the arena.
-// With "fourth_spot", rank 3 gets spot 3, and that spot is put past the end of the line that the other three form.
-void watch_hero_spots(HookBus& bus)
-{
-    bus.pre(game::path::fn(game::path::BattleMgr, L"SpawnPlayerCharactersFromParty"), [](HookCtx& ctx, RC::Unreal::UFunction*) {
-        static bool done = false;
-        if (done || !g.sc.fourth_spot || g.sc.party.size() < 4) return;
-        done = true;
-        log().write("tr_hero_cap", JsonObj().add("cap", static_cast<int64_t>(g.sc.party.size())).add("found", raise_hero_cap(ctx.Context, static_cast<int32_t>(g.sc.party.size()))), g.turn);
-    });
-    bus.post(game::path::fn(game::path::BattleMgr, L"SpawnPlayerCharactersFromParty"), [](HookCtx&, RC::Unreal::UFunction*) {
-        std::string in;
-        for (UObject* h : game::players()) in += (in.empty() ? "" : ",") + game::hardcoded_name(h) + ":" + std::to_string(game::spot(h));
-        log().write("tr_heroes_spawned", JsonObj().add("heroes", in), g.turn);
-    });
-    bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/FL_jRPG_CustomFunctionLibrary.FL_jRPG_CustomFunctionLibrary_C:RemapPartyIndexToBattleSpotIndex",
-             [](HookCtx& ctx, RC::Unreal::UFunction* f) {
-        const auto rank = ue::read_param_int(ctx, f, STR("PartyIndex")), count = ue::read_param_int(ctx, f, STR("PartyCount"));
-        auto* spot = static_cast<int32_t*>(ue::out_param_address(ctx, f, STR("SpotIndex")));
-        if (!rank || !spot) return;
-        const int32_t natural = *spot;
-        if (g.sc.fourth_spot && *rank == 3) *spot = 3;
-        if (++g.metrics["hero_spot_lookups"] <= 60)
-            log().write("tr_hero_spot", JsonObj().add("rank", *rank).add("count", count.value_or(-1)).add("game", natural).add("used", *spot), g.turn);
-    });
-    bus.post(game::path::fn(game::path::BattleMgr, L"GetProperBattleSpawnPointTransform"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
-        auto& places = g_places;
-        int size = 0;
-        const auto* enemy = static_cast<const uint8_t*>(ue::param_address(ctx, f, STR("EnemySpot?"), &size));
-        const auto spot = ue::read_param_int(ctx, f, STR("SpotIndex"));
-        auto* t = static_cast<double*>(ue::out_param_address(ctx, f, STR("BattleSpotTransform")));
-        if (!enemy || !spot || !t || *enemy) return;
-        std::array<double, 12> now{};
-        std::copy_n(t, 12, now.begin());
-        const char* how = "game";
-        if (*spot < 3) places[*spot] = now;
-        else if (g.sc.fourth_spot && places.count(0) && places.count(1) && places.count(2)) {
-            // The two spots farthest apart are the ends of the line; the fourth goes past one of them, one gap further.
-            int a = 0, b = 1;
-            double best = -1;
-            for (int i = 0; i < 3; ++i)
-                for (int k = i + 1; k < 3; ++k) {
-                    const double d = std::hypot(places[i][4] - places[k][4], places[i][5] - places[k][5]);
-                    if (d > best) { best = d; a = i; b = k; }
-                }
-            now = places[b];
-            for (int i = 4; i < 7; ++i) now[i] += (places[b][i] - places[a][i]) / 2;
-            std::copy_n(now.begin(), 12, t);
-            places[*spot] = now;
-            how = "test";
-        }
-        if (++g.metrics["hero_place_lookups"] <= 60)
-            log().write("tr_spawn_place", JsonObj().add("spot", *spot).add("how", how).add("x", now[4]).add("y", now[5]).add("z", now[6]), g.turn);
-    });
-}
-
 // Pictos donnés à un héros, une seule fois par combat : juste après l'équipement posé par le jeu (les effets de début de
 // combat partent alors normalement), sinon au tour 1. Même liste, même ordre, même moment sur chaque instance.
 void give_pictos(UObject* hero, const char* when)
@@ -1307,8 +1167,6 @@ void subscribe()
                 game::location(h, p);
                 log().write("tr_hero_place", JsonObj().add("hero", game::hardcoded_name(h)).add("spot", game::spot(h)).add("x", p[0]).add("y", p[1]).add("z", p[2]), g.turn);
             }
-        if (!g.sc.camera_back.empty() && game::players().size() > 3 && (g.turn - 1) % g.sc.camera_turns == 0)
-            widen_overview_camera(g.sc.camera_back[static_cast<size_t>((g.turn - 1) / g.sc.camera_turns) % g.sc.camera_back.size()]);
         apply_sustain(ch);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.turn > g.sc.max_turns) { fail("max_turns exceeded"); return; }
@@ -1333,7 +1191,15 @@ void subscribe()
         // recherchée chaque seconde dans tous les objets du jeu : plantage dans cette recherche au tour 14.
         bus.post_first(fn(game::path::Stats, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ue::component_owner(ctx.Context), "gear"); });
     }
-    if (!g.sc.add_heroes.empty()) watch_hero_spots(bus);
+    if (!g.sc.target_hero.empty())   // after the mod's own draw (same function), so that the draws stay the same on both sides
+        bus.post(fn(game::path::Targeting, L"GetRandomAliveHero"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
+            if (g.phase != Phase::Battle || g.enemy_turns % 2 == 0 || !ue::read_out_object(ctx, f, STR("Output"))) return;
+            for (UObject* h : game::players())
+                if (game::hardcoded_name(h) == g.sc.target_hero && !game::is_dead(h)) {
+                    ue::write_out_object(ctx, f, STR("Output"), h);
+                    log().write("tr_target", JsonObj().add("hero", g.sc.target_hero).add("enemy_turn", g.enemy_turns), g.turn);
+                }
+        });
     bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
         if (g.phase != Phase::Battle) return;
         UObject* stats = ctx.Context;
@@ -2014,6 +1880,14 @@ void tick(float dt)
     case Phase::WaitWorld:
         // monde prêt : un contrôleur de monde existe, pas de changement de carte, et quelques secondes de stabilité
         if (game::controller() && !game::map_change_in_progress()) {
+            // Early: a joining game starts the host's fight by itself 5 s after the world is ready, and needs the same heroes by then.
+            static bool added = false;
+            if (!added && !g.sc.add_heroes.empty() && g.phase_t > 2.0 && game::hero_level("Lune") > 0) {
+                added = true;
+                for (const auto& n : g.sc.add_heroes)
+                    if (!game::add_story_hero(n, static_cast<int>(game::hero_level("Lune")), err)) { fail("add hero: " + err); return; }
+                log().write("tr_team_menu", JsonObj().add("found", four::raise_team_menu()));   // only checks that the menu's limit is where the mod looks for it
+            }
             if (g.phase_t > 8.0) set_phase(g.sc.explore.empty() ? Phase::Trigger : Phase::Explore);
         } else {
             g.phase_t = 0;
@@ -2025,17 +1899,6 @@ void tick(float dt)
             break;
         }
         if (coop::connected_players() < g.sc.wait_players) break;
-        if (!g.sc.add_heroes.empty()) {
-            static bool added = false;
-            if (!added) {
-                added = true;
-                for (const auto& n : g.sc.add_heroes)
-                    if (!game::add_story_hero(n, static_cast<int>(game::hero_level("Lune")), err)) { fail("add hero: " + err); return; }
-                if (g.sc.party.size() > 3) log().write("tr_party_size", JsonObj().add("allowed", game::allow_party_size(static_cast<int>(g.sc.party.size()))));
-                g.phase_t = 0;
-            }
-            if (g.phase_t < 3.0) break;   // the new heroes settle first
-        }
         if (!game::trigger_battle(g.sc.encounter, g.sc.party, err)) { fail("trigger_battle: " + err); return; }
         set_phase(Phase::WaitBattle);
         break;

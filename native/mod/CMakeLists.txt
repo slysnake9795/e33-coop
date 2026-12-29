@@ -32,6 +32,7 @@ add_library(${TARGET} SHARED
     ../sync/intent.cpp
     ../sync/state.cpp
     ../sync/presence.cpp
+    ../sync/four.cpp
     ../sync/update.cpp
     ../protocol/messages.cpp
     ../net/link.cpp

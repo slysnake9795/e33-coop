@@ -83,7 +83,8 @@ std::string player_name(uint8_t id)
 }
 
 // Joueur qui contrôle un personnage hors combat (builds, D13) et par défaut en combat : -e33owners (nom), sinon le
-// k-ième personnage de l'équipe va au k-ième joueur (hôte, puis clients par numéro), l'hôte garde le reste.
+// k-ième personnage de l'équipe va au k-ième joueur (hôte, puis clients par numéro), puis on recommence : à deux joueurs avec quatre
+// héros, deux chacun (1 et 3 à l'hôte, 2 et 4 au client). Avec trois héros, rien ne change.
 uint8_t character_owner(const std::string& name)
 {
     if (auto it = s.owner_overrides.find(name); it != s.owner_overrides.end()) return it->second;
@@ -95,7 +96,7 @@ uint8_t character_owner(const std::string& name)
     for (auto& [id, n] : s.roster) if (id != 0) players.push_back(id);
     std::sort(players.begin() + 1, players.end());
     const auto idx = static_cast<size_t>(pos - party.begin());
-    return idx < players.size() ? players[idx] : 0;
+    return players[idx % players.size()];
 }
 
 // Répartition lisible de l'équipe (« Maelle : Killian · Verso : TOTOFFF »), montrée à chacun après un changement.

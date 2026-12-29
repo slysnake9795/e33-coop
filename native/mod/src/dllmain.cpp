@@ -21,6 +21,7 @@
 #include "../../hooks/ue.hpp"
 #include "../../remote/remote.hpp"
 #include "../../sync/coop.hpp"
+#include "../../sync/four.hpp"
 #include "../../testrunner/runner.hpp"
 #include "../../sync/update.hpp"
 #include "../../ui/options.hpp"
@@ -93,6 +94,7 @@ public:
         Output::send<LogLevel::Default>(STR("[E33Coop] init, log: {}\n"), file.wstring());
 
         subscribe_logging_hooks();
+        e33::four::init(e33::HookBus::get());
         e33::coop::init();          // avant le test runner : ses hooks de début de tour fixent les propriétaires
         e33::testrunner::init();
         init_at_ = std::chrono::steady_clock::now();   // rien d'autre avant kStartupQuiet : voir on_tick
@@ -137,6 +139,7 @@ private:
             // Durées par étape (diagnostic des à-coups d'image : coop::tick journalise celles de l'image précédente).
             e33::prof::frame_begin();
             { e33::prof::Scope p("coop"); e33::coop::tick(dt); }
+            { e33::prof::Scope p("four"); e33::four::tick(dt); }
             { e33::prof::Scope p("update"); e33::update::tick(dt); }
             { e33::prof::Scope p("options"); e33::options::tick(dt); }
             { e33::prof::Scope p("owners_ui"); e33::owners_ui::tick(dt); }
