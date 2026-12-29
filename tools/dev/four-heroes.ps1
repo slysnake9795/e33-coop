@@ -5,14 +5,29 @@
 #   host:   the game hosts; fakepeer.exe plays Lune and Sciel and records everything the host sends
 #   client: the game joins that recorded fight, so it plays Lune and Sciel. Both sides must see the same fight, turn by turn
 # Every second enemy turn, an enemy that picks its target at random picks Sciel. Same dodges, parries and misses on both sides.
+# -Gauntlet: everything at once, about 48 turns. Full sets of pictos on all four (the joining side starts with none: the mod must give them),
+# gun, skills and basic attacks, parries, dodges and hits, statuses on heroes and enemies, low health, deaths, a revive picto, raising the dead.
+# On the Portier's turns -Moves says what each player does against its group attack (host:joining player). On the other enemy turns -LowPlan says
+# who is hit and with what % of health ("-": nobody, the defense plan of that turn counts). On the joining side only, one weak point and two
+# statuses are broken on purpose: the mod must put them right, and those turns are left out of the comparison.
+# Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe (CI artifact e33coop-tools)
-    [string]$Stages = "host,client",
+    [string]$Stages = "host,client",   # with -Gauntlet also group-host,group-client
     [string]$Reuse = "",       # folder of an earlier run whose host launch finished: only the joining side is played
     [string]$Encounter = "SM_Portier*1Lancelier*1Volester*1",
+    [switch]$Gauntlet,         # the thorough fight (see above)
+    [string]$Moves = "parry:parry,parry:fail,fail:parry,dodge:fail,fail:dodge,parry:dodge,dodge:parry,dodge:dodge",   # the next one comes after a group attack
+    [string]$GroupEncounter = "MM_MirrorRenoir",
+    [int]$GroupTurns = 60,
+    [string]$LowPlan = "-,Sciel:30,Maelle:80,-,Sciel:30,Lune:80,Frey:1,-,Lune:55,Maelle:1,Frey:80,-",
+    [int]$PartFlip = 8,        # -Gauntlet: turn from which one weak point is switched off on the joining side
+    # -Gauntlet: turn:unit:status:stacks:turns:source (H0 Lune, H1 Maelle, H2 Gustave, H3 Sciel, E0 Portier, E1, E2), on both sides.
+    [string]$Statuses = "6:H1:Burn:3:3:E1,6:H3:Powerless:1:3:E1,12:E1:Burn:5:4:H3,12:E2:Defenseless:1:3:H1,16:H0:Defenseless:1:3:E2,16:H1:Powerless:1:3:E0,20:H3:Slow:1:3:E1,20:E0:Marked:1:3:H0,26:E1:Inverted:1:3:H3,26:H2:Marked:1:3:E2,32:H0:Inverted:1:2:E1,32:E2:Powerless:1:3:H2,38:E0:Slow:1:3:H1,38:H3:Burn:3:3:E0",
+    [string]$BrokenStatuses = "13:E1:Burn:1:1:H2:edit,17:H0:Defenseless:remove",   # joining side only
     [int]$MaxTurns = 30,
     [int]$Seed = 1234,
     [int]$TimeoutSec = 600,
@@ -62,10 +77,73 @@ function Save-Picture($dir) {
         $png = Join-Path $dir "tmp.png"
         & (Join-Path $PSScriptRoot "screenshot.ps1") -Out $png | Out-Null
         $img = [System.Drawing.Image]::FromFile($png)
+        if ($img.Width -gt 1280) {   # smaller zip
+            $small = New-Object System.Drawing.Bitmap($img, 1280, [int](1280 * $img.Height / $img.Width))
+            $img.Dispose(); $img = $small
+        }
         $img.Save((Join-Path $dir ((Get-Date -Format "HHmmss") + ".jpg")), [System.Drawing.Imaging.ImageFormat]::Jpeg)
         $img.Dispose()
         Remove-Item $png
     } catch { }   # the game is closing or loading: no picture this time
+}
+# What the gauntlet has really tested, and what went wrong in it.
+function Show-Gauntlet($stage, $ev, $turns, $def) {
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
+    # Pictos: given by the test on the host, by the mod on the joining side.
+    if ($stage -eq "host") { foreach ($e in @(& $ev '"ev":"tr_pictos"')) { & $say ($e.data.given -eq $e.data.wanted) "$($e.data.hero): $($e.data.given) of $($e.data.wanted) pictos given $($e.data.failed)" } }
+    else {
+        $gave = @(& $ev '"ev":"coop_start_pictos"' | Where-Object { $_.data.match -and $_.data.added -gt 0 })
+        & $say ($gave.Count -eq 4) "the mod gave all pictos to $($gave.Count) of 4 heroes before the fight, in the host's order ($((@($gave | ForEach-Object { $_.data.added })) -join ', '))"
+    }
+    foreach ($spot in 0..3) {
+        $all = @($turns | ForEach-Object { $t = $_; $t.data.state.players | Where-Object { $_.spot -eq $spot -and -not $_.dead } | ForEach-Object { [int]$_.pictos } })
+        & $say ($all.Count -and $all[-1] -ge 30) "$($name[$spot]): $(if ($all) { "$($all[0]) pictos active at the start, $($all[-1]) at the end" } else { 'not seen' })"
+    }
+    # Actions, per hero.
+    $done = @(@(& $ev '"ev":"tr_action"' | ForEach-Object { [pscustomobject]@{ who = "$($_.data.actor)"; type = [int]$_.data.type } }) +
+              @(& $ev '"ev":"coop_remote_action"' | ForEach-Object { $e = $_; $a = $turns | Where-Object { $_.turn -eq $e.turn } | Select-Object -First 1; [pscustomobject]@{ who = "$($a.data.actor)"; type = [int]$e.data.action } }))
+    foreach ($p in "Noah", "Lune", "Maelle", "Sciel") {
+        $m = @($done | Where-Object { $_.who -match $p })
+        $sk = @($m | Where-Object { $_.type -eq 5 }).Count
+        & $say ($sk -gt 0) "$($p.Replace('Noah', 'Gustave')): $sk skills, $(@($m | Where-Object { $_.type -eq 1 }).Count) basic attacks"
+    }
+    $lost = @(& $ev '"ev":"(coop_free_aim_shots_lost|coop_free_aim_replay_miss|coop_free_aim_part_differs)"')
+    & $say (-not $lost) "gun: $(@(& $ev '"ev":"(tr_free_aim".*"step":"start"|coop_free_aim_start")').Count) turns with shots, $($lost.Count) shots lost or different for the other player"
+    foreach ($spot in 0..3) {
+        $m = @($def | Where-Object { $_.data.spot -eq $spot })
+        $n = @(1, 2, 0 | ForEach-Object { $x = $_; @($m | Where-Object { $_.data.result -eq $x -or ($x -eq 2 -and $_.data.result -eq 3) }).Count })
+        Write-Host "   $($name[$spot]): $($n[0]) parries, $($n[1]) dodges, $($n[2]) hits taken"
+    }
+    # Statuses: every line of the plan, or it never came to it.
+    $st = @(& $ev '"ev":"tr_status"')
+    $want = @($Statuses.Split(",")).Count + $(if ($stage -eq "host") { 0 } else { @($BrokenStatuses.Split(",")).Count })
+    & $say (@($st | Where-Object { $_.data.ok }).Count -eq $want) "statuses set by the test: $(@($st | Where-Object { $_.data.ok }).Count) of $want"
+    foreach ($e in $st) { if (-not $e.data.ok) { & $say $false "   turn $($e.turn): $($e.data.do) $($e.data.buff) on $($e.data.unit) $($e.data.err)" } }
+    $dead = @(& $ev '"ev":"tr_death".*"who":"BP_(Noah|Lune|Maelle|Sciel)')
+    & $say ($dead.Count -ge 2) "hero deaths: $($dead.Count) ($(@($dead | ForEach-Object { "$("$($_.data.who)".Split('_')[1].Replace('Noah', 'Gustave')) turn $($_.turn)" }) -join ', ')), revived by a picto $(@(& $ev '"ev":"tr_revive"').Count - @(& $ev '"ev":"tr_raise"').Count), raised by the test $(@(& $ev '"ev":"tr_raise"').Count)"
+    Write-Host "   enemies broken: $(@(& $ev '"ev":"tr_enemy_broken"').Count)"
+}
+# Attacks on the whole team: what each player did, who took damage, who countered.
+function Show-Group($ev, $turns, $def, $group) {
+    $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
+    $entry = @{}; foreach ($e in @(& $ev '"ev":"tr_moves"')) { $entry[[int]$e.turn] = $Moves.Split(",")[$e.data.entry] }
+    $counter = @{}
+    foreach ($e in @(& $ev '"ev":"coop_hero_hit"')) { $k = [int]$e.turn; if (-not $counter[$k]) { $counter[$k] = @() }; $counter[$k] += [int]$e.data.hero }
+    $seen = @()
+    foreach ($t in @($turns | Where-Object { $entry.ContainsKey([int]$_.turn) })) {
+        $k = [int]$t.turn
+        $m = @($def | Where-Object { $_.turn -eq $k })
+        $spots = @($m | ForEach-Object { [int]$_.data.spot } | Sort-Object -Unique)
+        if ($spots -notcontains 0 -or $spots -notcontains 3) { continue }
+        $seen += $entry[$k]
+        $hurt = @($m | Where-Object { $_.data.result -eq 0 } | ForEach-Object { [int]$_.data.spot } | Sort-Object -Unique)
+        $hit = @($counter[$k] | Where-Object { $null -ne $_ } | Sort-Object -Unique)
+        $wrong = @($m | Where-Object { $w = $entry[$k].Split(":")[$(if ($_.data.spot -in 1, 2) { 0 } else { 1 })]; $r = [int]$_.data.result; ($w -eq "parry" -and $r -ne 1) -or ($w -eq "dodge" -and $r -lt 2) -or ($w -eq "fail" -and $r -ne 0) })
+        Write-Host "   $(if ($wrong) { 'BAD' } else { 'OK ' }) group attack, turn ${k}, $($m.Count) hits: host $($entry[$k].Split(':')[0]), joining player $($entry[$k].Split(':')[1]); hurt: $(if ($hurt) { ($hurt | ForEach-Object { $name[$_] }) -join ', ' } else { 'nobody' }); countered: $(if ($hit) { ($hit | ForEach-Object { $name[$_] }) -join ', ' } else { 'nobody' })"
+    }
+    $left = @($Moves.Split(",") | Where-Object { $seen -notcontains $_ })
+    Write-Host "   $(if ($group -and $left) { 'BAD' } else { 'OK ' }) combinations (host:joining player) tried here: $(@($seen | Sort-Object -Unique).Count) of $($Moves.Split(',').Count)$(if ($left) { ", not: $($left -join ', ')" })"
 }
 
 Stop-Peer
@@ -77,20 +155,56 @@ if ($Reuse) {
 }
 New-Item -ItemType Directory -Force $batch | Out-Null
 $peer = $null
+$planned = @{}
 $fight = @{}   # launch -> turn -> what happened
 $party = @("Frey", "Lune", "Maelle", "Sciel")
 # One plan per enemy turn. Sciel is the target on every second one, so she goes through all five too.
 $defPlan = @(@("dodge"), @("parry"), @("parry"), @("dodge", "parry"), @("fail"))
+$class = @{ Frey = "Noah"; Lune = "Lune"; Maelle = "Maelle"; Sciel = "Sciel" }   # fakepeer.exe knows the class, not the name
+$pictos = [ordered]@{}
+if ($Gauntlet) {
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 48 }
+    if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 1200 }
+    if (-not $PSBoundParameters.ContainsKey("PictureEvery")) { $PictureEvery = 4 }
+    # The sets of coop-fight.ps1 -Weak -Full. Not on Sciel: Lune's own ones (stains) and Survive1HP, which would keep her from dying.
+    $pictos.Frey = "1stAttackBoost,25PercentMoreDamageOnBurnEnemies,AegisOnRes,AlternatingCritical,AP+1TurnStart,APDiscount,APOnBurn,APOnPowerful,APOnRush,ApplyShieldOnDamageReceived,APx2,AutoAPowerful,AutoDispelEnergy,BaseShield,BeneficialContamination,BreakShot,BurnDurationIncrease,BurningMark,Cheater,ComboAttackC,ConfidentFighter,CriticalMoment,DefenslessStrike,DispelOnAPConsume,DoubleBurn,DoubleHit,DoubleMark,DoubleThird,FasterThanStrong,Feint,FirstLife,FreeAimBurnShot,FreeAimDamage+25,FreeAimEnergy,FreeAimMarkingShot,FreeAimPowerful,FreeAimShell,FreeAimSpeed,Frenzy,GlassCanon,GradientBreak,GradientMark,GradientOnBuff,GradientOnBurn,GradientOnCrit,GradientOnStun,GradientOvercharge,GradientStacker,GRadientTint,GradientWeakness,greaterDefenseless,greaterPowerful,greaterShell,greaterSlow,greaterSpeed,Immaculate,InflictMarkIfLess4Ap,InitialApA,InitialApB,InitialApD,Initiative,InMediasRes,LastStand,LastStandCritical,LightDamageBurn,LongerShell,Overpowered,PowerDodgeCombo,PowerfulMark,PowerfulOnShell,PowerfulShield,ReviveOnce,ReviveParadox,rewardingMark,Roulette,RushOnPowerful,ShieldingDeath,SlowingAttack,Sniper,SoloFighter,SosRush,SosShell,Stand,StayMarked,StunBoost,Teamwork,TriggerHappy,Versatile,Warming".Split(",")
+    $pictos.Lune = "25PercentMoreDamagewhenCharacterInverted,AegisOnRes,AlternatingCritical,AP+1TurnStart,ApplyShieldOnDamageReceived,APx2,AutoShell,BaseAttackToDarkStain,BaseShield,BurningDeath,Cheater,CleasLife,ConfidentFighter,Dodger,DoubleThird,Feint,FirstLife,Frenzy,GlassCanon,GradientOvercharge,greaterPowerful,greaterShell,IDontNeedShield,Immaculate,InitialApA,InitialApB,Initiative,LastStand,LongerShell,NoOverchargeSkillBuff,Overpowered,PowerDodgeCombo,PowerfulOnShell,PowerfulShield,ProtectiveDeath,ReviveCheer,ReviveOnce,ReviveWithPower,Roulette,Shortcut,SosPower,SosShell,Stains_ConsumeFourDarkStainsDMG+OnSkills,Survive1HP,Tainted,Teamwork,Warming".Split(",")
+    $pictos.Maelle = $pictos.Frey
+    $pictos.Sciel = @($pictos.Lune | Where-Object { $_ -notmatch "Stain|Survive1HP" })
+    $defPlan = @(@("dodge", "parry"), @("parry"), @("parry"), @("parry", "fail", "dodge"), @("dodge"), @("parry"), @("dodge"), @("parry"))
+    $low = @($LowPlan.Split(",") | ForEach-Object { $p = "$_".Split(":"); if ($p[0] -eq "-") { @{ hero = ""; pct = 100 } } else { @{ hero = $p[0]; pct = [double]$p[1] } } })
+    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "host,client,group-host,group-client" }
+    $moveList = @($Moves.Split(",") | ForEach-Object { $a, $b = $_.Split(":"); @{ Frey = $a; Maelle = $a; Lune = $b; Sciel = $b } })
+    # One or two shots at weak points (1 AP each), then a skill if the turn started with enough AP for both, else a shot or a basic attack.
+    $good = @("perfect", "success"); $mixed = @("success", "fail", "perfect")
+    $one = @{ type = "freeaim"; ap = 1; shots = 1; target = "enemy:0"; parts = $true; then = @{ type = "attack" }; "else" = @{ type = "attack" } }
+    $poor = $one.Clone(); $poor.ap = 2; $poor.shots = 2; $poor["else"] = $one
+    $acts = @(@("Frey", 2, "Combo1_Gustave", 3, $good), @("Frey", 1, "UnleashCharge", 4, $good), @("Frey", 1, "Combo1_Gustave", 3, $mixed),
+              @("Lune", 2, "Immolation", 2, $good), @("Lune", 1, "IceGust", 4, $good), @("Lune", 1, "Immolation", 2, $mixed), @("Lune", 2, "IceGust", 4, $mixed),
+              @("Maelle", 1, "Spark", 3, $good), @("Maelle", 1, "Percee", 5, $mixed), @("Maelle", 2, "OffensiveSwitch", 1, $good), @("Maelle", 1, "Percee", 5, $good),
+              @("Sciel", 1, "Grimprediction", 2, $good), @("Sciel", 2, "Foretelling2", 2, $mixed), @("Sciel", 1, "Foretelling2", 2, $good), @("Sciel", 2, "Grimprediction", 2, $mixed) | ForEach-Object {
+        @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
+}
+function Read-Status([string]$text) {
+    @($text.Split(",") | Where-Object { $_ } | ForEach-Object {
+        $p = $_.Split(":")
+        if ($p[3] -eq "remove") { @{ turn = [int]$p[0]; unit = $p[1]; buff = $p[2]; do = "remove"; wait = $true } }
+        else { @{ turn = [int]$p[0]; unit = $p[1]; buff = $p[2]; stacks = [int]$p[3]; turns = [int]$p[4]; source = "$($p[5])"; do = $(if ($p.Count -gt 6) { $p[6] } else { "add" }); wait = $true } }
+    })
+}
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
     foreach ($stage in $Stages.Split(",")) {
         $dir = Join-Path $batch $stage
-        $isHost = $stage -eq "host"
-        $old = $Reuse -and $isHost   # already played: only read again, for the comparison
+        $isHost = $stage -like "*host"
+        $group = $stage -like "group*"
+        $hostDir = Join-Path $batch $(if ($group) { "group-host" } else { "host" })
+        $rec = Join-Path $hostDir "recording.jsonl"
+        $limit = $(if ($group) { $GroupTurns } else { $MaxTurns })
+        $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
         if (-not $old -and (Test-Path $dir)) { Remove-Item $dir -Recurse -Force }
         New-Item -ItemType Directory -Force $dir | Out-Null
-        $rec = Join-Path $batch "host\recording.jsonl"
         if (-not $isHost -and -not (Test-Path $rec)) { Write-Host "Launch '$stage' skipped: no recording from the host's launch."; continue }
         Stop-Peer
         $sc = [ordered]@{
@@ -101,16 +215,38 @@ try {
             immortal_heroes = $true; heal_enemies = $true; enemy_hp_x = 100; hero_hp = 99999
             expect = @{ battle_end = "any" }
         }
+        if ($Gauntlet) {
+            $sc.moves = $moveList; $sc.moves_next = @("Lune", "Sciel"); $sc.moves_from = "Portier"
+        }
+        if ($group) {
+            $sc.encounter = $GroupEncounter; $sc.moves_from = "Renoir"; $sc.break_after = 99; $sc.Remove("target_hero")
+            $sc.actions = @(@{ type = "attack"; target = 0 }, @{ type = "skip" })
+        } elseif ($Gauntlet) {
+            $sc.immortal_heroes = $false; $sc.Remove("hero_hp"); $sc.enemy_hp_x = 10000; $sc.break_after = 3
+            $sc.actions = $acts; $sc.hero_low = $low; $sc.target_hero = "low"
+            $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
+            if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
+        }
         if ($isHost) {
             # The host goes further than the joining player, so that the recording never ends first.
-            $sc.max_turns = $MaxTurns + 3; $sc.wait_players = 1
+            $sc.max_turns = $limit + 3; $sc.wait_players = 1
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off")
             $script = Join-Path $dir "fakeclient.json"
-            if (-not $old) { Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
-                actions = @(@{ type = "attack" }); defense_turns = $defPlan }) }
+            $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
+                actions = @(@{ type = "attack" }); defense_turns = $defPlan }
+            if ($Gauntlet) {
+                $fake.moves_from = $sc.moves_from; $fake.moves_next = $sc.moves_next
+                $fake.moves = @($moveList | ForEach-Object { @{ Lune = $_.Lune; Sciel = $_.Sciel } })
+                if ($group) { $fake.actions = @(@{ type = "attack" }, @{ type = "skip" }) }
+                else {
+                    $fake.actions = @($acts | Where-Object { $_.hero -in "Lune", "Sciel" })
+                    $fake.hero_low = @($low | ForEach-Object { if ($_.hero) { $class[$_.hero] } else { "" } })
+                }
+            }
+            if (-not $old) { Save-Json $script $fake }
             $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec)
         } else {
-            $sc.max_turns = $MaxTurns
+            $sc.max_turns = $limit
             $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off")
             # Without the two added heroes being sent over as a menu change: the joining side adds them itself, and the
             # recording does not hold the file that would go with that message.
@@ -168,31 +304,42 @@ try {
         $def = @(& $ev '"ev":"coop_defense_(local|imposed)"')
         $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
         $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
-        Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken"
+        if (-not $Gauntlet) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
         $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
         $out = @($team | Where-Object { $_.data.need -gt 1.01 })
         $left = @($out | Where-Object { $_.data.need -gt $_.data.wider + 0.02 })
         Write-Host "   enemy attack cameras that show the team: $($team.Count), $($out.Count) of them left Sciel out and were opened wider, $($left.Count) still leave her out"
         foreach ($c in @(& $ev '"ev":"four_counter"')) { Write-Host "   $(if ($c.data.attached) { 'OK ' } else { 'BAD' }) group counter: $($c.data.hero) placed next to $($c.data.next_to)" }
-        if (-not (Select-String -Path $log.FullName -Pattern '"ev":"four_counter"' -Quiet)) { Write-Host "   BAD no group counter with all four seen" }
+        if (-not $group -and -not (Select-String -Path $log.FullName -Pattern '"ev":"four_counter"' -Quiet)) { Write-Host "   BAD no group counter with all four seen" }
         $away = @(& $ev '"ev":"four_counter_back"')
         if ($away) { $far = @($away | Where-Object { $_.data.off -gt 100 -or $_.data.held }); Write-Host "   $(if ($far) { 'BAD' } else { 'OK ' }) after it, heroes back at their own place: $($away.Count - $far.Count) of $($away.Count)" }
         $fixes = @(& $ev '"ev":"coop_resync"')
-        Write-Host "   turns the mod had to correct: $($fixes.Count)$(if ($fixes) { ' (turn ' + (@($fixes | ForEach-Object { $_.turn }) -join ', ') + ')' })"
+        # Broken on purpose on this side only: seen until the start of the next turn.
+        $broken = @(@(& $ev '"ev":"tr_part_flip"') + @(& $ev '"ev":"tr_status".*"do":"(edit|remove)"') | ForEach-Object { [int]$_.turn; [int]$_.turn + 1 } | Sort-Object -Unique)
+        $planned[$stage] = $broken
+        $other = @($fixes | Where-Object { $broken -notcontains $_.turn })
+        Write-Host "   turns the mod had to correct: $($fixes.Count)$(if ($fixes) { ' (turn ' + (@($fixes | ForEach-Object { $_.turn }) -join ', ') + ')' })$(if ($Gauntlet) { ", $($other.Count) of them not planned by the test" })"
+        foreach ($f in $fixes) { Write-Host "      $(if ($f.data.fixed) { 'fixed    ' } else { 'NOT FIXED' }) turn $($f.turn): $((@($f.data.diff) | ForEach-Object { "$("$($_.u)".Split(':')[0]) $($_.f)" }) -join ', ')" }
+        if ($Gauntlet -and -not $group) { Show-Gauntlet $stage $ev $turns $def }
+        if ($Gauntlet) { Show-Group $ev $turns $def $group }
         $lost = @(& $ev '"ev":"tr_enemy_heal"')
         $fight[$stage] = @{}
         foreach ($t in $turns) {
-            if ($t.turn -gt $MaxTurns) { continue }
+            if ($t.turn -gt $limit) { continue }
             $d = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$($_.data.hit):$($_.data.result)" } | Sort-Object -Unique) -join " "
             $l = @($lost | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$([math]::Round([double]$_.data.lost, 1))" } | Sort-Object -Unique) -join " "
-            $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l"
+            $h = @($t.data.state.players | Sort-Object spot | ForEach-Object { "$($_.spot):$([math]::Round([double]$_.hp, 1))/$([math]::Round([double]$_.ap, 1))/$($_.shield)" }) -join " "
+            $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })"
         }
     }
-    if ($fight["host"] -and $fight["client"]) {
-        $both = @($fight["host"].Keys | Where-Object { $fight["client"].ContainsKey($_) } | Sort-Object)
-        $diff = @($both | Where-Object { $fight["host"][$_] -ne $fight["client"][$_] })
-        Write-Host "$(if ($both.Count -ge $MaxTurns - 1 -and -not $diff) { 'OK ' } else { 'BAD' }) both sides compared: $($both.Count) turns, $($diff.Count) different"
-        foreach ($t in $diff) { Write-Host "   turn ${t}, host:   $($fight['host'][$t])"; Write-Host "   turn ${t}, client: $($fight['client'][$t])" }
+    foreach ($pre in "", "group-") {
+        $x = $fight["${pre}host"]; $y = $fight["${pre}client"]
+        if (-not $x -or -not $y) { continue }
+        $limit = $(if ($pre) { $GroupTurns } else { $MaxTurns }); $skip = @($planned["${pre}client"])
+        $both = @($x.Keys | Where-Object { $y.ContainsKey($_) } | Sort-Object)
+        $diff = @($both | Where-Object { $x[$_] -ne $y[$_] -and $skip -notcontains $_ })
+        Write-Host "$(if ($both.Count -ge $limit - 1 -and -not $diff) { 'OK ' } else { 'BAD' }) both sides compared$(if ($pre) { ' (group attacks)' }): $($both.Count) turns, $($diff.Count) different$(if ($skip) { " (left out, broken on purpose: turn $($skip -join ', '))" })"
+        foreach ($t in $diff) { Write-Host "   turn ${t}, host:   $($x[$t])"; Write-Host "   turn ${t}, client: $($y[$t])" }
     }
 } catch {
     # The logs so far are still worth reading: say what broke, then zip them as usual.
