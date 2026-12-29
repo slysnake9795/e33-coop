@@ -47,7 +47,6 @@ struct Fight {
 };
 Fight g;
 std::vector<int> g_before;          // stains before the game takes the ones a skill spends
-std::map<std::string, int64_t> g_card_value;   // "Sun" / "Moon" -> the game's value, once seen
 std::wstring g_damages_class;       // path of BP_BattleDamages_C
 
 bool on()
@@ -159,19 +158,10 @@ void missing_card_for(UObject* hero)
     UObject* c = component(hero, "UniqueMechanic_Foretell");
     const int sun = cards(st, kSun), moon = cards(st, kMoon);
     const std::string want(missing_card(sun, moon));
-    const auto f = game::charge_function(c);
-    int64_t value = -1;
-    std::string from = "unknown";
-    if (const auto it = g_card_value.find(want); it != g_card_value.end()) { value = it->second; from = "seen"; }
-    for (size_t i = 0; value < 0 && i < f.labels.size(); ++i) if (f.labels[i].find(want) != std::string::npos) { value = static_cast<int64_t>(i); from = "label"; }
-    ue::Call add(c, f.name.c_str());
-    if (add && value >= 0 && !f.type.empty()) {
-        add.set_int(f.type.c_str(), value);
-        if (!f.count.empty()) add.set_int(f.count.c_str(), 1);
-        add.invoke();
-    }
+    std::string info;
+    game::add_card(c, want, info);
     const int sun2 = cards(st, kSun), moon2 = cards(st, kMoon);
-    log().write("hs_break_gift", JsonObj().add("hero", "Sciel").add("want", want).add("fn", ue::to_utf8(f.name)).add("value", value).add("value_from", from)
+    log().write("hs_break_gift", JsonObj().add("hero", "Sciel").add("want", want).add("how", info)
                                      .add("sun", sun).add("moon", moon).add("sun_after", sun2).add("moon_after", moon2)
                                      .add("ok", want == "Sun" ? sun2 > sun : moon2 > moon), turn());
 }
@@ -284,29 +274,6 @@ void stains_spent(UObject* hero)
     else mark_burning();   // already hit; else at the hit
 }
 
-// The game gives Sciel a card: the value it uses for that kind is read from the buff that comes of it.
-void watch_cards(UObject* c, const game::ChargeFunction& f, const std::wstring& path)
-{
-    static std::map<std::string, int> before;
-    if (f.type.empty()) return;
-    log().write("hs_card_function", JsonObj().add("fn", ue::to_utf8(f.name)).add("signature", game::function_signature(c, ue::to_utf8(f.name))), turn());
-    auto& bus = HookBus::get();
-    bus.pre(path + L":" + f.name, [](HookCtx& ctx, UFunction*) {
-        if (!on()) return;
-        UObject* st = game::stats(ue::component_owner(ctx.Context));
-        before = {{"Sun", cards(st, kSun)}, {"Moon", cards(st, kMoon)}};
-    });
-    bus.post(path + L":" + f.name, [type = f.type](HookCtx& ctx, UFunction* fn) {
-        if (!on() || before.empty() || game::mod_call_depth() > 0) return;
-        const auto value = ue::read_param_int(ctx, fn, type.c_str());
-        UObject* st = game::stats(ue::component_owner(ctx.Context));
-        const bool sun = cards(st, kSun) > before["Sun"], moon = cards(st, kMoon) > before["Moon"];
-        if (!value || sun == moon) return;
-        if (g_card_value.emplace(sun ? "Sun" : "Moon", *value).second)
-            log().write("hs_card_value", JsonObj().add("card", sun ? "Sun" : "Moon").add("value", *value), turn());
-    });
-}
-
 } // namespace
 
 void tick()
@@ -330,13 +297,13 @@ void tick()
             bus.post(take, [](HookCtx& ctx, UFunction*) { if (on()) stains_spent(ue::component_owner(ctx.Context)); });
         } else if (UObject* k = component(h, "UniqueMechanic_Foretell")) {
             const std::wstring path = class_path(k);
-            const auto f = game::charge_function(k);
             if (path.empty()) continue;
-            if (!hooked.insert(path).second) { bus.recheck(path + L":" + f.name); continue; }
-            std::string labels;
-            for (const auto& l : f.labels) labels += (labels.empty() ? "" : ", ") + l;
-            log().write("hs_cards", JsonObj().add("fn", ue::to_utf8(f.name)).add("type", ue::to_utf8(f.type)).add("count", ue::to_utf8(f.count)).add("labels", labels), turn());
-            watch_cards(k, f, path);
+            const std::wstring add = path + L":AddChargesInstant";
+            if (!hooked.insert(path).second) { bus.recheck(add); continue; }
+            bus.pre(add, [](HookCtx& ctx, UFunction* f) {   // what the game itself gives her, to compare with ours
+                static int seen = 0;
+                if (on() && seen++ < 12) log().write("hs_cards_given", JsonObj().add("ours", game::mod_call_depth() > 0).add("cards", game::param_text(ctx, f, STR("ChargesDelta"))).add("reason", ue::read_param_int(ctx, f, STR("Reason")).value_or(-1)), turn());
+            });
         }
     }
 }

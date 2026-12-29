@@ -703,7 +703,6 @@ void subscribe()
         trace_enemy_hit(ctx, hero, ue::read_param_object(ctx, f, STR("AttackingCharacter")), false);
         defense_point(ctx.Context, hero, false);
     });
-    hero_skills::subscribe_targets(bus);
     // Diagnostic D39 : cible de chaque coup d'un héros sur un ennemi (TryParryHitFromCharacter est appelé sur les stats de
     // l'ennemi à chaque coup, compétences comprises : 9 coups du ThunderFall du 25/10 = 9 appels). Lecture seule.
     bus.post(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, UFunction* f) {
@@ -841,6 +840,7 @@ void subscribe()
             bump("targets_synced");
         });
     }
+    hero_skills::subscribe_targets(bus);   // after the draw above, which writes the target too
     // Diagnostic D39 : seul helper BP du dump qui tire un objet au hasard dans un tableau quelconque (Array_Random sur une
     // copie sans « Object »). Candidat (peu probable : le ThunderFall du 25/10 frappe deux fois de suite le même ennemi)
     // pour les rebonds des compétences ; journalisé avec ses appelants, jamais modifié.

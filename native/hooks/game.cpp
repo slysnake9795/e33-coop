@@ -455,29 +455,75 @@ std::string function_signature(UObject* o, const std::string& name)
     return out + ")";
 }
 
-ChargeFunction charge_function(UObject* c)
+namespace {
+
+// The value of an enumeration whose label in the game holds this text, -1 if none. labels: all of them, for the log.
+int enum_value(FProperty* p, const char* wanted, std::string& labels)
 {
-    ChargeFunction out;
-    for (const char* n : {"AddChargesInstant", "AddChargeInternal"}) {   // names from the logs of 2026-12-29, their parameters are in no dump
-        ChargeFunction f;
-        f.name = ue::from_utf8(n);
-        UObject* en = nullptr;
-        for (const auto& p : fn_params(c, n)) {
-            if (p.out) continue;
-            if (auto* ep = CastField<FEnumProperty>(p.prop)) { f.type = p.name; auto&& e = ep->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
-            else if (auto* bp = CastField<FByteProperty>(p.prop)) { f.type = p.name; auto&& e = bp->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
-            else if (CastField<FIntProperty>(p.prop)) f.count = p.name;
-        }
-        if (f.type.empty()) continue;
-        for (int v = 0; en && v < 5; ++v) {
-            ue::Call l(ue::find_object(STR("/Script/Engine.Default__KismetNodeHelperLibrary")), STR("GetEnumeratorUserFriendlyName"));
-            if (!l || !l.set_object(STR("Enum"), en).set_int(STR("EnumeratorValue"), v).invoke()) break;
-            const auto* s = static_cast<const FString*>(l.param_ptr(STR("ReturnValue")));
-            const wchar_t* t = s ? **s : nullptr;
-            f.labels.push_back(t ? ue::to_utf8(t) : std::string());
-        }
-        return f;
+    UObject* en = nullptr;
+    if (auto* ep = CastField<FEnumProperty>(p)) { auto&& e = ep->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
+    else if (auto* bp = CastField<FByteProperty>(p)) { auto&& e = bp->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
+    int found = -1;
+    for (int v = 0; en && v < 6; ++v) {
+        ue::Call l(ue::find_object(STR("/Script/Engine.Default__KismetNodeHelperLibrary")), STR("GetEnumeratorUserFriendlyName"));
+        if (!l || !l.set_object(STR("Enum"), en).set_int(STR("EnumeratorValue"), v).invoke()) break;
+        const auto* s = static_cast<const FString*>(l.param_ptr(STR("ReturnValue")));
+        const wchar_t* t = s ? **s : nullptr;
+        const std::string label = t ? ue::to_utf8(t) : std::string();
+        labels += (labels.empty() ? "" : ", ") + label;
+        if (found < 0 && label.find(wanted) != std::string::npos) found = v;
     }
+    return found;
+}
+
+// A TMap<byte, int32> with one entry, as the engine lays it out in memory (UE 5.4): TSet<TPair> = sparse array of elements (data, bits that
+// say which are used, free list) and a hash table that needs one bucket here. The game only reads it.
+struct OneEntryMap {
+    struct Element { uint8_t key; uint8_t pad[3]; int32_t value; int32_t next_in_bucket; int32_t bucket; };
+    Element* data; int32_t num, max;
+    uint32_t bits[4]; void* more_bits; int32_t bit_num, bit_max;
+    int32_t first_free, free_count;
+    int32_t first_bucket, pad; void* more_buckets;
+    int32_t bucket_count, pad2;
+};
+static_assert(sizeof(OneEntryMap) == 80 && sizeof(OneEntryMap::Element) == 16);
+
+} // namespace
+
+// AddChargesInstant(TMap<card, number> ChargesDelta, Reason), read in the game on 2026-12-29.
+bool add_card(UObject* c, const std::string& card, std::string& info)
+{
+    ModCall mod;
+    UFunction* f = c ? c->GetFunctionByNameInChain(STR("AddChargesInstant")) : nullptr;
+    auto* mp = f ? CastField<FMapProperty>(f->FindProperty(FName(STR("ChargesDelta"), FNAME_Find))) : nullptr;
+    FProperty* rp = f ? f->FindProperty(FName(STR("Reason"), FNAME_Find)) : nullptr;
+    if (!mp || !rp) { info = "AddChargesInstant not as expected"; return false; }
+    std::string kinds, reasons;
+    const int kind = enum_value(mp->GetKeyProp(), card.c_str(), kinds), reason = enum_value(rp, "Skill", reasons);
+    const FScriptMapLayout& layout = mp->GetMapLayout();
+    info = "cards: " + kinds + "; reasons: " + reasons + "; sizes " + std::to_string(mp->GetSize()) + " " + std::to_string(mp->GetKeyProp()->GetSize()) + " "
+         + std::to_string(mp->GetValueProp()->GetSize()) + " " + std::to_string(layout.ValueOffset) + "; card " + std::to_string(kind) + ", reason " + std::to_string(reason);
+    if (kind < 0 || reason < 0 || mp->GetSize() != sizeof(OneEntryMap) || mp->GetKeyProp()->GetSize() != 1 || !CastField<FIntProperty>(mp->GetValueProp()) || layout.ValueOffset != 4) return false;
+    static OneEntryMap::Element element;
+    static OneEntryMap map;
+    element = {static_cast<uint8_t>(kind), {}, 1, -1, 0};
+    map = {&element, 1, 1, {1, 0, 0, 0}, nullptr, 1, 128, -1, 0, 0, 0, nullptr, 1, 0};
+    ue::Call call(c, STR("AddChargesInstant"));
+    void* at = call ? call.param_ptr(STR("ChargesDelta")) : nullptr;
+    if (!at) return false;
+    std::memcpy(at, &map, sizeof map);
+    return call.set_int(STR("Reason"), reason).invoke();
+}
+
+std::string param_text(UnrealScriptFunctionCallableContext& ctx, UFunction* fn, const wchar_t* name)
+{
+    FProperty* p = fn ? fn->FindProperty(FName(name, FNAME_Find)) : nullptr;
+    void* at = ue::param_address(ctx, fn, name);
+    if (!p || !at) return "";
+    reflect::Leaves l;
+    reflect::flatten(p, at, "", l);
+    std::string out;
+    for (const auto& [k, v] : l) out += (out.empty() ? "" : ", ") + k + "=" + v;
     return out;
 }
 

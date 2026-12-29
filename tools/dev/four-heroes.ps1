@@ -235,9 +235,9 @@ if ($Gauntlet) {
         @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
 }
 if ($HeroSkills) {
-    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 32 }
-    # Lune's second Ice Lance spends the stain of the first one (taunt), then Immolation spends the Ice Stain.
-    $skillActs = @(@("Frey", "Combo1_Gustave"), @("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Lune", "IceGust"), @("Lune", "IceGust"), @("Lune", "Immolation"),
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 34 }
+    # Overcharge's break gives Lune the Light Stain for her first Ice Lance (taunt), then Immolation spends the Ice Stain, and Gustave's next turns fall on the burning enemy.
+    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "IceGust"), @("Lune", "Immolation"), @("Lune", "IceGust"),
                    @("Maelle", "Percee"), @("Maelle", "Spark"), @("Sciel", "Foretelling2"), @("Sciel", "Grimprediction") | ForEach-Object {
         @{ hero = $_[0]; type = "skill"; skill = $_[1]; combo = @("perfect", "success") } })
 }
