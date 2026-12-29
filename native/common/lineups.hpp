@@ -555,7 +555,7 @@ inline std::string_view extra_enemy(std::string_view encounter)
     return it != std::end(kExtra) && it->first == encounter ? it->second : std::string_view{};
 }
 
-// Helpers of the story bosses, in the order of the story: more of them and nastier ones towards the end of an act. In every co-op fight
+// Helpers of the bosses, in the order of the story: more of them and nastier ones towards the end of an act. In every co-op fight
 // against that boss, however many heroes there are. Next to these the arenas have room for three.
 inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     // Act 1
@@ -565,6 +565,10 @@ inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     {"AS_PotatoBag_Boss", "AS_PotatoBag_Ranger AS_PotatoBag_Mage"},
     // EN_Francois: alone on purpose
     {"SC_LampMaster", "SC_Hexga SC_CultistHeavy SC_CultistFlying"},
+    // Act 1, off the main road. The first Bourgeon swallows heroes, so its helper is an easy one.
+    {"GO_Bourgeon*1", "GO_Luster"},
+    {"QUEST_GrownBourgeon", "GO_Luster GO_Demineur"},
+    {"YF_GlaiseBoss*1", "YF_Jar YF_Potier"},
 };
 
 // "" : not a boss with helpers. Several names are separated by a space.
