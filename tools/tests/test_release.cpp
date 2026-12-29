@@ -54,6 +54,14 @@ static void test_balance()
     CHECK(!from_host("off").on && !from_host("").on);
     CHECK(kind("DT_EnemyArchetype_OPBoss_Hard", "X") == "boss" && kind("DT_EnemyArchetype_Elite", "X") == "mini" && kind("DT_EnemyArchetype_Alpha_Easy", "X") == "mini");
     CHECK(kind("DT_EnemyArchetype_Weak", "X") == "normal" && kind("", "X") == "normal" && kind("DT_EnemyArchetype_Boss", "SM_Petank").empty());
+    CHECK(sent.extra && !from_host("boss 1 1 1").extra);
+    CHECK(extra_for(r, "SM_Portier*1Lancelier*1Volester*1") == "SM_Abbest" && extra_for(r, "SM_Portier*1") == "SM_Lancelier");
+    CHECK(extra_for(r, "MM_MirrorRenoir").empty() && extra_for(r, "").empty() && extra_for({}, "SM_Portier*1").empty());
+    CHECK(extra_for(parse("extra off", defaults()), "SM_Portier*1").empty());
+    const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra MM_MirrorRenoir = MM_Danseuse", defaults(), &bad)));
+    CHECK(extra_for(own, "SM_Portier*1").empty() && extra_for(own, "MM_MirrorRenoir") == "MM_Danseuse" && extra_for(own, "SM_Abbest*2") == "SM_Volester");
+    CHECK((*find(own, "normal", "X", true) == Change{5, 10, 5}) && (*find(own, "boss", "X", true) == Change{25, 15, 15}) && (*find(own, "normal", "X") == Change{15, 10, 10}));
+    for (size_t i = 1; i < std::size(kExtra); ++i) CHECK(kExtra[i - 1].first < kExtra[i].first);
     CHECK(scaled(100, 25) == 125 && scaled(45, 10) == 50 && scaled(200, 0) == 200);
 }
 

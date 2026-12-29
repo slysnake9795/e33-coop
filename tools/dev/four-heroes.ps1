@@ -12,7 +12,7 @@
 # statuses are broken on purpose: the mod must put them right, and those turns are left out of the comparison.
 # Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
 # -Balance: the plain fight, then the same against one boss (boss-host, boss-client), to see the stronger enemies for four heroes:
-# their HP, speed and attack before and after, the same on both sides.
+# their HP, speed and attack before and after, and the extra enemy in the plain fight, the same on both sides.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -306,6 +306,8 @@ try {
         if ($fightRules) { Write-Host "   $(if ($fightRules.data.on -and ($isHost -or $fightRules.data.from -eq 'host')) { 'OK ' } else { 'BAD' }) stronger enemies for $($fightRules.data.heroes) heroes: $($fightRules.data.on), numbers from: $(if ($isHost) { 'this game' } else { $fightRules.data.from })" }
         else { Write-Host "   BAD no sign of the stronger enemies" }
         foreach ($b in @(& $ev '"ev":"balance_enemy"')) { $x = $b.data; Write-Host "   $(if ($x.changed) { 'OK ' } else { 'BAD' }) $($x.enemy) ($($x.kind)): HP $($x.hp_game) to $($x.hp), speed $($x.speed_game) to $($x.speed), attack $($x.attack_game) to $($x.attack)" }
+        foreach ($b in @(& $ev '"ev":"balance_extra"')) { Write-Host "   $(if ($b.data.added) { 'OK ' } else { 'BAD' }) extra enemy: $($b.data.enemy) at place $($b.data.spot)" }
+        if ($Balance -and -not $boss -and -not @(& $ev '"ev":"balance_extra"')) { Write-Host "   BAD no extra enemy in this fight" }
         & $ev '"ev":"balance_error"' | ForEach-Object { Write-Host "   BAD $($_.data.enemy): $($_.data.what)" }
         # Hits of a grey-screen attack: only a gradient counter stops them, and this save hasn't learned it. The stand-in player can't tell and says "parried".
         $grey = @(& $ev '"ev":"tr_gradient_hit"' | ForEach-Object { "$($_.turn):$($_.data.spot):$($_.data.hit)" })
@@ -315,6 +317,7 @@ try {
         $turns = @(& $ev '"ev":"tr_turn"')
         $in = @(); if ($turns) { $in = @($turns[0].data.state.players) }
         Write-Host "   $(if ($in.Count -eq 4) { 'OK ' } else { 'BAD' }) $($in.Count) of 4 heroes in the fight, $($turns.Count) turns"
+        if ($Balance -and $turns) { $foes = @($turns[0].data.state.enemies); Write-Host "   $($foes.Count) enemies in the fight: $(($foes | ForEach-Object { $_.name }) -join ', ')"; foreach ($f in $foes) { Write-Host "   $($f.name): $(@($turns | Where-Object { $_.data.actor -eq $f.name }).Count) turns" } }
         $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.data.actor })   # not by turn: a skipped turn is logged after the next one started
         foreach ($h in $in) {
             $all = @($turns | Where-Object { $_.data.actor -eq $h.name })
@@ -326,7 +329,7 @@ try {
         $def = @(& $ev '"ev":"coop_defense_(local|imposed)"')
         $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
         $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
-        if (-not $Gauntlet -and -not $boss) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
+        if (-not $Gauntlet -and -not $boss -and -not $Balance) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
         $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
         $out = @($team | Where-Object { $_.data.need -gt 1.01 })
         $left = @($out | Where-Object { $_.data.need -gt $_.data.wider + 0.02 })
