@@ -19,6 +19,10 @@ inline constexpr std::string_view kThunderfall = "Thunderfall";
 inline constexpr std::string_view kElectrify = "Electrify";
 inline constexpr std::string_view kThermalTransfer = "ThermalTransfer";
 inline constexpr std::string_view kEarthRising = "Earthquake";
+inline constexpr std::string_view kMayhem = "Mayhem";
+inline constexpr double kMayhemVeryHigh = 1.5;   // from the game's "high" to its "very high"
+inline constexpr int kMayhemOwnShields = 4, kMayhemAllyShields = 2;
+inline constexpr int kMayhemBurn = 100, kMayhemBurnTurns = 3;   // as long as Immolation's
 inline constexpr int kShellTurns = 3;   // the game's usual length: 5 with the picto that adds 2 (logs of 2026-12-29)
 inline constexpr int kRegenTurns = 3;   // as long as the game's own Regen from Revitalization
 
@@ -37,6 +41,20 @@ inline std::vector<int> spent(std::vector<int> before, const std::vector<int>& a
     return before;
 }
 
+// Mayhem's effect depends on what it spent: four Stains of one kind, and here a Light Stain stands in for none (Dan's choice). 0: none.
+inline int mayhem_element(const std::vector<int>& used)
+{
+    for (int e : {Fire, Ice, Lightning, Earth}) if (std::count(used.begin(), used.end(), e) >= 4) return e;
+    return 0;
+}
+
+// Mayhem with four Lightning Stains: 6 to 12 hits, from a value in [0, 1) that both PCs share. The game's own Mayhem hits once per Stain, four
+// times; the others are spread over those. Together they do what four "very high" hits would, however many they are.
+inline constexpr int kMayhemOwnHits = 4;
+inline int mayhem_hits(double u) { return 6 + std::min(6, static_cast<int>(std::clamp(u, 0.0, 1.0) * 7)); }
+inline int mayhem_added(int hits, int own) { return own < 1 || own > kMayhemOwnHits ? 0 : (hits - kMayhemOwnHits) * own / kMayhemOwnHits - (hits - kMayhemOwnHits) * (own - 1) / kMayhemOwnHits; }
+inline double mayhem_share(int hits) { return kMayhemVeryHigh * kMayhemOwnHits / hits; }
+
 // Does the skill's co-op effect come on with these stains spent? A Light Stain stands in for any other in the game.
 inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
 {
@@ -44,6 +62,7 @@ inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
     if (skill == kImmolation) return has(Ice) || has(Light);
     if (skill == kIceLance) return has(Earth) || has(Light);
     if (skill == kThunderfall || skill == kElectrify) return has(Fire) || has(Light);
+    if (skill == kMayhem) return mayhem_element(used) != 0;
     if (skill == kEarthRising) return has(Lightning) || has(Light);
     if (skill == kHealingLight || skill == kThermalTransfer) return std::count_if(used.begin(), used.end(), [](int e) { return e == Earth || e == Light; }) >= 2;
     return false;

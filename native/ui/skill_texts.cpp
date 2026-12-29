@@ -39,6 +39,7 @@ constexpr Entry kSkills[] = {
     {"skill_thunderfall", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Thunderfall.DA_Skill_Lune_Thunderfall"},
     {"skill_electrify", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Electrify.DA_Skill_Lune_Electrify"},
     {"skill_thermal_transfer", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_ThermalTransfer.DA_Skill_Lune_ThermalTransfer"},
+    {"skill_mayhem", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Mayhem.DA_Skill_Lune_Mayhem"},
     {"skill_earth_rising", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthQuake.DA_Skill_Lune_EarthQuake"},
 };
 constexpr const wchar_t* kFields[] = {L"Description", L"ShortDescription"};
@@ -84,7 +85,7 @@ std::string text_of(UObject* skill, const wchar_t* field)
 std::string status_word(const std::string& key)
 {
     const bool regen = key == "skill_healing_light";
-    if (!regen && key != "skill_earth_rising") return {};
+    if (!regen && key != "skill_earth_rising" && key != "skill_mayhem") return {};
     UObject* s = ue::find_object(regen ? L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Revitalization.DA_Skill_Lune_Revitalization" : L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_GuardUp.DA_Skill_Maelle_GuardUp");
     const std::string t = s ? text_of(s, L"Description") : std::string();
     const std::string w = regen ? skill_text::keyword_of(t, {"Regen", "regen", "Régén", "régén"}) : skill_text::keyword_of(t, {"Shell", "Carapace"});
