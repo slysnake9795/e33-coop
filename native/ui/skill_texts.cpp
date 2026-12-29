@@ -36,6 +36,7 @@ constexpr Entry kSkills[] = {
     {"skill_overcharge", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_UnleashCharge.DA_Skill_Gustave_UnleashCharge"},
     {"skill_immolation", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Immolation.DA_Skill_Lune_Immolation"},
     {"skill_wildfire", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Wildfire.DA_Skill_Lune_Wildfire"},
+    {"skill_rockslide", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthSpike.DA_Skill_Lune_EarthSpike"},
     {"skill_ice_lance", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust"},
     {"skill_healing_light", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_HealingLight.DA_Skill_Lune_HealingLight"},
     {"skill_thunderfall", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Thunderfall.DA_Skill_Lune_Thunderfall"},

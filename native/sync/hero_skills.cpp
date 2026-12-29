@@ -1,8 +1,9 @@
-// Co-op effects of the starting skills, Wildfire, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills, Wildfire, Rockslide, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Wildfire, when it spends two Ice or Light Stains: the same, on every enemy it hits. It doesn't add to Immolation's;
+//  - Rockslide, when it spends a Lightning, an Ice and a Fire Stain (Light stands in): the target is Defenseless for two turns;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
 //  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP;
@@ -44,6 +45,8 @@ constexpr double kCritPoints = 25;   // the game's roll goes from 0 to 100
 const char* const kShell = "BP_BattleBuff_Defense15_C";          // the game's Shell (logs of 2026-12-29)
 const char* const kGreaterShell = "BP_BattleBuff_GreaterShell_C";   // what a picto turns it into; the game then refuses the plain one
 const char* const kBurn = "BP_BattleBuff_Burn_C";
+const char* const kDefenseless = "BP_BattleBuff_Defenseless_C";
+const char* const kGreaterDefenseless = "BP_BattleBuff_GreaterDefenseless_C";   // with a picto, as for Shell
 const char* const kStun = "BP_BattleBuff_Stun_C";
 const char* const kSun = "BP_BattleBuff_Foretell_Charge_Sun_C";
 const char* const kMoon = "BP_BattleBuff_Foretell_Charge_Moon_C";
@@ -73,6 +76,7 @@ struct Fight {
     std::set<int> raised;           // spots of the fallen heroes that Mayhem raised, until the next turn starts
     bool burned = false;            // Mayhem gave its Burn
     bool doubled = false;           // Burn doubled by this skill
+    bool weakened = false;          // Rockslide made its target Defenseless
     int sure = 0;                   // test only: hits of this skill made critical
     std::set<UObject*> hit;         // enemies (stats) that this skill hit
     std::set<UObject*> marked;      // enemies (stats) that burn from an Immolation or a Wildfire that spent its Stains
@@ -263,6 +267,33 @@ void before_crit_roll(UObject* damages)
         else g.marked.erase(it);
     }
     if (sure && !game::is_player(ue::component_owner(target))) { ++g.sure; more_crit(damages, attacker, 100, "hs_sure_crit"); }
+}
+
+// ---- Rockslide
+
+int defenseless_turns(UObject* stats)
+{
+    int turns = 0;
+    for (const auto& b : game::buffs(stats)) if (b.cls == kDefenseless || b.cls == kGreaterDefenseless) turns = std::max(turns, b.permanent ? kDefenselessTurns : b.turns);
+    return turns;
+}
+
+void give_defenseless(UObject* st)
+{
+    UObject* e = ue::component_owner(st);
+    if (g.weakened || !e || game::is_dead_fast(e)) return;
+    g.weakened = true;
+    game::ModCall mod;
+    const int before = defenseless_turns(st);
+    std::string err;
+    if (before < kDefenselessTurns) {
+        for (const auto& b : game::buffs(st))   // starts again, not stronger; a longer one stays
+            if ((b.cls == kDefenseless || b.cls == kGreaterDefenseless) && !b.permanent) ue::set_int(b.instance, STR("TurnDuration"), kDefenselessTurns);
+        game::find_status_classes();
+        if (before == 0) game::add_buff(st, kDefenseless, 1, kDefenselessTurns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, true);
+    }
+    const int after = defenseless_turns(st);
+    log().write("hs_defenseless", JsonObj().add("enemy", game::char_class(e)).add("spot", game::spot(e)).add("before", before).add("after", after).add("ok", after >= kDefenselessTurns).add("err", err), turn());
 }
 
 // ---- Thunderfall, Electrify
@@ -656,6 +687,7 @@ void stains_spent(UObject* hero)
     if (g.skill == kIceLance) taunt_start();
     else if (g.skill == kEarthRising) ally_shell();
     else if (g.skill == kThermalTransfer) { if (!g.hit.empty()) double_burn(*g.hit.begin()); }   // else at the hit
+    else if (g.skill == kRockslide) { if (!g.hit.empty()) give_defenseless(*g.hit.begin()); }   // the same
     else if (g.skill == kThunderfall || g.skill == kElectrify) { game::ModCall mod; for (; g.owed > 0; --g.owed) give_ap(1); }
     else if (marks(g.skill)) mark_burning();   // already hit; else at the hit
 }
@@ -719,7 +751,7 @@ void init(HookBus& bus)
         g.actor = game::spot(cur);
         g.skill = skill_name(ue::get_name_string(bm, STR("SelectedSecondaryAction")));
         g.targets.clear();
-        g.healed = g.doubled = g.burned = g.finished = false;
+        g.healed = g.weakened = g.doubled = g.burned = g.finished = false;
         g.mayhem = g.hits = g.own_hits = g.landed = g.planned = g.brought_two = g.bonus = g.adding = 0;
         g.target = g.changed = nullptr;
         g.to_come.clear();
@@ -780,6 +812,7 @@ void init(HookBus& bus)
         if (g.mayhem == Lightning) mayhem_more_hits(ue::read_param_object(ctx, f, STR("DamageBuilder")), ue::get_bool(damages, STR("IsCriticalHit")));
         if (g.own_hits >= kMayhemOwnHits) mayhem_finish();
         if (g.skill == kThermalTransfer) { g.hit.insert(ctx.Context); if (g.stain_effect) double_burn(ctx.Context); }
+        if (g.skill == kRockslide) { g.hit.insert(ctx.Context); if (g.stain_effect) give_defenseless(ctx.Context); }
         if ((g.skill == kThunderfall || g.skill == kElectrify) && ue::get_bool(damages, STR("IsCriticalHit"))) {
             if (g.stain_effect) { game::ModCall mod; give_ap(1); }
             else ++g.owed;
