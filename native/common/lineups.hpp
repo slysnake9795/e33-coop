@@ -561,7 +561,7 @@ inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     // Act 1
     {"SM_Eveque*1", "SM_Lancelier"},
     {"SM_Eveque_ShieldTutorial*1", "SM_Lancelier"},   // the same boss with the game's tutorials on
-    {"GO_Goblu", "GO_Bruler"},                        // calls in three Lusters as well
+    {"GO_Goblu", "GO_Bruler"},                        // may call in Lusters (its fight loads them), not seen yet
     {"AS_PotatoBag_Boss", "AS_PotatoBag_Ranger AS_PotatoBag_Mage"},
     // EN_Francois: alone on purpose
     {"SC_LampMaster", "SC_Hexga SC_CultistHeavy SC_CultistFlying"},
@@ -575,6 +575,12 @@ inline constexpr std::pair<std::string_view, std::string_view> kHelpers[] = {
     {"SM_Abbest_Alpha*1", "SM_Portier SM_Portier GO_Bruler"},
     {"WM_Bruler_Alpha", "GO_Bourgeon GO_Cruler GO_Demineur"},
     {"RE_OrphelinAlpha", "SC_Hexga"},
+    // Act 1, mimes: one Orphelin each, always another one, from small to big. Free for later: RE_OrphelinSpoon_Big
+    {"SM_Mime*1", "RE_OrphelinNail"},
+    {"GO_Mime*1", "RE_OrphelinSpoon"},
+    {"AS_Mime*1", "RE_OrphelinHammer"},
+    {"EN_Mime*1", "RE_OrphelinNail_Big"},
+    {"YF_Mime*1", "RE_OrphelinHammer_Big"},
 };
 
 // "" : not a boss with helpers. Several names are separated by a space.

@@ -58,13 +58,15 @@ static void test_balance()
     auto normal = [](const Rules& x, const char* e) { return extra_for(x, e, true, true); };
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
     CHECK(normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier"});
-    for (const char* e : {"MM_MirrorRenoir", "Petank_Blue", "AS_Mime*1", "GO_LusterAlpha", "Merchant_SeaCliff", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
+    for (const char* e : {"MM_MirrorRenoir", "Petank_Blue", "SI_Mime*1", "GO_LusterAlpha", "Merchant_SeaCliff", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
     CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "GO_Goblu").empty());
     CHECK(extra_for(r, "SM_Portier*1", false, true).empty() && extra_for(r, "SM_Portier*1", true, false).size() == 1);
     CHECK(extra_for(r, "GO_Goblu", false, true) == V{"GO_Bruler"} && extra_for(r, "GO_Goblu", true, false).empty());
     CHECK((extra_for(r, "GO_Bourgeon*1", false, true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
     for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, false, true).size() == 3 && extra_for(r, e, true, false).empty());
     CHECK(normal(r, "RE_OrphelinAlpha") == V{"SC_Hexga"});
+    std::vector<std::string> mimes;
+    for (const char* e : {"SM_Mime*1", "GO_Mime*1", "AS_Mime*1", "EN_Mime*1", "YF_Mime*1"}) { const V x = extra_for(r, e, false, true); CHECK(x.size() == 1 && std::find(mimes.begin(), mimes.end(), x[0]) == mimes.end()); mimes.push_back(x[0]); }
     CHECK((normal(sent, "SC_LampMaster") == V{"SC_Hexga", "SC_CultistHeavy", "SC_CultistFlying"}));
     const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra SC_LampMaster = SC_Hexga, SC_Rocher\nextra GO_Goblu = none", defaults(), &bad)));
     CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "GO_Goblu").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester"}));
