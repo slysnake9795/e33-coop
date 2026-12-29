@@ -15,6 +15,7 @@ inline constexpr std::string_view kOvercharge = "UnleashCharge";
 inline constexpr std::string_view kImmolation = "Immolation";
 inline constexpr std::string_view kWildfire = "Wildfire";
 inline constexpr std::string_view kRockslide = "RockSlide";
+inline constexpr std::string_view kRebirth = "Rebirth";
 inline constexpr std::string_view kIceLance = "IceGust";
 inline constexpr std::string_view kHealingLight = "HealingLight";
 inline constexpr std::string_view kThunderfall = "Thunderfall";
@@ -28,7 +29,7 @@ inline constexpr std::string_view kMayhem = "Mayhem";
 inline std::string skill_name(std::string_view game)
 {
     auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
-    for (auto ours : {kLumiereAssault, kOvercharge, kImmolation, kWildfire, kRockslide, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
+    for (auto ours : {kLumiereAssault, kOvercharge, kImmolation, kWildfire, kRockslide, kRebirth, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
         if (std::equal(ours.begin(), ours.end(), game.begin(), game.end(), [&](char a, char b) { return low(a) == low(b); })) return std::string(ours);
     return std::string(game);
 }
@@ -37,7 +38,8 @@ inline constexpr double kMayhemExtreme = 2.5;    // to its "extreme": Elemental 
 inline constexpr int kMayhemOwnShields = 4, kMayhemAllyShields = 2;
 inline constexpr int kMayhemBurn = 100, kMayhemBurnTurns = 3;   // as long as Immolation's
 inline constexpr int kShellTurns = 3;   // the game's usual length: 5 with the picto that adds 2 (logs of 2026-12-29)
-inline constexpr int kDefenselessTurns = 2;   // one goes at the end of each of the enemy's own turns; the game's own skills mostly give 3
+inline constexpr int kDefenselessTurns = 3;   // as long as the game's own (Dan's choice); one goes at the end of each of the enemy's own turns
+inline constexpr int kRushTurns = 3;   // as long as the game's own (picto test logs)
 inline constexpr int kRegenTurns = 3;   // as long as the game's own Regen from Revitalization
 
 // EAttackType, the element of a stain. Fire, Ice, Dark and 7 seen in the logs of 2026-12-29 (7: what Ice Lance leaves beside Ice). The game's
@@ -82,6 +84,7 @@ inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
         const auto missing = !has(Lightning) + !has(Ice) + !has(Fire);
         return std::count(used.begin(), used.end(), static_cast<int>(Light)) >= missing;
     }
+    if (skill == kRebirth) return std::count_if(used.begin(), used.end(), [](int e) { return e == Lightning || e == Light; }) >= 3;
     if (skill == kWildfire) return std::count_if(used.begin(), used.end(), [](int e) { return e == Ice || e == Light; }) >= 2;
     if (skill == kHealingLight || skill == kThermalTransfer) return std::count_if(used.begin(), used.end(), [](int e) { return e == Earth || e == Light; }) >= 2;
     return false;

@@ -37,6 +37,7 @@ constexpr Entry kSkills[] = {
     {"skill_immolation", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Immolation.DA_Skill_Lune_Immolation"},
     {"skill_wildfire", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Wildfire.DA_Skill_Lune_Wildfire"},
     {"skill_rockslide", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthSpike.DA_Skill_Lune_EarthSpike"},
+    {"skill_rebirth", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Rebirth.DA_Skill_Lune_Rebirth"},
     {"skill_ice_lance", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust"},
     {"skill_healing_light", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_HealingLight.DA_Skill_Lune_HealingLight"},
     {"skill_thunderfall", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Thunderfall.DA_Skill_Lune_Thunderfall"},
@@ -84,10 +85,11 @@ std::string text_of(UObject* skill, const wchar_t* field)
     return read(Bytes(at, at + prop->GetSize()));
 }
 
-void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
+// true: the text changed
+bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
 {
     FProperty* prop = ue::prop(skill, field);
-    if (!prop) return;
+    if (!prop) return false;
     const size_t n = static_cast<size_t>(prop->GetSize());
     auto* at = prop->ContainerPtrToValuePtr<uint8_t>(skill);
     const std::string name = std::string(e.key) + "." + ue::to_utf8(field);
@@ -99,20 +101,38 @@ void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
             std::memcpy(at, s.game.data(), n);
             log().write("skill_text", JsonObj().add("text", name).add("on", false));
         }
-        return;
+        return ours_in;
     }
     const std::string game = read(s.game);   // in the game's language of the moment
-    if (game.empty()) return;
+    if (game.empty()) return false;
     // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
     const std::string key = e.key, line = ui::text(key + "_line");
     const std::string want = key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
-    if (ours_in && s.shown == want) return;
+    if (ours_in && s.shown == want) return false;
     const Bytes made = make(want);
-    if (made.size() != n) return;
+    if (made.size() != n) return false;
     s.ours = made;
     s.shown = want;
     std::memcpy(at, made.data(), n);
     log().write("skill_text", JsonObj().add("text", name).add("on", true).add("game", game).add("now", read(Bytes(at, at + n))));
+    return true;
+}
+
+// The skill tree fills its box when a skill is picked there. The game may load a skill only when the tree opens, and co-op can be opened (F7)
+// with the tree on the screen: the box is then filled again.
+void refresh_tree()
+{
+    std::vector<UObject*> panels;
+    UObjectGlobals::FindAllOf(STR("WBP_Panel_SkillTree_C"), panels);
+    for (UObject* p : panels) {
+        UObject* skill = ue::get_object(p, STR("SelectedSkillAsset"));
+        UObject* box = ue::get_object(p, STR("SkillTooltip"));
+        ue::Call vis(p, STR("IsVisible"));
+        if (!skill || !box || !vis || !vis.invoke() || !vis.out_bool(STR("ReturnValue"))) continue;
+        ue::Call c(box, STR("Set Skill Data"));
+        const bool ok = c && c.set_object(STR("InSkillData"), skill).invoke();
+        log().write("skill_tree_refresh", JsonObj().add("skill", ue::to_utf8(skill->GetName())).add("ok", ok));
+    }
 }
 
 } // namespace
@@ -125,9 +145,11 @@ void tick(double dt)
     next = now + 0.5;
     const bool on = coop::active() && balance::skills_planned();
     if (!on && g_slots.empty()) return;
+    bool changed = false;
     for (const Entry& e : kSkills)
         if (UObject* skill = ue::find_object(e.asset))
-            for (const wchar_t* field : kFields) apply(skill, e, field, on);
+            for (const wchar_t* field : kFields) changed |= apply(skill, e, field, on);
+    if (changed) refresh_tree();
 }
 
 void log_all()

@@ -134,7 +134,7 @@ struct Scenario {
     bool unlock_jump = false;             // jumping is learned in the story (quest 3_Goblu); an early save refuses every jump without this
     int part_flip = 0;                    // > 0 : une zone de visée libre changée ici seulement, au premier tour ennemi à partir de celui-ci
     double enemy_hp_x = 1;                // avec heal_enemies : PV = max × ce nombre (un coup très fort ne finit pas le combat)
-    std::string light_down;               // hero who falls at the start of the turn in which Lune gets four Light Stains (lune_stains), on every instance
+    std::string light_down;               // hero who falls at the start of the turn in which Lune gets four Light Stains or three Lightning ones (lune_stains: Mayhem, Rebirth), on every instance
     double hero_ap = 0;                   // > 0: AP every hero has at the start of every turn, on every instance (skills that cost a lot)
     std::string fill_break;               // hero: at the start of their turns the break bar of every enemy is full, so that a skill that can break does
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
@@ -1029,7 +1029,7 @@ void apply_sustain(UObject* actor)
     if (!g.sc.lune_stains.empty() && game::is_player(actor) && game::hardcoded_name(actor) == "Lune") {
         int made = 0;
         game::ModCall mod;
-        if (!g.sc.light_down.empty() && g.sc.lune_stains.front() == std::vector<int>{7, 7, 7, 7})
+        if (!g.sc.light_down.empty() && (g.sc.lune_stains.front() == std::vector<int>{7, 7, 7, 7} || g.sc.lune_stains.front() == std::vector<int>{4, 4, 4}))
             for (UObject* h : game::players()) {
                 if (game::hardcoded_name(h) != g.sc.light_down || game::is_dead_fast(h)) continue;
                 ue::set_double(game::stats(h), STR("CurrentHP"), 0);

@@ -1,9 +1,10 @@
-// Co-op effects of the starting skills, Wildfire, Rockslide, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills, Wildfire, Rockslide, Rebirth, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Wildfire, when it spends two Ice or Light Stains: the same, on every enemy it hits. It doesn't add to Immolation's;
-//  - Rockslide, when it spends a Lightning, an Ice and a Fire Stain (Light stands in): the target is Defenseless for two turns;
+//  - Rockslide, when it spends a Lightning, an Ice and a Fire Stain (Light stands in): the target is Defenseless for three turns;
+//  - Rebirth, when it spends three Lightning or Light Stains: the ally it revives also gets the game's own Regen, Shell and Rush for three turns;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
 //  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP;
@@ -47,6 +48,8 @@ const char* const kGreaterShell = "BP_BattleBuff_GreaterShell_C";   // what a pi
 const char* const kBurn = "BP_BattleBuff_Burn_C";
 const char* const kDefenseless = "BP_BattleBuff_Defenseless_C";
 const char* const kGreaterDefenseless = "BP_BattleBuff_GreaterDefenseless_C";   // with a picto, as for Shell
+const char* const kRush = "BP_BattleBuff_Speed_C";   // the game's Rush (logs of 2026-12-29)
+const char* const kGreaterRush = "BP_BattleBuff_GreaterSpeed_C";
 const char* const kStun = "BP_BattleBuff_Stun_C";
 const char* const kSun = "BP_BattleBuff_Foretell_Charge_Sun_C";
 const char* const kMoon = "BP_BattleBuff_Foretell_Charge_Moon_C";
@@ -76,6 +79,7 @@ struct Fight {
     std::set<int> raised;           // spots of the fallen heroes that Mayhem raised, until the next turn starts
     bool burned = false;            // Mayhem gave its Burn
     bool doubled = false;           // Burn doubled by this skill
+    UObject* risen = nullptr;       // the hero (stats) that Rebirth revived
     bool weakened = false;          // Rockslide made its target Defenseless
     int sure = 0;                   // test only: hits of this skill made critical
     std::set<UObject*> hit;         // enemies (stats) that this skill hit
@@ -219,6 +223,30 @@ void overcharge_break(UObject* enemy)
     }
 }
 
+// One of the game's own statuses that don't add up. "greater": what a picto turns it into; the game then refuses the plain one.
+int status_turns(UObject* stats, const char* cls, const char* greater, int enough)
+{
+    int turns = 0;
+    for (const auto& b : game::buffs(stats)) if (b.cls == cls || b.cls == greater) turns = std::max(turns, b.permanent ? enough : b.turns);
+    return turns;
+}
+
+void give_status(UObject* st, const char* cls, const char* greater, int turns, const char* event)
+{
+    game::ModCall mod;
+    const int before = status_turns(st, cls, greater, turns);
+    std::string err;
+    if (before < turns) {   // starts again, not stronger; a longer one stays
+        for (const auto& b : game::buffs(st))
+            if ((b.cls == cls || b.cls == greater) && !b.permanent) ue::set_int(b.instance, STR("TurnDuration"), turns);
+        game::find_status_classes();
+        if (before == 0) game::add_buff(st, cls, 1, turns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, true);
+    }
+    const int after = status_turns(st, cls, greater, turns);
+    UObject* who = ue::component_owner(st);
+    log().write(event, JsonObj().add(game::is_player(who) ? "ally" : "enemy", game::char_class(who)).add("spot", game::spot(who)).add("before", before).add("after", after).add("ok", after >= turns).add("err", err), turn());
+}
+
 // ---- Immolation, Wildfire
 
 bool marks(std::string_view skill) { return skill == kImmolation || skill == kWildfire; }
@@ -227,7 +255,7 @@ void mark_burning()
 {
     if (!marks(g.skill) || !g.stain_effect) return;
     for (UObject* st : g.hit)
-        if (g.marked.insert(st).second) log().write("hs_mark", JsonObj().add("enemy", game::char_class(ue::component_owner(st))), turn());
+        if (g.marked.insert(st).second) log().write("hs_mark", JsonObj().add("enemy", game::char_class(ue::component_owner(st))).add("spot", game::spot(ue::component_owner(st))), turn());
 }
 
 bool burning(UObject* stats)
@@ -250,7 +278,7 @@ void more_crit(UObject* damages, UObject* attacker, double points, const char* e
     ue::set_double(damages, STR("ExtraCriticalHitChance"), had + 0.25);
     const double step = std::abs(roll_to_beat(damages) - base);
     if (step > 1e-6) ue::set_double(damages, STR("ExtraCriticalHitChance"), had + 0.25 * points / step);
-    log().write(event, JsonObj().add("by", game::char_class(attacker)).add("extra_before", had).add("extra", ue::get_double(damages, STR("ExtraCriticalHitChance")))
+    log().write(event, JsonObj().add("by", game::char_class(attacker)).add("on", game::spot(ue::component_owner(ue::get_object(damages, STR("TargetCharacter"))))).add("extra_before", had).add("extra", ue::get_double(damages, STR("ExtraCriticalHitChance")))
                            .add("beat_before", base).add("beat", roll_to_beat(damages)).add("step", step), turn());
 }
 
@@ -271,29 +299,12 @@ void before_crit_roll(UObject* damages)
 
 // ---- Rockslide
 
-int defenseless_turns(UObject* stats)
-{
-    int turns = 0;
-    for (const auto& b : game::buffs(stats)) if (b.cls == kDefenseless || b.cls == kGreaterDefenseless) turns = std::max(turns, b.permanent ? kDefenselessTurns : b.turns);
-    return turns;
-}
-
 void give_defenseless(UObject* st)
 {
     UObject* e = ue::component_owner(st);
     if (g.weakened || !e || game::is_dead_fast(e)) return;
     g.weakened = true;
-    game::ModCall mod;
-    const int before = defenseless_turns(st);
-    std::string err;
-    if (before < kDefenselessTurns) {
-        for (const auto& b : game::buffs(st))   // starts again, not stronger; a longer one stays
-            if ((b.cls == kDefenseless || b.cls == kGreaterDefenseless) && !b.permanent) ue::set_int(b.instance, STR("TurnDuration"), kDefenselessTurns);
-        game::find_status_classes();
-        if (before == 0) game::add_buff(st, kDefenseless, 1, kDefenselessTurns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, true);
-    }
-    const int after = defenseless_turns(st);
-    log().write("hs_defenseless", JsonObj().add("enemy", game::char_class(e)).add("spot", game::spot(e)).add("before", before).add("after", after).add("ok", after >= kDefenselessTurns).add("err", err), turn());
+    give_status(st, kDefenseless, kGreaterDefenseless, kDefenselessTurns, "hs_defenseless");
 }
 
 // ---- Thunderfall, Electrify
@@ -403,28 +414,10 @@ void double_burn(UObject* stats)
 
 // ---- Earth Rising
 
-int shell_turns(UObject* stats)
-{
-    int turns = 0;
-    for (const auto& b : game::buffs(stats)) if (b.cls == kShell || b.cls == kGreaterShell) turns = std::max(turns, b.turns);
-    return turns;
-}
-
 void give_shell(UObject* ally)
 {
     if (!ally) { log().write("hs_shell", JsonObj().add("ok", false).add("err", "no ally"), turn()); return; }
-    UObject* st = game::stats(ally);
-    const int before = shell_turns(st);
-    std::string err;
-    if (before < kShellTurns) {
-        game::ModCall mod;
-        for (const auto& b : game::buffs(st))   // starts again, not stronger
-            if ((b.cls == kShell || b.cls == kGreaterShell) && !b.permanent) ue::set_int(b.instance, STR("TurnDuration"), kShellTurns);
-        game::find_status_classes();
-        if (before == 0) game::add_buff(st, kShell, 1, kShellTurns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, true);
-    }
-    const int after = shell_turns(st);
-    log().write("hs_shell", JsonObj().add("ally", game::char_class(ally)).add("before", before).add("after", after).add("ok", after >= kShellTurns).add("err", err), turn());
+    give_status(game::stats(ally), kShell, kGreaterShell, kShellTurns, "hs_shell");
 }
 
 void ally_shell()
@@ -488,6 +481,22 @@ void after_heal(UObject* stats, double amount, int64_t reason)
     g.healed = true;
     game::ModCall mod;
     give_regen(stats);
+}
+
+// ---- Rebirth
+
+void rebirth_gift()
+{
+    UObject* hero = ue::component_owner(g.risen);
+    if (!hero || game::is_dead_fast(hero)) return;
+    log().write("hs_rebirth", JsonObj().add("ally", game::char_class(hero)).add("spot", game::spot(hero)).add("hp", ue::get_double(g.risen, STR("CurrentHP"))), turn());
+    {
+        game::ModCall mod;
+        give_regen(g.risen);
+    }
+    give_shell(hero);
+    give_status(g.risen, kRush, kGreaterRush, kRushTurns, "hs_rush");
+    g.risen = nullptr;
 }
 
 // ---- Mayhem
@@ -687,6 +696,7 @@ void stains_spent(UObject* hero)
     if (g.skill == kIceLance) taunt_start();
     else if (g.skill == kEarthRising) ally_shell();
     else if (g.skill == kThermalTransfer) { if (!g.hit.empty()) double_burn(*g.hit.begin()); }   // else at the hit
+    else if (g.skill == kRebirth) { if (g.risen) rebirth_gift(); }   // else when the ally rises
     else if (g.skill == kRockslide) { if (!g.hit.empty()) give_defenseless(*g.hit.begin()); }   // the same
     else if (g.skill == kThunderfall || g.skill == kElectrify) { game::ModCall mod; for (; g.owed > 0; --g.owed) give_ap(1); }
     else if (marks(g.skill)) mark_burning();   // already hit; else at the hit
@@ -746,6 +756,7 @@ void init(HookBus& bus)
         g.skill.clear();
         g.stain_effect = false;
         g.owed = 0;
+        g.risen = nullptr;
         g.hit.clear();
         if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;
         g.actor = game::spot(cur);
@@ -824,6 +835,11 @@ void init(HookBus& bus)
         if (!on()) return;
         const auto* amount = static_cast<const double*>(ue::param_address(ctx, f, STR("RecoveryAmount")));
         after_heal(ctx.Context, amount ? *amount : 0, ue::read_param_int(ctx, f, STR("Reason")).value_or(-1));
+    });
+    bus.post(fn(game::path::BattleChar, L"OnResurrected"), [](HookCtx& ctx, UFunction*) {
+        if (!on() || g.skill != kRebirth || !game::is_player(ctx.Context)) return;
+        g.risen = game::stats(ctx.Context);
+        if (g.stain_effect) rebirth_gift();
     });
     bus.post(fn(game::path::Stats, L"TryPerformBreakStun"), [](HookCtx& ctx, UFunction* f) {
         if (!on() || g.skill != kOvercharge || !ue::read_out_bool(ctx, f, STR("Success")).value_or(false)) return;

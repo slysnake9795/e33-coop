@@ -236,6 +236,7 @@ static void test_hero_skills()
     CHECK(stain_effect(kImmolation, {Ice}) && stain_effect(kImmolation, {Light}) && !stain_effect(kImmolation, {Earth}) && !stain_effect(kImmolation, {}));
     CHECK(stain_effect(kWildfire, {Ice, Ice}) && stain_effect(kWildfire, {Ice, Light}) && !stain_effect(kWildfire, {Ice}) && !stain_effect(kWildfire, {Ice, Earth}) && skill_name("WildFire") == kWildfire);
     CHECK(stain_effect(kRockslide, {Fire, Ice, Lightning}) && stain_effect(kRockslide, {Ice, Lightning, Light}) && stain_effect(kRockslide, {Light, Light, Light}) && !stain_effect(kRockslide, {Fire, Ice}) && !stain_effect(kRockslide, {Fire, Ice, Earth}) && !stain_effect(kRockslide, {}) && skill_name("Rockslide") == kRockslide);
+    CHECK(stain_effect(kRebirth, {Lightning, Lightning, Lightning}) && stain_effect(kRebirth, {Lightning, Light, Light}) && !stain_effect(kRebirth, {Lightning, Lightning}) && !stain_effect(kRebirth, {Lightning, Lightning, Fire}));
     CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
     CHECK(!stain_effect("Other", {Light, Ice, Earth}));
     CHECK(stain_effect(kThunderfall, {Fire}) && stain_effect(kThunderfall, {Light}) && !stain_effect(kThunderfall, {Lightning}) && !stain_effect(kThunderfall, {}) && stain_effect(kElectrify, {Fire}) && !stain_effect(kElectrify, {Ice}));
