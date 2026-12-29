@@ -37,6 +37,7 @@ constexpr Entry kSkills[] = {
     {"skill_ice_lance", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust"},
     {"skill_healing_light", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_HealingLight.DA_Skill_Lune_HealingLight"},
     {"skill_thunderfall", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Thunderfall.DA_Skill_Lune_Thunderfall"},
+    {"skill_earth_rising", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthQuake.DA_Skill_Lune_EarthQuake"},
 };
 constexpr const wchar_t* kFields[] = {L"Description", L"ShortDescription"};
 
@@ -77,12 +78,15 @@ std::string text_of(UObject* skill, const wchar_t* field)
     return read(Bytes(at, at + prop->GetSize()));
 }
 
-// "Regen" as the game writes it (colour, icon, language): taken from Revitalization, the skill that gives it.
-std::string regen_word()
+// A status as the game writes it (colour, icon, language), taken from a skill of the game that gives it: Revitalization, Guard Up.
+std::string status_word(const std::string& key)
 {
-    UObject* s = ue::find_object(L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Revitalization.DA_Skill_Lune_Revitalization");
-    const std::string w = s ? skill_text::keyword_of(text_of(s, L"Description"), {"Regen", "regen", "Régén", "régén"}) : std::string();
-    return w.empty() ? ui::text("regen") : w;
+    const bool regen = key == "skill_healing_light";
+    if (!regen && key != "skill_earth_rising") return {};
+    UObject* s = ue::find_object(regen ? L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Revitalization.DA_Skill_Lune_Revitalization" : L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_GuardUp.DA_Skill_Maelle_GuardUp");
+    const std::string t = s ? text_of(s, L"Description") : std::string();
+    const std::string w = regen ? skill_text::keyword_of(t, {"Regen", "regen", "Régén", "régén"}) : skill_text::keyword_of(t, {"Shell", "Carapace"});
+    return w.empty() ? ui::text(regen ? "regen" : "shell") : w;
 }
 
 void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
@@ -104,7 +108,7 @@ void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     }
     const std::string game = read(s.game);   // in the game's language of the moment
     if (game.empty()) return;
-    const std::vector<std::string> args = {std::string(e.key) == "skill_healing_light" ? regen_word() : std::string()};
+    const std::vector<std::string> args = {status_word(e.key)};
     const std::string want = skill_text::with_effect(game, ui::text(std::string(e.key) + "_word"), ui::text(std::string(e.key) + "_join", args), ui::text(std::string(e.key) + "_line", args));
     if (ours_in && s.shown == want) return;
     const Bytes made = make(want);

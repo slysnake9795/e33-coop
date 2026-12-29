@@ -1,10 +1,11 @@
-// Co-op effects of the starting skills, Healing Light and Thunderfall (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills, Healing Light, Thunderfall and Earth Rising (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
-//  - Thunderfall, when it spends a Fire or Light Stain: every critical hit gives all heroes 1 AP.
+//  - Thunderfall, when it spends a Fire or Light Stain: every critical hit gives all heroes 1 AP;
+//  - Earth Rising, when it spends a Lightning or Light Stain: a random ally gets the game's own Shell.
 // As in skills.cpp, each one hangs on something that happens on both PCs in the same turn with the same result (a critical hit, a break,
 // a stain spent, an enemy's choice), so nothing is sent.
 #include "hero_skills.hpp"
@@ -31,6 +32,8 @@ namespace e33::hero_skills {
 namespace {
 
 constexpr double kCritPoints = 25;   // the game's roll goes from 0 to 100
+const char* const kShell = "BP_BattleBuff_Defense15_C";          // the game's Shell (logs of 2026-12-29)
+const char* const kGreaterShell = "BP_BattleBuff_GreaterShell_C";   // what a picto turns it into; the game then refuses the plain one
 const char* const kBurn = "BP_BattleBuff_Burn_C";
 const char* const kSun = "BP_BattleBuff_Foretell_Charge_Sun_C";
 const char* const kMoon = "BP_BattleBuff_Foretell_Charge_Moon_C";
@@ -299,6 +302,34 @@ void retarget(HookCtx& ctx, UFunction* f, const wchar_t* out, const char* name)
                                  .add("from", frames), turn());
 }
 
+// ---- Earth Rising
+
+int shell_turns(UObject* stats)
+{
+    int turns = 0;
+    for (const auto& b : game::buffs(stats)) if (b.cls == kShell || b.cls == kGreaterShell) turns = std::max(turns, b.turns);
+    return turns;
+}
+
+void ally_shell()
+{
+    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:shell"), 0);
+    UObject* ally = game::find_unit(true, random_ally(team(), g.actor, u));
+    if (!ally) { log().write("hs_shell", JsonObj().add("ok", false).add("err", "no ally"), turn()); return; }
+    UObject* st = game::stats(ally);
+    const int before = shell_turns(st);
+    std::string err;
+    if (before < kShellTurns) {
+        game::ModCall mod;
+        for (const auto& b : game::buffs(st))   // starts again, not stronger
+            if ((b.cls == kShell || b.cls == kGreaterShell) && !b.permanent) ue::set_int(b.instance, STR("TurnDuration"), kShellTurns);
+        game::find_status_classes();
+        if (before == 0) game::add_buff(st, kShell, 1, kShellTurns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, true);
+    }
+    const int after = shell_turns(st);
+    log().write("hs_shell", JsonObj().add("ally", game::char_class(ally)).add("before", before).add("after", after).add("ok", after >= kShellTurns).add("err", err), turn());
+}
+
 // ---- Healing Light
 
 // The game's Regen. PartyMax's copy of the battle manager names the class; its folder comes from the asset registry.
@@ -367,6 +398,7 @@ void stains_spent(UObject* hero)
     if (!effect || g.stain_effect) return;
     g.stain_effect = true;
     if (g.skill == kIceLance) taunt_start();
+    else if (g.skill == kEarthRising) ally_shell();
     else if (g.skill == kImmolation) mark_burning();   // already hit; else at the hit
 }
 

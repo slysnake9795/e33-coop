@@ -13,7 +13,7 @@
 # Then a second, shorter pair of launches (group-host, group-client): one boss that keeps attacking the whole team, for every entry of -Moves.
 # -Balance: the plain fight, then the same against one boss (boss-host, boss-client; boss2-... for the second name in -GroupEncounter), to see the stronger enemies for four heroes:
 # their HP, speed and attack before and after, and the extra enemy, the same on both sides.
-# -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, Ice Lance) and of Healing Light and Thunderfall, which Lune learns for the test: each must come on,
+# -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, Ice Lance) and of Healing Light, Earth Rising and Thunderfall, which Lune learns for the test: each must come on,
 # the same on both sides. Boss launches (-Balance -Stages) are played as usual. Heroes always start a turn with 5 AP, Thunderfall always crits, and enemies' break bars are full on Gustave's turns so that Overcharge breaks.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
@@ -166,7 +166,7 @@ function Show-HeroSkills($ev, $turns, $def) {
     $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
     $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
     $texts = @(& $ev '"ev":"skill_text"' | Where-Object { $_.data.on -and $_.data.text -like "*.Description" } | ForEach-Object { $_.data.text } | Select-Object -Unique)
-    & $say ($texts.Count -eq 6) "New descriptions: $($texts.Count) of 6 skills"
+    & $say ($texts.Count -eq 7) "New descriptions: $($texts.Count) of 7 skills"
     $sh = @(& $ev '"ev":"hs_shield"')
     $wrong = @($sh | Where-Object { -not $_.data.ok -or $_.data.after -ne $_.data.before + 1 })
     & $say ($sh.Count -and -not $wrong) "Lumiere Assault: $($sh.Count) crits gave a shield, $($wrong.Count) wrong ($(@($sh | Where-Object { $_.data.ally } | Group-Object { $_.data.ally } | ForEach-Object { "$($_.Name.Split('_')[1]) $($_.Count)" }) -join ', '))"
@@ -176,7 +176,7 @@ function Show-HeroSkills($ev, $turns, $def) {
         $m = @($gift | Where-Object { $_.data.hero -eq $h }); $bad = @($m | Where-Object { -not $_.data.ok })
         & $say ($m.Count -and -not $bad) "   $h got their gift $($m.Count - $bad.Count) of $($m.Count) times$(if ($bad) { ': ' + ($bad[0].data | ConvertTo-Json -Compress) })"
     }
-    foreach ($s in "Immolation", "IceGust", "HealingLight", "Thunderfall") {
+    foreach ($s in "Immolation", "IceGust", "HealingLight", "Earthquake", "Thunderfall") {
         $m = @(& $ev '"ev":"hs_stains"' | Where-Object { $_.data.skill -eq $s }); $on = @($m | Where-Object { $_.data.effect })
         & $say ($on.Count) "${s}: used $($m.Count) times, spent the right stain $($on.Count) times"
     }
@@ -189,6 +189,8 @@ function Show-HeroSkills($ev, $turns, $def) {
     $crit = @(& $ev '"ev":"hs_crit"')
     $off = @($crit | Where-Object { [math]::Abs([math]::Abs([double]$_.data.beat - [double]$_.data.beat_before) - 25) -gt 0.01 })
     & $say ($crit.Count -and -not $off) "Immolation: +25% critical chance on $($crit.Count) hits, $($off.Count) with another value ($(@($crit | Group-Object { "$($_.data.by)".Split('_')[1].Replace('Noah', 'Gustave') } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', '))"
+    $shell = @(& $ev '"ev":"hs_shell"'); $bad = @($shell | Where-Object { -not $_.data.ok })
+    & $say ($shell.Count -and -not $bad) "Earth Rising: Shell given $($shell.Count) times, $($bad.Count) failed$(if ($bad) { ' (' + ($bad[0].data | ConvertTo-Json -Compress) + ')' })$(if ($shell) { ', to ' + (@($shell | ForEach-Object { "$("$($_.data.ally)".Split('_')[1].Replace('Noah', 'Gustave')) for $($_.data.after) turns" }) -join ', ') })"
     $ap = @(& $ev '"ev":"hs_ap"')
     $wrong = @($ap | Where-Object {
         $b = @("$($_.data.before)".Split(" ")); $a = @("$($_.data.after)".Split(" ")); $no = $false
@@ -251,10 +253,10 @@ if ($Gauntlet) {
         @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
 }
 if ($HeroSkills) {
-    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 36 }
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 45 }
     # Overcharge's break gives Lune the Light Stain for her first Ice Lance (taunt), then Immolation spends the Ice Stain, and Gustave's next turns fall on the burning enemy.
     # Two Earth Stains on her first turn pay for Healing Light on Maelle.
-    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "IceGust"), @("Lune", "Immolation"), @("Lune", "Thunderfall"),
+    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "Earthquake"), @("Lune", "IceGust"), @("Lune", "Immolation"), @("Lune", "Thunderfall"),
                    @("Maelle", "Percee"), @("Maelle", "Spark"), @("Sciel", "Foretelling2"), @("Sciel", "Grimprediction") | ForEach-Object {
         $a = @{ hero = $_[0]; type = "skill"; skill = $_[1]; combo = @("perfect", "success") }
         if ($_.Count -gt 2) { $a.target = $_[2] }
@@ -307,7 +309,7 @@ try {
         }
         if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 5; $sc.fill_break = "Frey"; $sc.sure_crits = "Thunderfall"
             $sc.hero_hp = 130   # of 160: room to heal, and enough for any single hit
-            $sc.learn = @("HealingLight", "Thunderfall" | ForEach-Object { @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" } }); $sc.lune_stains = @(5, 5) }
+            $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall" | ForEach-Object { @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" } }); $sc.lune_stains = @(5, 5) }
         if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[$(if ($stage -match "^boss(\d)") { [int]$Matches[1] - 1 } else { 0 })]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         $defNow = $defPlan

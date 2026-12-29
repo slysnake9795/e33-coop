@@ -876,7 +876,7 @@ UClass* load_class_path(const std::string& path)
     return static_cast<UClass*>(ld.out_object(STR("ReturnValue")));
 }
 
-bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, bool permanent, std::string& err, UObject* source, UObject** made)
+bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, bool permanent, std::string& err, UObject* source, UObject** made, bool own_turns)
 {
     UClass* cls = ue::find_class_by_short_name(cls_name);
     if (!cls) if (auto it = g_class_paths.find(cls_name); it != g_class_paths.end()) {
@@ -889,10 +889,11 @@ bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, b
     if (!inst) { err = "StaticConstructObject failed"; return false; }
     ue::Call act(st, STR("ActivateBuff"));
     if (!act) { err = "ActivateBuff not found"; return false; }
+    if (own_turns) ue::set_int(inst, STR("TurnDuration"), turns);
     ue::set_int(inst, STR("StackCount"), stacks);   // avant aussi : l'activation peut déjà compter les cumuls (brûlures)
     act.set_object(STR("BuffInstance"), inst).set_int(STR("StatusEffectProbability"), 4).set_object(STR("SourceCharacter"), source ? source : st).invoke();
     if (!act.out_bool(STR("Success"))) { err = "ActivateBuff refused"; return false; }
-    ue::set_int(inst, STR("TurnDuration"), turns);
+    if (!own_turns) ue::set_int(inst, STR("TurnDuration"), turns);
     ue::set_int(inst, STR("StackCount"), stacks);
     if (permanent) { ue::Call p(inst, STR("SetPermanent")); if (p) p.invoke(); }
     if (made) *made = inst;

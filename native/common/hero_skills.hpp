@@ -16,6 +16,8 @@ inline constexpr std::string_view kImmolation = "Immolation";
 inline constexpr std::string_view kIceLance = "IceGust";
 inline constexpr std::string_view kHealingLight = "HealingLight";
 inline constexpr std::string_view kThunderfall = "Thunderfall";
+inline constexpr std::string_view kEarthRising = "Earthquake";
+inline constexpr int kShellTurns = 3;   // the game's usual length: 5 with the picto that adds 2 (logs of 2026-12-29)
 inline constexpr int kRegenTurns = 3;   // as long as the game's own Regen from Revitalization
 
 // EAttackType, the element of a stain. Fire, Ice, Dark and 7 seen in the logs of 2026-12-29 (7: what Ice Lance leaves beside Ice). The game's
@@ -40,6 +42,7 @@ inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
     if (skill == kImmolation) return has(Ice) || has(Light);
     if (skill == kIceLance) return has(Earth) || has(Light);
     if (skill == kThunderfall) return has(Fire) || has(Light);
+    if (skill == kEarthRising) return has(Lightning) || has(Light);
     if (skill == kHealingLight) return std::count_if(used.begin(), used.end(), [](int e) { return e == Earth || e == Light; }) >= 2;
     return false;
 }

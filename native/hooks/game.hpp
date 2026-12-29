@@ -144,7 +144,8 @@ bool is_helper_buff(const Buff& b);   // agrégateurs : exclus du hash et de la 
 bool remove_buff(UObject* stats, UObject* instance);
 // source : stats du combattant qui l'a posé (nullptr : la cible elle-même) ; le jeu en tire les dégâts d'une brûlure.
 // made (facultatif) : l'instance créée.
-bool add_buff(UObject* stats, const std::string& cls, int stacks, int turns, bool permanent, std::string& err, UObject* source = nullptr, UObject** made = nullptr);
+// own_turns: the length is set before the game takes the status in, and stays as the game's own pictos change it.
+bool add_buff(UObject* stats, const std::string& cls, int stacks, int turns, bool permanent, std::string& err, UObject* source = nullptr, UObject** made = nullptr, bool own_turns = false);
 // Test : retient le chemin de toutes les classes de pictos et luminas du jeu (BP_LU_*), même jamais chargées, pour add_buff.
 // Lu une fois dans le registre d'assets. Renvoie leur nombre.
 int find_picto_classes();
