@@ -3,6 +3,7 @@ Reading the zips made by coop-fight.ps1 and repeat-fight.ps1. Run with `python3 
 - `turn-order.py ZIP NEW_FOLDER`: unpacks the zip, then prints every turn on both sides (who acts, HP, AP, turn-order value), kicks, repairs, and a same/DIFF line per turn. Start here.
 - `compare-sides.py FOLDER [full]`: after unpacking. Same attacks on the same heroes? Largest time gap, repairs, stalls.
 - `defeat-log.py ZIP NEW_FOLDER`: defeat screen tests, both sides in order, with failed checks.
+- `fights-match.py FOLDER`: after unpacking. Are the random seeds, draws and hits identical in every fight? Also lists save reloads and hook problems.
 - `add-skill.py SRC.sav DST.sav HERO SKILL`: gives a hero a skill in a COPY of a save (made THUNDER.sav).
 
 The joining side stops a few turns before the host, so DIFF on the very last turns only means that the log ended.
