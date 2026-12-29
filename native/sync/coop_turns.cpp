@@ -556,7 +556,7 @@ void align_tick()
     last = s.now;
     if (!b.align_active) return;
     // Jeu en pause (pause d'un joueur, menu pause) : ce temps ne compte pas dans le délai (rien n'avance de toute façon).
-    if (explore::remote_paused() || game::pause_menu_visible()) b.align_paused_s += std::max(0.0, std::min(dt, 1.0));
+    if (explore::remote_paused() || explore::local_paused() || game::pause_menu_visible()) b.align_paused_s += std::max(0.0, std::min(dt, 1.0));
     const bool done = !b.active || b.ending || align_missing(b.align_turn).empty();
     const bool expired = s.now - b.align_since - b.align_paused_s > kAlignTimeout;
     if (!done && !expired) return;

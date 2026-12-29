@@ -304,6 +304,30 @@ void scene_tick()
     sc.pending.reset();
 }
 
+// Carte de tutoriel (premier effet de statut jamais vu…) ouverte pendant un combat : le joueur lit. Traitée comme le menu
+// pause (PauseState) : sans ça, l'ennemi attaquait chez l'autre joueur, et les défenses du lecteur comptaient comme ratées.
+// La recherche parcourt tous les objets : au plus 5 fois par seconde et 5 % du temps.
+void tutorial_tick(bool battle)
+{
+    bool open = s.tutorial_open;
+    if (!battle) open = false;
+    else if (s.now >= s.tutorial_next) {
+        const auto t0 = std::chrono::steady_clock::now();
+        open = game::tutorial_card() != nullptr;
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        s.tutorial_scan_ms = std::max(s.tutorial_scan_ms, ms);
+        s.tutorial_next = s.now + std::max(kPollPeriod, ms * 0.02);
+    }
+    if (open == s.tutorial_open) return;
+    s.tutorial_open = open;
+    const double world = game::world_seconds();
+    if (open) { s.tutorial_since = s.now; s.tutorial_world = world; bump("tutorials_opened"); }
+    // world_s : temps de jeu écoulé pendant la lecture ; proche de 0 si la carte arrête le jeu d'ici.
+    log().write("coop_tutorial", JsonObj().add("open", open).add("shared", s.share_tutorial).add("game_paused", game::is_game_paused())
+                                     .add("read_s", open ? 0.0 : s.now - s.tutorial_since).add("world_s", open ? 0.0 : world - s.tutorial_world)
+                                     .add("scan_max_ms", s.tutorial_scan_ms));
+}
+
 void poll_tick()
 {
     if (s.now < s.next_poll) return;
@@ -405,8 +429,9 @@ void poll_tick()
         ui::set_status_text("wait", "waiting_players", who.empty() ? ui::text("waiting_players") : presence::wait_text(who, s.now, s.net.name_of));
     }
     waited_line_tick(narr);
-    // Menu pause local
-    const bool paused = game::pause_menu_visible();
+    // Menu pause local, ou carte de tutoriel en combat
+    tutorial_tick(game::in_battle());
+    const bool paused = game::pause_menu_visible() || (s.share_tutorial && s.tutorial_open);
     if (paused != s.local_pause) {
         s.local_pause = paused;
         const bool battle = game::in_battle();

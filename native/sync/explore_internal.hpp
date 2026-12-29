@@ -165,7 +165,10 @@ struct S {
     double local_narr_end = -1;                   // fin de la dernière narration d'ici
     bool barrier_paused = false;
     double barrier_since = -1;
-    bool local_pause = false;
+    bool local_pause = false;                     // menu pause, ou carte de tutoriel en combat : arrête aussi les autres
+    bool share_tutorial = true;                   // -e33tutorialpause=0 : carte de tutoriel non partagée (ancien comportement)
+    bool tutorial_open = false;
+    double tutorial_since = -1, tutorial_world = -1, tutorial_next = 0, tutorial_scan_ms = 0;
     std::map<uint8_t, bool> remote_pause;
     bool remote_paused_game = false;
     // Nouvelle partie ensemble : intro (vidéo d'ouverture) en cours ici, comptée comme une cinématique pour la barrière

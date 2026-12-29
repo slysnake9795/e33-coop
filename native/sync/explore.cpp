@@ -444,6 +444,10 @@ bool sequence_playing() { return s.sequence_playing; }
 
 double last_event_age() { return s.now - s.last_event_at; }
 
+void set_share_tutorial(bool on) { s.share_tutorial = on; }
+
+bool local_paused() { return s.active && !s.ended && s.local_pause; }
+
 bool remote_paused() { return s.remote_paused_game; }
 
 double follow_error() { return s.follow_error; }

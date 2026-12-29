@@ -387,7 +387,7 @@ void tick(double dt)
     peer_activity_tick();
     enemy_ai_hooks_tick();   // avant le choix de l'ennemi (≈ 0,8 s après son début de tour)
     defense_context_watch();
-    if (s.battle.active && !s.battle.hold && !explore::remote_paused() && !game::pause_menu_visible()) s.battle.timer_elapsed += dt;
+    if (s.battle.active && !s.battle.hold && !explore::remote_paused() && !explore::local_paused() && !game::pause_menu_visible()) s.battle.timer_elapsed += dt;
     if (s.battle.active && !s.input_enabled) enforce_input_block();
     if (s.role == Role::Client) start_pending_battle();
     { prof::Scope p("explore"); explore::tick(s.now); }
@@ -487,6 +487,8 @@ void tick(double dt)
     }
     // Essai -e33turndep=1 : vérification différée faite et dépendance résolue dès que l'état de l'hôte est là.
     if (auto& b = s.battle; b.dep_active || b.dep_finish_pending) {
+        // Jeu en pause (menu ou tutoriel, ici ou chez l'autre) : ce temps ne compte pas, sinon le tour partait sans l'hôte.
+        if (explore::remote_paused() || explore::local_paused()) b.dep_since = std::min(s.now, b.dep_since + dt);
         const bool ready = b.host_sync.count(b.dep_turn) || b.host_end >= 0 || !b.active;
         const bool expired = s.now - b.dep_since > 15.0;
         if (ready || expired) {

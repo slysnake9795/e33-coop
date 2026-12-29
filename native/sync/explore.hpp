@@ -48,6 +48,8 @@ bool narrative_active();      // dialogue ou cinématique en cours ici
 bool choice_pending();        // question de dialogue posée ici, sans réponse
 bool sequence_playing();      // séquence de cinématique en cours (OnSequenceStarted … OnSequenceFinished)
 double last_event_age();     // secondes depuis le dernier événement d'exploration (interaction, choix, transition, combat, narration)
+void set_share_tutorial(bool on);   // -e33tutorialpause=0 : une carte de tutoriel ouverte n'arrête plus les autres
+bool local_paused();          // pause d'ici : menu pause, ou carte de tutoriel ouverte en combat
 bool remote_paused();         // jeu mis en pause ici par la pause d'un autre joueur (combat)
 double follow_error();        // suiveur : dernier écart au pilote (u), -1 si inconnu
 bool local_moving();          // pion local (pilote ou suiveur) en mouvement (> 150 u/s) : tâches lourdes reportées

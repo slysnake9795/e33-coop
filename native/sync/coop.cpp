@@ -1057,6 +1057,7 @@ void start_session(Role r, const char* why)
     net.name_of = [](uint8_t id) { return player_name(id); };
     net.battle_engaged = [] { return s.pending_start.has_value() || (s.battle.active && !s.battle.finalized); };
     explore::init(r == Role::Host, s.want_join, net);
+    explore::set_share_tutorial(arg(L"e33tutorialpause") != L"0");   // carte de tutoriel = pause pour tous, par défaut
     {
         builds::Net bn;
         bn.publish = [](const proto::Message& m) { publish(m); };
@@ -1083,7 +1084,7 @@ void start_session(Role r, const char* why)
         in.local_aiming = [] { return s.fa_own.active; };
         in.battle = [] { return intent::BattleRef{s.battle.id, s.battle.turn, s.battle.active}; };
         in.remote_aim_active = [] { return s.battle.active && s.fa_rep.started && !s.fa_rep.done && s.fa_rep.key.first == s.battle.turn; };
-        in.paused = [] { return s.battle.hold || explore::remote_paused() || game::pause_menu_visible(); };
+        in.paused = [] { return s.battle.hold || explore::remote_paused() || explore::local_paused() || game::pause_menu_visible(); };
         intent::init(in);
     }
     if (!s.hooks_subscribed) {

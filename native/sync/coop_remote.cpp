@@ -211,7 +211,7 @@ void run_remote_action()
             b.command_time[key] = s.now - s.replay_lag_s;   // pas de décalage : personne n'attend ce QTE
             broadcast(ac);
         };
-        const bool running = !game::pause_menu_visible() && !explore::remote_paused();
+        const bool running = !game::pause_menu_visible() && !explore::local_paused() && !explore::remote_paused();
         // Minuteur de tour (option, désactivé par défaut) : l'hôte impose une attaque automatique au héros du joueur muet.
         if (s.role == Role::Host && b.turn_timer_s > 0 && running) {
             const double left = b.turn_timer_s - b.timer_elapsed;
@@ -253,7 +253,7 @@ void run_remote_action()
     }
     if (s.now - b.turn_started_at < s.action_delay_s) return;
     if (s.now - b.command_time[key] < s.replay_lag_s) return;
-    if (explore::remote_paused() || game::pause_menu_visible()) return;   // jeu en pause : l'action attend la reprise
+    if (explore::remote_paused() || explore::local_paused() || game::pause_menu_visible()) return;   // jeu en pause : l'action attend la reprise
     // Menus du propriétaire rejoués ici (miroir) : refermés d'abord, l'action part du même état qu'avant le miroir.
     // Clé de l'action : fermeture dans la même image que l'exécution (D29).
     if (!controls(spot) && !intent::mirror_release(s.now, std::to_string(it->second.action_type) + "|" + it->second.secondary)) return;

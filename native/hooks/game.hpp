@@ -223,6 +223,9 @@ bool start_world_battle(UObject* enemy, const std::wstring& encounter, int engag
 bool set_game_paused(bool paused);
 bool pause_menu_visible();
 bool is_game_paused();             // UGameplayStatics::IsGamePaused
+// Carte de tutoriel ouverte (WBP_TutorialCard_C activée), nulle sinon. Parcourt tous les objets : pas à chaque image.
+UObject* tutorial_card();
+double world_seconds();            // UGameplayStatics::GetTimeSeconds : n'avance pas quand le jeu est en pause
 bool back_to_title();              // contrôleur : BackToTitleMenu (retour au menu principal)
 // Exécute l'action « au passage » d'une zone de déclenchement (BP_GameActionTriggerZone_C dont le nom contient name_part).
 bool run_zone_action(const std::string& name_part, std::string& err);

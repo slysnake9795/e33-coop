@@ -1349,6 +1349,26 @@ bool is_game_paused()
     return c.out_bool(STR("ReturnValue"));
 }
 
+UObject* tutorial_card()
+{
+    std::vector<UObject*> all;
+    UObjectGlobals::FindAllOf(STR("WBP_TutorialCard_C"), all);
+    for (UObject* w : all) {
+        ue::Call c(w, STR("IsActivated"));
+        if (c && c.invoke() && c.out_bool(STR("ReturnValue"))) return w;
+    }
+    return nullptr;
+}
+
+double world_seconds()
+{
+    UObject* gps = ue::find_object(STR("/Script/Engine.Default__GameplayStatics"));
+    ue::Call c(gps, STR("GetTimeSeconds"));
+    if (!c || !controller()) return -1;
+    c.set_object(STR("WorldContextObject"), controller());
+    return c.invoke() ? c.out_double(STR("ReturnValue"), -1) : -1;
+}
+
 bool back_to_title()
 {
     ue::Call c(controller(), STR("BackToTitleMenu"));
