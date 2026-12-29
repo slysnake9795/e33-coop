@@ -244,7 +244,7 @@ static void test_hero_skills()
     CHECK(stain_effect(kEarthRising, {Lightning}) && stain_effect(kEarthRising, {Light}) && !stain_effect(kEarthRising, {Earth}) && !stain_effect(kEarthRising, {}));
     CHECK(stain_effect(kHealingLight, {Earth, Earth}) && stain_effect(kHealingLight, {Earth, Light}) && stain_effect(kHealingLight, {Light, Light}));
     CHECK(stain_effect(kThermalTransfer, {Earth, Light}) && !stain_effect(kThermalTransfer, {Earth}) && !stain_effect(kThermalTransfer, {Fire, Earth}));
-    CHECK(mayhem_element({Fire, Fire, Fire, Fire}) == Fire && mayhem_element({Ice, Ice, Ice, Ice}) == Ice && mayhem_element({Earth, Earth, Earth, Earth}) == Earth && mayhem_element({Fire, Fire, Fire, Light}) == 0 && mayhem_element({Light, Light, Light, Light}) == 0);
+    CHECK(mayhem_element({Fire, Fire, Fire, Fire}) == Fire && mayhem_element({Ice, Ice, Ice, Ice}) == Ice && mayhem_element({Earth, Earth, Earth, Earth}) == Earth && mayhem_element({Fire, Fire, Fire, Light}) == 0 && mayhem_element({Light, Light, Light, Light}) == Light && mayhem_element({Light, Light, Light, Earth}) == 0);
     CHECK(mayhem_element({Lightning, Lightning, Lightning, Lightning}) == Lightning && mayhem_hits(0) == 6 && mayhem_hits(0.5) == 9 && mayhem_hits(0.999999) == 12 && mayhem_hits(1) == 12);
     for (int n = 6; n <= 12; ++n) {
         int all = 0;

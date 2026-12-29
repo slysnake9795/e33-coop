@@ -21,6 +21,7 @@ inline constexpr std::string_view kThermalTransfer = "ThermalTransfer";
 inline constexpr std::string_view kEarthRising = "Earthquake";
 inline constexpr std::string_view kMayhem = "Mayhem";
 inline constexpr double kMayhemVeryHigh = 1.5;   // from the game's "high" to its "very high"
+inline constexpr double kMayhemExtreme = 2.5;    // to its "extreme": Elemental Genesis does 2400 to 3360 %, Mayhem at most 1008 % (turnbasedlovers.com)
 inline constexpr int kMayhemOwnShields = 4, kMayhemAllyShields = 2;
 inline constexpr int kMayhemBurn = 100, kMayhemBurnTurns = 3;   // as long as Immolation's
 inline constexpr int kShellTurns = 3;   // the game's usual length: 5 with the picto that adds 2 (logs of 2026-12-29)
@@ -41,10 +42,10 @@ inline std::vector<int> spent(std::vector<int> before, const std::vector<int>& a
     return before;
 }
 
-// Mayhem's effect depends on what it spent: four Stains of one kind, and here a Light Stain stands in for none (Dan's choice). 0: none.
+// Mayhem's effect depends on what it spent: four Stains of one kind, and here a Light Stain stands in for no other (Dan's choice). 0: none.
 inline int mayhem_element(const std::vector<int>& used)
 {
-    for (int e : {Fire, Ice, Lightning, Earth}) if (std::count(used.begin(), used.end(), e) >= 4) return e;
+    for (int e : {Fire, Ice, Lightning, Earth, Light}) if (std::count(used.begin(), used.end(), e) >= 4) return e;
     return 0;
 }
 

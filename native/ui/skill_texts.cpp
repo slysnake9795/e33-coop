@@ -4,6 +4,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <Unreal/UObject.hpp>
@@ -112,7 +113,9 @@ void apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     const std::string game = read(s.game);   // in the game's language of the moment
     if (game.empty()) return;
     const std::vector<std::string> args = {status_word(e.key)};
-    const std::string want = skill_text::with_effect(game, ui::text(std::string(e.key) + "_word"), ui::text(std::string(e.key) + "_join", args), ui::text(std::string(e.key) + "_line", args));
+    // Mayhem's five lines and all of the game's own don't fit the box in a fight: there only the game's first line stays. The skill menu shows all.
+    const bool first_only = std::string_view(e.key) == "skill_mayhem" && std::wstring_view(field) == L"ShortDescription";
+    const std::string want = skill_text::with_effect(first_only ? game.substr(0, game.find_first_of("\r\n")) : game, ui::text(std::string(e.key) + "_word"), ui::text(std::string(e.key) + "_join", args), ui::text(std::string(e.key) + "_line", args));
     if (ours_in && s.shown == want) return;
     const Bytes made = make(want);
     if (made.size() != n) return;

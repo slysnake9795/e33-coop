@@ -202,15 +202,20 @@ function Show-HeroSkills($ev, $turns, $def) {
     $burn = @(& $ev '"ev":"hs_burn"'); $bad = @($burn | Where-Object { -not $_.data.ok -or $_.data.before -le 0 })
     & $say ($burn.Count -and -not $bad) "Thermal Transfer: Burn doubled $($burn.Count) times, $($bad.Count) wrong$(if ($burn) { ' (' + (@($burn | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ') + ')' })"
     $may = @(& $ev '"ev":"hs_mayhem"')
-    & $say (@($may | ForEach-Object { $_.data.element } | Sort-Object -Unique).Count -eq 4) "Mayhem with 4 Stains of one kind: $($may.Count) times ($(@($may | ForEach-Object { @{ 2 = 'Fire'; 3 = 'Ice'; 4 = 'Lightning'; 5 = 'Earth' }[[int]$_.data.element] }) -join ', '))"
+    & $say (@($may | ForEach-Object { $_.data.element } | Sort-Object -Unique).Count -eq 5) "Mayhem with 4 Stains of one kind: $($may.Count) times ($(@($may | ForEach-Object { @{ 2 = 'Fire'; 3 = 'Ice'; 4 = 'Lightning'; 5 = 'Earth'; 7 = 'Light' }[[int]$_.data.element] }) -join ', '))"
     $mb = @(& $ev '"ev":"hs_mayhem_burn"'); $bad = @($mb | Where-Object { -not $_.data.ok })
     & $say ($mb.Count -and -not $bad) "   Fire: Burn on the target $(@($mb | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')$(if ($bad) { ' ' + $bad[0].data.err })"
-    $st = @(& $ev '"ev":"hs_stun"'); $bad = @($st | Where-Object { -not $_.data.ok }); $two = @(& $ev '"ev":"hs_second_turn"' | Where-Object { $_.data.ok })
+    $iceTurns = @($may | Where-Object { $_.data.element -eq 3 } | ForEach-Object { $_.turn }); $st = @(& $ev '"ev":"hs_stun"' | Where-Object { $_.turn -in $iceTurns }); $bad = @($st | Where-Object { -not $_.data.ok }); $two = @(& $ev '"ev":"hs_second_turn"' | Where-Object { $_.data.ok })
     & $say ($st.Count -and -not $bad) "   Ice: $($st.Count - $bad.Count) of $($st.Count) enemies Stunned$(if ($bad) { ' (' + $bad[0].data.err + ')' })"
     & $say ($two.Count) "   Ice: second turn given $($two.Count) times"
     $hit = @(& $ev '"ev":"hs_mayhem_hits"'); $bad = @($hit | Where-Object { -not $_.data.ok }); $full = @(& $ev '"ev":"hs_full_ap"')
     $crits = [int](@($hit | ForEach-Object { $_.data.bonus } | Measure-Object -Sum)[0].Sum)
     & $say ($hit.Count -and -not $bad -and $hit[-1].data.landed -eq $hit[-1].data.of + $crits) "   Lightning: $(if ($hit) { "$($hit[-1].data.landed) hits, $($hit[-1].data.of) planned and $crits from critical hits" } else { 'no hits' })$(if ($bad) { ', ' + $bad.Count + ' wrong' })"
+    $lt = @($may | Where-Object { $_.data.element -eq 7 } | ForEach-Object { $_.turn }); $ls = @(& $ev '"ev":"hs_stun"' | Where-Object { $_.turn -in $lt })
+    $up = @(& $ev '"ev":"hs_mayhem_raised"'); $full7 = @(& $ev '"ev":"hs_mayhem_heal"'); $bad = @($full7 | Where-Object { -not $_.data.ok })
+    & $say ($up.Count -and -not @($up | Where-Object { -not $_.data.ok }).Count) "   Light: fallen heroes standing again $(@($up | Where-Object { $_.data.ok }).Count) of $($up.Count)"
+    & $say ($full7.Count -and -not $bad) "   Light: health $(@($full7 | ForEach-Object { "$("$($_.data.hero)".Split('_')[1].Replace('Noah', 'Gustave')) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after)) of $([math]::Round($_.data.max))" }) -join ', ')"
+    & $say (@($ls | Where-Object { $_.data.ok }).Count) "   Light: target Stunned $(@($ls | Where-Object { $_.data.ok }).Count) times"
     $ms = @(& $ev '"ev":"hs_mayhem_shield"'); $bad = @($ms | Where-Object { -not $_.data.ok })
     & $say ($ms.Count -and -not $bad) "   Earth: Shields $(@($ms | ForEach-Object { "$("$($_.data.hero)".Split('_')[1].Replace('Noah', 'Gustave')) $($_.data.before) to $($_.data.after)" }) -join ', ')"
     & $say (@($full | Where-Object { -not (@("$($_.data.after)".Split(" ")) -notmatch ":9$") }).Count) "   Lightning: AP of everybody $(@($full | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')"
@@ -271,10 +276,10 @@ if ($Gauntlet) {
         @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
 }
 if ($HeroSkills) {
-    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 62 }
-    # Six of Lune's skills, one after the other, Mayhem four times: with four Ice, Fire, Lightning and Earth Stains. Thermal Transfer and Mayhem with Ice give Lune a second turn at once. Immolation spends an Ice Stain, and Gustave's next turns fall on the burning enemy.
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 71 }
+    # Six of Lune's skills, one after the other, Mayhem five times: with four Ice, Fire, Lightning, Earth and Light Stains (Gustave falls just before the last). Thermal Transfer and Mayhem with Ice give Lune a second turn at once. Immolation spends an Ice Stain, and Gustave's next turns fall on the burning enemy.
     # lune_stains below: what she gets at the start of each of her turns, so that every skill has the stain it needs.
-    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "Earthquake"), @("Lune", "Immolation"), @("Lune", "ThermalTransfer"), @("Lune", "Thunderfall"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"),
+    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "Earthquake"), @("Lune", "Immolation"), @("Lune", "ThermalTransfer"), @("Lune", "Thunderfall"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"),
                    @("Maelle", "Percee"), @("Maelle", "Spark"), @("Sciel", "Foretelling2"), @("Sciel", "Grimprediction") | ForEach-Object {
         $a = @{ hero = $_[0]; type = "skill"; skill = $_[1]; combo = @("perfect", "success") }
         if ($_.Count -gt 2) { $a.target = $_[2] }
@@ -328,7 +333,7 @@ try {
         if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 5; $sc.fill_break = "Frey"; $sc.sure_crits = @("Thunderfall", "Mayhem")
             $sc.hero_hp = 130   # of 160: room to heal, and enough for any single hit
             $sc.unequip = @(@{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust" })   # six places, and Ice Lance is already checked
-            $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Mayhem", "ThermalTransfer" | ForEach-Object { @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" } }); $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(3, 3, 3, 3), @(2, 2, 2, 2), @(4, 4, 4, 4), @(5, 5, 5, 5)) }
+            $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Mayhem", "ThermalTransfer" | ForEach-Object { @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" } }); $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(3, 3, 3, 3), @(2, 2, 2, 2), @(4, 4, 4, 4), @(5, 5, 5, 5), @(7, 7, 7, 7)); $sc.light_down = "Frey" }
         if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[$(if ($stage -match "^boss(\d)") { [int]$Matches[1] - 1 } else { 0 })]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         $defNow = $defPlan
