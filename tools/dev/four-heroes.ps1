@@ -161,12 +161,70 @@ function Show-Group($ev, $turns, $def, $group, $grey) {
     Write-Host "   $(if ($group -and $left) { 'BAD' } else { 'OK ' }) combinations (host:joining player) tried here: $(@($seen | Sort-Object -Unique).Count) of $($Moves.Split(',').Count)$(if ($left) { ", not: $($left -join ', ')" })"
 }
 
+# Mayhem with four Stains of one kind. $kind: fire, ice, lightning, earth or light, "": all of them in one fight.
+function Show-Mayhem($ev, $turns, $def, $kind) {
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    $who = { param($c) "$c".Split('_')[1].Replace('Noah', 'Gustave') }
+    $elements = [ordered]@{ fire = 2; ice = 3; lightning = 4; earth = 5; light = 7 }
+    $text = @(& $ev '"ev":"skill_text"' | Where-Object { $_.data.on -and $_.data.text -like "skill_mayhem.*" })
+    & $say ($text.Count) "Mayhem has its new description"
+    $all = @(& $ev '"ev":"hs_mayhem"')
+    foreach ($k in $elements.Keys) {
+        if ($kind -and $k -ne $kind) { continue }
+        $el = $elements[$k]
+        $m = @($all | Where-Object { $_.data.element -eq $el }); $at = @($m | ForEach-Object { $_.turn })
+        & $say ($m.Count) "Mayhem with 4 $k Stains: $($m.Count) times$(if ($m) { " (turn $($at -join ', '))" })"
+        if (-not $m) { foreach ($x in @(& $ev '"ev":"hs_stains"' | Where-Object { $_.data.skill -eq "Mayhem" })) { Write-Host "      stains before: $($x.data.before), after: $($x.data.after)" }; continue }
+        $in = { param($name) @(& $ev "`"ev`":`"$name`"" | Where-Object { $_.turn -in $at }) }
+        $good = { param($list) $list.Count -and -not @($list | Where-Object { -not $_.data.ok }).Count }
+        if ($k -ne "ice") {
+            $h = @(& $in "hs_mayhem_hit")
+            & $say ($h.Count -and -not @($h | Where-Object { $_.data.element -ne $el }).Count) "   the game's own hits: $($h.Count), as $k, damage times $(@($h | ForEach-Object { [math]::Round($_.data.mult / $_.data.mult_before, 2) } | Sort-Object -Unique) -join ', ')"
+        }
+        if ($k -eq "fire") {
+            $b = @(& $in "hs_mayhem_burn")
+            & $say (& $good $b) "   Burn on the target: $(@($b | ForEach-Object { "$($_.data.before) to $($_.data.after) $($_.data.err)" }) -join ', ')"
+        }
+        if ($k -eq "ice") {
+            $st = @(& $in "hs_stun"); $two = @(& $in "hs_second_turn")
+            & $say (& $good $st) "   enemies Stunned: $(@($st | Where-Object { $_.data.ok }).Count) of $($st.Count) $(@($st | Where-Object { $_.data.err } | ForEach-Object { $_.data.err } | Sort-Object -Unique) -join ', ')"
+            $next = $($turns | Where-Object { $_.turn -gt $at[0] -and -not $_.data.counter } | Select-Object -First 1)
+            & $say ($next -and $next.data.actor -like "*Lune*" -and (& $good $two)) "   second turn: after turn $($at[0]) comes $(if ($next) { & $who $next.data.actor } else { 'nobody' })"
+            # Each Stunned enemy's next turn must pass without an attack.
+            $hit = @($turns | Where-Object { $_.turn -gt $at[0] -and -not $_.data.player } | Group-Object { $_.data.actor } | ForEach-Object { $_.Group[0] })
+            $did = @($hit | Where-Object { $t = $_.turn; @($def | Where-Object { $_.turn -eq $t }).Count })
+            & $say ($hit.Count -and -not $did) "   enemy turns lost to the Stun: $($hit.Count - $did.Count) of $($hit.Count)$(if ($did) { ' (attacked anyway: turn ' + (@($did | ForEach-Object { $_.turn }) -join ', ') + ')' })"
+        }
+        if ($k -eq "lightning") {
+            $h = @(& $in "hs_mayhem_hits"); $extra = [int](@($h | ForEach-Object { $_.data.bonus } | Measure-Object -Sum)[0].Sum)
+            & $say ((& $good $h) -and $h[-1].data.landed -eq $h[-1].data.of + $extra) "   $(if ($h) { "$($h[-1].data.landed) hits: $($h[-1].data.of) planned and $extra from critical hits" } else { 'no hits' })"
+            $ap = @(& $in "hs_full_ap")
+            & $say (@($ap | Where-Object { -not (@("$($_.data.after)".Split(" ")) -notmatch ":9$") }).Count) "   AP of everybody (spot:AP): $(@($ap | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')"
+        }
+        if ($k -eq "earth") {
+            $sh = @(& $in "hs_mayhem_shield"); $shell = @(& $in "hs_shell")
+            & $say (& $good $sh) "   Shields: $(@($sh | ForEach-Object { "$(& $who $_.data.hero) $($_.data.before) to $($_.data.after)" }) -join ', ')"
+            & $say ((& $good $shell) -and $shell.Count -eq 3) "   Shell: $(@($shell | Where-Object { $_.data.ok } | ForEach-Object { & $who $_.data.ally }) -join ', ')"
+        }
+        if ($k -eq "light") {
+            $st = @(& $in "hs_stun"); $hp = @(& $in "hs_mayhem_heal"); $up = @(& $ev '"ev":"hs_mayhem_raised"')
+            $down = @(& $ev '"ev":"tr_light_down"' | Where-Object { $_.data.dead })
+            & $say ($down.Count -and (& $good $up)) "   fallen first: $($down.Count), standing again at the next turn: $(@($up | Where-Object { $_.data.ok }).Count)"
+            & $say (& $good $hp) "   health: $(@($hp | ForEach-Object { "$(& $who $_.data.hero) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after)) of $([math]::Round($_.data.max))" }) -join ', ')"
+            & $say (& $good $st) "   target Stunned: $(@($st | Where-Object { $_.data.ok }).Count) times"
+        }
+    }
+    $lost = @(& $ev '"ev":"tr_enemy_heal"')
+    Write-Host "   health the enemies lost (turn it was seen in, place: amount): $(@($lost | ForEach-Object { "$($_.turn), $($_.data.spot): $([math]::Round([double]$_.data.lost))" }) -join ' | ')"
+}
+
 # The co-op effects of the starting skills. One that never came on leaves no line of its own, so each one is looked for.
-function Show-HeroSkills($ev, $turns, $def) {
+function Show-HeroSkills($ev, $turns, $def, $only) {
+    if ($only -and $only -ne "skills") { Show-Mayhem $ev $turns $def $only; return }
     $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
     $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
     $texts = @(& $ev '"ev":"skill_text"' | Where-Object { $_.data.on -and $_.data.text -like "*.Description" } | ForEach-Object { $_.data.text } | Select-Object -Unique)
-    & $say ($texts.Count -ge 8) "New descriptions: $($texts.Count) of 10 skills (Ice Lance only when Lune has it on)"
+    & $say ($texts.Count -ge 7) "New descriptions: $($texts.Count) of 10 skills (Ice Lance only when Lune has it on)"
     $sh = @(& $ev '"ev":"hs_shield"')
     $wrong = @($sh | Where-Object { -not $_.data.ok -or $_.data.after -ne $_.data.before + 1 })
     & $say ($sh.Count -and -not $wrong) "Lumiere Assault: $($sh.Count) crits gave a shield, $($wrong.Count) wrong ($(@($sh | Where-Object { $_.data.ally } | Group-Object { $_.data.ally } | ForEach-Object { "$($_.Name.Split('_')[1]) $($_.Count)" }) -join ', '))"
@@ -177,7 +235,7 @@ function Show-HeroSkills($ev, $turns, $def) {
         & $say ($m.Count -and -not $bad) "   $h got their gift $($m.Count - $bad.Count) of $($m.Count) times$(if ($bad) { ': ' + ($bad[0].data | ConvertTo-Json -Compress) })"
     }
     $ice = @($skillActs | Where-Object { $_.skill -eq "IceGust" }).Count
-    foreach ($s in "Immolation", "IceGust", "HealingLight", "Earthquake", "ThermalTransfer", "Thunderfall", "Mayhem") {
+    foreach ($s in "Immolation", "IceGust", "HealingLight", "Earthquake", "ThermalTransfer", "Thunderfall", $(if ($only) { "Electrify" } else { "Mayhem" })) {
         if ($s -eq "IceGust" -and -not $ice) { continue }
         $m = @(& $ev '"ev":"hs_stains"' | Where-Object { $_.data.skill -eq $s }); $on = @($m | Where-Object { $_.data.effect })
         & $say ($on.Count) "${s}: used $($m.Count) times, spent the right stain $($on.Count) times"
@@ -198,27 +256,10 @@ function Show-HeroSkills($ev, $turns, $def) {
         $b = @("$($_.data.before)".Split(" ")); $a = @("$($_.data.after)".Split(" ")); $no = $false
         for ($i = 0; $i -lt $b.Count; $i++) { $x = [int]$b[$i].Split(":")[1]; if ([int]$a[$i].Split(":")[1] -ne [math]::Min($x + 1, 9)) { $no = $true } }
         $no })
-    & $say ($ap.Count -and -not $wrong) "Thunderfall: $($ap.Count) crits (turns $(@($ap | ForEach-Object { $_.turn } | Sort-Object -Unique) -join ', ')) gave everybody 1 AP, $($wrong.Count) wrong$(if ($ap) { " (spot:AP before $($ap[0].data.before), after the last $($ap[-1].data.after))" })"
+    & $say ($ap.Count -and -not $wrong) "$(if ($only) { 'Thunderfall and Electrify' } else { 'Thunderfall' }): $($ap.Count) crits (turns $(@($ap | ForEach-Object { $_.turn } | Sort-Object -Unique) -join ', ')) gave everybody 1 AP, $($wrong.Count) wrong$(if ($ap) { " (spot:AP before $($ap[0].data.before), after the last $($ap[-1].data.after))" })"
     $burn = @(& $ev '"ev":"hs_burn"'); $bad = @($burn | Where-Object { -not $_.data.ok -or $_.data.before -le 0 })
     & $say ($burn.Count -and -not $bad) "Thermal Transfer: Burn doubled $($burn.Count) times, $($bad.Count) wrong$(if ($burn) { ' (' + (@($burn | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ') + ')' })"
-    $may = @(& $ev '"ev":"hs_mayhem"')
-    & $say (@($may | ForEach-Object { $_.data.element } | Sort-Object -Unique).Count -eq 5) "Mayhem with 4 Stains of one kind: $($may.Count) times ($(@($may | ForEach-Object { @{ 2 = 'Fire'; 3 = 'Ice'; 4 = 'Lightning'; 5 = 'Earth'; 7 = 'Light' }[[int]$_.data.element] }) -join ', '))"
-    $mb = @(& $ev '"ev":"hs_mayhem_burn"'); $bad = @($mb | Where-Object { -not $_.data.ok })
-    & $say ($mb.Count -and -not $bad) "   Fire: Burn on the target $(@($mb | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')$(if ($bad) { ' ' + $bad[0].data.err })"
-    $iceTurns = @($may | Where-Object { $_.data.element -eq 3 } | ForEach-Object { $_.turn }); $st = @(& $ev '"ev":"hs_stun"' | Where-Object { $_.turn -in $iceTurns }); $bad = @($st | Where-Object { -not $_.data.ok }); $two = @(& $ev '"ev":"hs_second_turn"' | Where-Object { $_.data.ok })
-    & $say ($st.Count -and -not $bad) "   Ice: $($st.Count - $bad.Count) of $($st.Count) enemies Stunned$(if ($bad) { ' (' + $bad[0].data.err + ')' })"
-    & $say ($two.Count) "   Ice: second turn given $($two.Count) times"
-    $hit = @(& $ev '"ev":"hs_mayhem_hits"'); $bad = @($hit | Where-Object { -not $_.data.ok }); $full = @(& $ev '"ev":"hs_full_ap"')
-    $crits = [int](@($hit | ForEach-Object { $_.data.bonus } | Measure-Object -Sum)[0].Sum)
-    & $say ($hit.Count -and -not $bad -and $hit[-1].data.landed -eq $hit[-1].data.of + $crits) "   Lightning: $(if ($hit) { "$($hit[-1].data.landed) hits, $($hit[-1].data.of) planned and $crits from critical hits" } else { 'no hits' })$(if ($bad) { ', ' + $bad.Count + ' wrong' })"
-    $lt = @($may | Where-Object { $_.data.element -eq 7 } | ForEach-Object { $_.turn }); $ls = @(& $ev '"ev":"hs_stun"' | Where-Object { $_.turn -in $lt })
-    $up = @(& $ev '"ev":"hs_mayhem_raised"'); $full7 = @(& $ev '"ev":"hs_mayhem_heal"'); $bad = @($full7 | Where-Object { -not $_.data.ok })
-    & $say ($up.Count -and -not @($up | Where-Object { -not $_.data.ok }).Count) "   Light: fallen heroes standing again $(@($up | Where-Object { $_.data.ok }).Count) of $($up.Count)"
-    & $say ($full7.Count -and -not $bad) "   Light: health $(@($full7 | ForEach-Object { "$("$($_.data.hero)".Split('_')[1].Replace('Noah', 'Gustave')) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after)) of $([math]::Round($_.data.max))" }) -join ', ')"
-    & $say (@($ls | Where-Object { $_.data.ok }).Count) "   Light: target Stunned $(@($ls | Where-Object { $_.data.ok }).Count) times"
-    $ms = @(& $ev '"ev":"hs_mayhem_shield"'); $bad = @($ms | Where-Object { -not $_.data.ok })
-    & $say ($ms.Count -and -not $bad) "   Earth: Shields $(@($ms | ForEach-Object { "$("$($_.data.hero)".Split('_')[1].Replace('Noah', 'Gustave')) $($_.data.before) to $($_.data.after)" }) -join ', ')"
-    & $say (@($full | Where-Object { -not (@("$($_.data.after)".Split(" ")) -notmatch ":9$") }).Count) "   Lightning: AP of everybody $(@($full | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')"
+    if (-not $only) { Show-Mayhem $ev $turns $def "" }
     if (-not $ice) { return }
     $pick = @(& $ev '"ev":"hs_target"')
     $taunt = @(& $ev '"ev":"hs_taunt"')
@@ -303,7 +344,12 @@ try {
         $boss = $stage -like "boss*"
         $hostDir = Join-Path $batch ($stage -replace "client$", "host")
         $rec = Join-Path $hostDir "recording.jsonl"
-        $limit = $(if ($group) { $GroupTurns } else { $MaxTurns })
+        # Short launches of -HeroSkills, on the host's side only: Lune's first skill is Mayhem with four Stains of one kind, or ("skills") the other new skills one after another.
+        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills)-host$') { $Matches[1] } else { "" })
+        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
+        $useActs = $skillActs
+        if ($only -eq "skills") { $useActs = @($skillActs | Where-Object { $_.skill -ne "Mayhem" }) + @(@{ hero = "Lune"; type = "skill"; skill = "Electrify"; combo = @("perfect", "success") }) }
+        elseif ($only) { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" }) + @("Mayhem", "Immolation" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
         if (-not $old -and (Test-Path $dir)) { Remove-Item $dir -Recurse -Force }
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -330,10 +376,23 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
-        if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $skillActs; $sc.hero_ap = 5; $sc.fill_break = "Frey"; $sc.sure_crits = @("Thunderfall", "Mayhem")
+        if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $useActs; $sc.hero_ap = 5; $sc.fill_break = "Frey"; $sc.sure_crits = @("Thunderfall", "Mayhem")
             $sc.hero_hp = 130   # of 160: room to heal, and enough for any single hit
             $sc.unequip = @(@{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust" })   # six places, and Ice Lance is already checked
             $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Mayhem", "ThermalTransfer" | ForEach-Object { @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" } }); $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(3, 3, 3, 3), @(2, 2, 2, 2), @(4, 4, 4, 4), @(5, 5, 5, 5), @(7, 7, 7, 7)); $sc.light_down = "Frey" }
+        if ($only) {
+            $asset = { param($n) @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$n.DA_Skill_Lune_$n" } }
+            if ($only -eq "skills") {
+                $sc.sure_crits = @("Thunderfall", "Electrify"); $sc.Remove("light_down")
+                $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Electrify", "ThermalTransfer" | ForEach-Object { & $asset $_ })
+                $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(2))
+            } else {
+                $n = @{ fire = 2; ice = 3; lightning = 4; earth = 5; light = 7 }[$only]
+                $sc.sure_crits = @($(if ($only -eq "lightning") { "Mayhem" } else { "None" })); $sc.learn = @(& $asset "Mayhem"); $sc.Remove("unequip")
+                $sc.lune_stains = @(, @($n, $n, $n, $n))
+                if ($only -ne "light") { $sc.Remove("light_down") }
+            }
+        }
         if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[$(if ($stage -match "^boss(\d)") { [int]$Matches[1] - 1 } else { 0 })]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
         $defNow = $defPlan
@@ -345,7 +404,7 @@ try {
             $script = Join-Path $dir "fakeclient.json"
             $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
                 actions = @(@{ type = "attack" }); defense_turns = $defNow }
-            if ($HeroSkills -and -not $boss) { $fake.actions = @($skillActs | Where-Object { $_.hero -in "Lune", "Sciel" }) }
+            if ($HeroSkills -and -not $boss) { $fake.actions = @($useActs | Where-Object { $_.hero -in "Lune", "Sciel" }) }
             if ($Gauntlet) {
                 $fake.moves_from = $sc.moves_from; $fake.moves_next = $sc.moves_next
                 $fake.moves = @($moveList | ForEach-Object { @{ Lune = $_.Lune; Sciel = $_.Sciel } })
@@ -467,7 +526,7 @@ try {
         $def = @(& $ev '"ev":"coop_defense_(local|imposed)"')
         $aimed = @(& $ev '"ev":"tr_target"' | ForEach-Object { $_.turn })
         $alone = @($def | Where-Object { $_.data.spot -eq 3 -and $aimed -contains $_.turn })
-        if ($HeroSkills -and -not $boss) { Show-HeroSkills $ev $turns $def }
+        if ($HeroSkills -and -not $boss) { Show-HeroSkills $ev $turns $def $only }
         if (-not $Gauntlet -and -not $boss -and -not $Balance -and -not $HeroSkills) { Write-Host "   $(if ($alone) { 'OK ' } else { 'BAD' }) hits on Sciel alone: $(@($alone | Where-Object { $_.data.result -eq 1 }).Count) parried, $(@($alone | Where-Object { $_.data.result -ge 2 }).Count) dodged, $(@($alone | Where-Object { $_.data.result -eq 0 }).Count) taken" }
         $team = @(& $ev '"ev":"four_shot"' | Where-Object { $_.data.team_frames -gt 0 })
         $out = @($team | Where-Object { $_.data.need -gt 1.01 })
