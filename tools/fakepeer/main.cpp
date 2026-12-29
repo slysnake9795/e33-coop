@@ -610,7 +610,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                                 if ((*actp)["parts"].as_bool(false) && !open_parts.empty()) {
                                     const auto& [sp, part] = open_parts[part_shots[cls]++ % open_parts.size()];
                                     e.target.spot = sp; e.part = part;
-                                }
+                                } else if ((*actp)["parts"].as_bool(false)) e.z = 42.0;   // tour 1 : même hauteur que le test runner (à 1 m : point faible du Portier touché ici seulement, 2026-12-29)
                             }
                             lp->send(e);
                         };
