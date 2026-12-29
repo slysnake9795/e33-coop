@@ -27,6 +27,7 @@ param(
     [string]$GroupEncounter = "MM_MirrorRenoir",
     [int]$GroupTurns = 60,
     [string]$BossHP = "",      # -Balance: "Goblu:5:45,Goblu:12:20" holds that enemy at 45 % of its real health from turn 5, at 20 % from turn 12: for a boss's phases
+    [string]$BossDefenses = "", # -Balance: what the heroes do in the boss fights, one plan per enemy turn, one word per hit: "fail dodge parry,parry fail"
     [string]$LowPlan = "-,Sciel:30,Maelle:80,-,Sciel:30,Lune:80,Frey:1,-,Lune:55,Maelle:1,Frey:80,-",
     [int]$PartFlip = 8,        # -Gauntlet: turn from which one weak point is switched off on the joining side
     # -Gauntlet: turn:unit:status:stacks:turns:source (H0 Lune, H1 Maelle, H2 Gustave, H3 Sciel, E0 Portier, E1, E2), on both sides.
@@ -243,13 +244,15 @@ try {
         }
         if ($boss) { $sc.encounter = @($GroupEncounter.Split(","))[[int]($stage -like "boss2*")]; $sc.Remove("target_hero"); $sc.unlock_jump = $true }
         if ($boss -and $BossHP) { $sc.enemy_hp = @($BossHP.Split(",") | ForEach-Object { $p = $_.Split(":"); @{ enemy = $p[0]; turn = [int]$p[1]; pct = [double]$p[2] } }) }
+        $defNow = $defPlan
+        if ($boss -and $BossDefenses) { $defNow = @($BossDefenses.Split(",") | ForEach-Object { ,@($_.Trim().Split(" ")) }); $sc.defense_turns = $defNow }
         if ($isHost) {
             # The host goes further than the joining player, so that the recording never ends first.
             $sc.max_turns = $limit + 3; $sc.wait_players = 1
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off")
             $script = Join-Path $dir "fakeclient.json"
             $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
-                actions = @(@{ type = "attack" }); defense_turns = $defPlan }
+                actions = @(@{ type = "attack" }); defense_turns = $defNow }
             if ($Gauntlet) {
                 $fake.moves_from = $sc.moves_from; $fake.moves_next = $sc.moves_next
                 $fake.moves = @($moveList | ForEach-Object { @{ Lune = $_.Lune; Sciel = $_.Sciel } })
@@ -333,6 +336,16 @@ try {
             }
         }
         foreach ($b in @(& $ev '"ev":"balance_summon"')) { Write-Host "   $(if ($b.data.got -ge 0) { 'OK ' } else { 'BAD' }) called in: $($b.data.enemy) wanted place $($b.data.asked), got $($b.data.got)" }
+        # A boss whose own skills do more: what came up, and whether it was done.
+        $skill = @(& $ev '"ev":"skill_hit"')
+        foreach ($g in @($skill | Group-Object { $_.data.skill })) {
+            $on = @($g.Group | Where-Object { $_.data.hit -and -not $_.data.parried -and -not $_.data.dodged })
+            Write-Host "   $(if ($g.Name -eq 'unknown') { 'BAD' } else { 'OK ' }) $($g.Name): $($g.Count) hits, $($on.Count) landed, damage $(@($on | ForEach-Object { [math]::Round([double]$_.data.damage) } | Sort-Object -Unique) -join ', ')"
+        }
+        foreach ($g in @(& $ev '"ev":"skill_status"' | Group-Object { "$($_.data.why): $($_.data.buff) on $($_.data.unit), done: $($_.data.ok)" })) { Write-Host "   $(if ($g.Name -match 'True$') { 'OK ' } else { 'BAD' }) $($g.Name), $($g.Count) times" }
+        $taken = @(& $ev '"ev":"skill_ap"')
+        if ($taken) { $wrong = @($taken | Where-Object { $_.data.after -ne $_.data.before - 1 }); Write-Host "   $(if ($wrong) { 'BAD' } else { 'OK ' }) AP taken by punches: $($taken.Count) times, $($wrong.Count) wrong" }
+        foreach ($k in @(& $ev '"ev":"skill_shield"')) { Write-Host "   OK  shields from flowers, turn $($k.turn): $($k.data.game) in the game, now $($k.data.now)" }
         $mine = @(& $ev '"ev":"tr_action"' | ForEach-Object { $_.data.actor })   # not by turn: a skipped turn is logged after the next one started
         foreach ($h in $in) {
             $all = @($turns | Where-Object { $_.data.actor -eq $h.name })

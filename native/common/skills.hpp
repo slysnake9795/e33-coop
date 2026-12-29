@@ -22,6 +22,7 @@ inline const char* name(Skill s)
 }
 
 // Goblu. Seen in the logs: JumpAttackActionEvent, SEQ_Goblu_2hitCombo. From the game's text: 3AoECombo (the jumps), Bighit (the slam).
+// The slam's event hasn't been seen: Goblu has no other attack, so any other hit from Goblu's own code or sequences is the slam.
 inline Skill goblu_skill(const std::vector<std::string>& names)
 {
     auto has = [&](const char* part) {
@@ -30,10 +31,11 @@ inline Skill goblu_skill(const std::vector<std::string>& names)
             return n.find(part) != std::string::npos;
         });
     };
-    if (has("jumpattack") || has("3aoe")) return Skill::Jumps;
+    if (has("jumpattackactionevent") || has("3aoe")) return Skill::Jumps;
     if (has("bighit") || has("big_hit")) return Skill::Slam;
-    if (has("hitcombo")) return Skill::Punches;
-    return Skill::Unknown;
+    if (has("combo")) return Skill::Punches;
+    for (const char* other : {"flower", "summon", "counter", "weakpoint"}) if (has(other)) return Skill::Unknown;
+    return has("goblu") ? Skill::Slam : Skill::Unknown;
 }
 
 } // namespace e33::skills

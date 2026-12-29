@@ -1,7 +1,7 @@
 // Goblu in a co-op fight (Dan's choice, 2026-12-29):
 //  - the three jumps: a hero hit by one of them is Defenseless after the third;
 //  - the punches: each one that lands takes 1 AP;
-//  - the flowers: a shield from one counts twice;
+//  - the flowers Goblu takes in: a blue one gives two shields instead of one, a red one also makes Goblu Powerful;
 //  - the slam: 50 % more damage; below 30 % health Goblu is faster (the game's own Speed status, for the rest of the fight).
 // Every change hangs on something that happens on both PCs in the same turn with the same result (a hit whose defense is already shared,
 // a shield gained), so nothing is sent. What the host has at the start of the next turn still wins, as for everything else.
@@ -29,6 +29,9 @@ constexpr double kFastBelow = 0.30;
 constexpr int kDefenselessTurns = 2;   // past the hero's own next turn
 constexpr int kJumps = 3;
 const char* const kDefenseless = "BP_BattleBuff_Defenseless_C";
+const char* const kPowerful = "BP_BattleBuff_Powerful_C";
+const char* const kRedFlower = "BP_GobluPowerBuff_C";   // the game's own effect of a red flower, one each (logs of 2026-12-29)
+constexpr int kPowerfulTurns = 3;
 const char* const kSpeed = "BP_BattleBuff_Speed_C";
 
 struct Hit { Skill skill = Skill::Unknown; std::string names; double final_mult = 0, power_mult = 0; };
@@ -153,6 +156,11 @@ void init(HookBus& bus)
         UObject* goblu = nullptr;
         for (UObject* e : game::enemies()) if (is_goblu(e)) { goblu = e; break; }
         hit_landed(ctx.Context, h.skill, hit && !parried && !dodged, game::stats(goblu));
+    });
+    bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction* f) {
+        if (!on() || !is_goblu(ue::component_owner(ctx.Context)) || !ue::read_out_bool(ctx, f, STR("Success")).value_or(false)) return;
+        if (game::char_class(ue::read_param_object(ctx, f, STR("BuffInstance"))) == kRedFlower)
+            give(ctx.Context, kPowerful, "StatsBuffs/", kPowerfulTurns, false, ctx.Context, "red flower");
     });
     // The two shields that Goblu starts with come before or in turn 1, from the game's common code for all fighters.
     bus.pre(fn(game::path::Stats, L"AddShieldPoints"), [](HookCtx& ctx, UFunction* f) {
