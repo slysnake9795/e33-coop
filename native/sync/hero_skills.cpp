@@ -43,6 +43,7 @@ struct Fight {
     std::map<UObject*, int> marked; // enemy (stats) -> owner of the Lune whose Immolation burns it
     int taunter = -1;               // spot of the Lune who taunts
     int taunt_owner = 0;
+    int taunt_to = -1;              // spot of the hero that the taunt sends the attacks to
     bool looked = false;            // classes of this fight found
 };
 Fight g;
@@ -236,6 +237,7 @@ void taunt_start()
     if (to < 0) return;
     g.taunter = g.actor;
     g.taunt_owner = owner;
+    g.taunt_to = to;
     ui::toast("taunt_start", {shown(game::find_unit(true, to))}, 5);
 }
 
@@ -254,7 +256,14 @@ void retarget(HookCtx& ctx, UFunction* f, const wchar_t* out, const char* name)
         if (prev == fr) break;
         fr = prev;
     }
-    UObject* to = game::find_unit(true, taunt_target(team(), g.taunt_owner));
+    // Decided only here, where both PCs do the same thing at the same moment of the fight.
+    const int spot = keep_target(team(), g.taunt_to, g.taunt_owner);
+    UObject* to = game::find_unit(true, spot);
+    if (to && spot != g.taunt_to) {
+        log().write("hs_taunt_moved", JsonObj().add("from", g.taunt_to).add("to", spot), turn());
+        g.taunt_to = spot;
+        ui::toast("taunt_start", {shown(to)}, 5);
+    }
     if (to) ue::write_out_object(ctx, f, out, to);
     log().write("hs_target", JsonObj().add("fn", name).add("enemy", game::char_class(game::current_character())).add("wanted", game::spot(natural)).add("now", to ? game::spot(to) : game::spot(natural))
                                  .add("from", frames), turn());
@@ -276,7 +285,7 @@ void stains_spent(UObject* hero)
 
 } // namespace
 
-int taunted_spot() { return on() && g.taunter >= 0 ? taunt_target(team(), g.taunt_owner) : -1; }
+int taunted_spot() { return on() && g.taunter >= 0 ? keep_target(team(), g.taunt_to, g.taunt_owner) : -1; }
 
 void tick()
 {

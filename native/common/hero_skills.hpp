@@ -52,6 +52,13 @@ inline int taunt_target(const std::vector<Hero>& team, int taunter_owner)
     return best ? best->spot : -1;
 }
 
+// A running taunt stays on its hero (Dan's choice, 2026-12-29) and moves only when that hero is down or gone.
+inline int keep_target(const std::vector<Hero>& team, int current, int taunter_owner)
+{
+    for (const auto& h : team) if (h.spot == current && h.alive) return current;
+    return taunt_target(team, taunter_owner);
+}
+
 // A living ally of "self", from a value in [0, 1) that both PCs share. -1: none.
 inline int random_ally(const std::vector<Hero>& team, int self, double u)
 {
