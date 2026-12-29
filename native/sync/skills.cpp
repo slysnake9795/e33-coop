@@ -29,7 +29,7 @@ constexpr double kFastBelow = 0.30;
 constexpr int kDefenselessTurns = 2;   // past the hero's own next turn
 constexpr int kJumps = 3;
 const char* const kDefenseless = "BP_BattleBuff_Defenseless_C";
-const char* const kPowerful = "BP_BattleBuff_Powerful_C";
+const char* const kPowerful = "BP_BattleBuff_Powerful_125_C";   // the plain name doesn't exist (logs of 2026-12-29)
 const char* const kRedFlower = "BP_GobluPowerBuff_C";   // the game's own effect of a red flower, one each (logs of 2026-12-29)
 constexpr int kPowerfulTurns = 3;
 const char* const kSpeed = "BP_BattleBuff_Speed_C";
@@ -121,7 +121,7 @@ void init(HookBus& bus)
         UObject* who = ue::component_owner(ctx.Context);
         if (!who || !game::is_player(who)) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
-        if (!is_goblu(game::damage_source_character(builder))) return;
+        if (!is_goblu(ue::component_owner(game::damage_source_character(builder)))) return;   // what the game gives is the attacker's stats
         new_turn();
         Hit h;
         const auto names = callers(ctx.TheStack.PreviousFrame());

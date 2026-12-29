@@ -92,6 +92,7 @@ static void test_balance()
     CHECK(goblu_skill({"ReceiveDamage", "PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "JumpAttackActionEvent"}) == Skill::Jumps);
     CHECK(goblu_skill({"ExecuteUbergraph_SEQ_Goblu_2hitCombo_DirectorBP", "BP_jRPG_Enemy_Battle_Goblu_Event_1"}) == Skill::Punches && goblu_skill({"SEQ_Goblu_4HitCombo_DirectorBP_C"}) == Skill::Punches);
     CHECK(goblu_skill({"SEQ_Goblu_3AoECombo_DirectorBP_C"}) == Skill::Jumps && goblu_skill({"SEQ_Goblu_BigHit_DirectorBP_C"}) == Skill::Slam);
+    CHECK(goblu_skill({"HitEventBigHit", "SEQ_Goblu_BigHit_DirectorBP"}) == Skill::Slam && goblu_skill({"HitEventParryableDrain", "SEQ_Goblu_2hitCombox2_DirectorBP"}) == Skill::Punches);
     CHECK(goblu_skill({"PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "HighJumpAttackEvent"}) == Skill::Slam && goblu_skill({"ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "FlowerExplodes"}) == Skill::Unknown && goblu_skill({}) == Skill::Unknown);
     for (size_t i = 1; i < std::size(kExtra); ++i) CHECK(kExtra[i - 1].first < kExtra[i].first);
     const std::vector<Standing> boss{{0, 0, 300}};

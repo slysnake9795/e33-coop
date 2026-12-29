@@ -1021,6 +1021,25 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
     std::unique_ptr<net::Link> link;
     int invalid = 0, desyncs = 0, hashes = 0, mismatches = 0;
     std::map<uint64_t, uint64_t> host_hash;   // (battle<<32|turn) -> hash enregistré
+    // Actions the recorded game never carried out: a stunned hero's turn is over within about a second and without a single random draw.
+    // The live client sends nothing for such a turn, so waiting for its action would stop the replay for good (Goblu test, 2026-12-29).
+    std::set<uint64_t> maybe_skipped;
+    {
+        std::map<uint64_t, double> began;
+        std::set<uint64_t> asked, drew;
+        auto id = [](uint32_t b, uint32_t tn) { return (static_cast<uint64_t>(b) << 32) | tn; };
+        for (const auto& l : lines) {
+            if (auto* ts = std::get_if<proto::TurnStart>(&l.msg)) began.emplace(id(ts->battle_id, ts->turn), l.t);
+            else if (auto* dw = std::get_if<proto::Draws>(&l.msg)) drew.insert(id(dw->battle_id, dw->turn));
+            else if (auto* ac = std::get_if<proto::ActionCommand>(&l.msg); ac && l.dir == "c2h") asked.insert(id(ac->battle_id, ac->turn));
+        }
+        for (const uint64_t k : asked) {
+            const auto from = began.find(k), to = began.find(k + 1);
+            if (!drew.count(k) && from != began.end() && to != began.end() && to->second - from->second < 2.0) maybe_skipped.insert(k);
+        }
+    }
+    constexpr double kSkippedAfter = 4.0;   // s after the live client has begun that turn
+    std::map<uint64_t, double> client_turn_at;
     size_t cursor = 0;
     std::vector<proto::Message> client_msgs;
     const double deadline = now_s() + a.timeout;
@@ -1070,6 +1089,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
             while (link->pop(m)) {
                 if (auto* sh = std::get_if<proto::StateHash>(&m)) {
                     ++hashes;
+                    client_turn_at.emplace(key(sh->battle_id, sh->turn), now_s());
                     auto it = host_hash.find(key(sh->battle_id, sh->turn));
                     if (it != host_hash.end() && it->second != sh->hash) {
                         ++desyncs;
@@ -1199,6 +1219,19 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     ++cursor;
                 } else {
                     const auto want = proto::type_of(l.msg);
+                    if (auto* ac = std::get_if<proto::ActionCommand>(&l.msg)) {
+                        std::erase_if(client_msgs, [&](const proto::Message& c) { auto* o = std::get_if<proto::ActionCommand>(&c); return o && o->battle_id == ac->battle_id && o->turn < ac->turn; });
+                        const uint64_t k = key(ac->battle_id, ac->turn);
+                        const auto at = client_turn_at.find(k);
+                        const bool sent = std::any_of(client_msgs.begin(), client_msgs.end(), [&](const proto::Message& c) { return proto::type_of(c) == want; });
+                        if (!sent && maybe_skipped.count(k) && at != client_turn_at.end() && now_s() - at->second > kSkippedAfter) {
+                            log.write("action_skipped", JsonObj().add("battle", ac->battle_id).add("turn", ac->turn).add("spot", static_cast<int64_t>(ac->actor_spot)));
+                            pace_rec = l.t;
+                            pace_now = now_s();
+                            ++cursor;
+                            continue;
+                        }
+                    }
                     auto it = std::find_if(client_msgs.begin(), client_msgs.end(), [&](const proto::Message& c) { return proto::type_of(c) == want; });
                     if (it == client_msgs.end()) break;   // barrière
                     const std::string k_rec = c2h_key(l.msg), k_live = c2h_key(*it);
