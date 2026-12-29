@@ -15,6 +15,7 @@ inline constexpr std::string_view kOvercharge = "UnleashCharge";
 inline constexpr std::string_view kImmolation = "Immolation";
 inline constexpr std::string_view kIceLance = "IceGust";
 inline constexpr std::string_view kHealingLight = "HealingLight";
+inline constexpr std::string_view kThunderfall = "Thunderfall";
 inline constexpr int kRegenTurns = 3;   // as long as the game's own Regen from Revitalization
 
 // EAttackType, the element of a stain. Fire, Ice, Dark and 7 seen in the logs of 2026-12-29 (7: what Ice Lance leaves beside Ice). The game's
@@ -38,6 +39,7 @@ inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
     auto has = [&](int e) { return std::find(used.begin(), used.end(), e) != used.end(); };
     if (skill == kImmolation) return has(Ice) || has(Light);
     if (skill == kIceLance) return has(Earth) || has(Light);
+    if (skill == kThunderfall) return has(Fire) || has(Light);
     if (skill == kHealingLight) return std::count_if(used.begin(), used.end(), [](int e) { return e == Earth || e == Light; }) >= 2;
     return false;
 }

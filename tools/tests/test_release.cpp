@@ -240,6 +240,7 @@ static void test_hero_skills()
     CHECK(stain_effect(kImmolation, {Ice}) && stain_effect(kImmolation, {Light}) && !stain_effect(kImmolation, {Earth}) && !stain_effect(kImmolation, {}));
     CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
     CHECK(!stain_effect("Other", {Light, Ice, Earth}));
+    CHECK(stain_effect(kThunderfall, {Fire}) && stain_effect(kThunderfall, {Light}) && !stain_effect(kThunderfall, {Lightning}) && !stain_effect(kThunderfall, {}));
     CHECK(stain_effect(kHealingLight, {Earth, Earth}) && stain_effect(kHealingLight, {Earth, Light}) && stain_effect(kHealingLight, {Light, Light}));
     CHECK(!stain_effect(kHealingLight, {Light}) && !stain_effect(kHealingLight, {Ice, Light}) && !stain_effect(kHealingLight, {}));
     // Lune (0) and Sciel (3) are the second player's (1), Maelle (1) and Gustave (2) the host's (0).

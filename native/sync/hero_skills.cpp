@@ -1,9 +1,10 @@
-// Co-op effects of the starting skills and of Healing Light (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills, Healing Light and Thunderfall (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
-//  - Immolation, when it spends an Ice Stain: the other player's heroes have 25 % more critical chance on that enemy while it burns;
+//  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
-//  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns.
+//  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
+//  - Thunderfall, when it spends a Fire or Light Stain: every critical hit gives all heroes 1 AP.
 // As in skills.cpp, each one hangs on something that happens on both PCs in the same turn with the same result (a critical hit, a break,
 // a stain spent, an enemy's choice), so nothing is sent.
 #include "hero_skills.hpp"
@@ -44,7 +45,7 @@ struct Fight {
     std::vector<UObject*> targets;  // heroes (stats) that this skill was aimed at
     bool healed = false;            // Regen given for this skill
     std::set<UObject*> hit;         // enemies (stats) that this skill hit
-    std::map<UObject*, int> marked; // enemy (stats) -> owner of the Lune whose Immolation burns it
+    std::set<UObject*> marked;      // enemies (stats) that burn from an Immolation with an Ice Stain
     int taunter = -1;               // spot of the Lune who taunts
     int taunt_owner = 0;
     int taunt_to = -1;              // spot of the hero that the taunt sends the attacks to
@@ -52,6 +53,7 @@ struct Fight {
 };
 Fight g;
 std::vector<int> g_before;          // stains before the game takes the ones a skill spends
+std::string g_sure_crits;           // test only: hero skill whose hits are all critical
 std::wstring g_damages_class;       // path of BP_BattleDamages_C
 
 bool on()
@@ -188,9 +190,8 @@ void overcharge_break(UObject* enemy)
 void mark_burning()
 {
     if (g.skill != kImmolation || !g.stain_effect) return;
-    const int owner = coop::detail::owner_of_spot(g.actor);
     for (UObject* st : g.hit)
-        if (g.marked.insert_or_assign(st, owner).second) log().write("hs_mark", JsonObj().add("enemy", game::char_class(ue::component_owner(st))).add("owner", owner), turn());
+        if (g.marked.insert(st).second) log().write("hs_mark", JsonObj().add("enemy", game::char_class(ue::component_owner(st))), turn());
 }
 
 bool burning(UObject* stats)
@@ -205,23 +206,48 @@ double roll_to_beat(UObject* damages)
     return c && c.invoke() ? c.out_double(STR("Value"), -1) : -1;
 }
 
-void before_crit_roll(UObject* damages)
+void more_crit(UObject* damages, UObject* attacker, double points, const char* event)
 {
-    if (!on() || g.marked.empty()) return;
-    UObject* target = ue::get_object(damages, STR("TargetCharacter"));
-    const auto it = g.marked.find(target);
-    if (it == g.marked.end()) return;
-    UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
-    if (!attacker || !game::is_player(attacker) || coop::detail::owner_of_spot(game::spot(attacker)) == it->second) return;
-    if (!burning(target)) { g.marked.erase(it); return; }
     game::ModCall mod;
-    // The game doesn't say whether its extra chance counts from 0 to 1 or to 100: read what it makes of a first value, then set the one that gives 25 points.
+    // The game doesn't say whether its extra chance counts from 0 to 1 or to 100: read what it makes of a first value, then set the one that gives these points.
     const double had = ue::get_double(damages, STR("ExtraCriticalHitChance")), base = roll_to_beat(damages);
     ue::set_double(damages, STR("ExtraCriticalHitChance"), had + 0.25);
     const double step = std::abs(roll_to_beat(damages) - base);
-    if (step > 1e-6) ue::set_double(damages, STR("ExtraCriticalHitChance"), had + 0.25 * kCritPoints / step);
-    log().write("hs_crit", JsonObj().add("by", game::char_class(attacker)).add("extra_before", had).add("extra", ue::get_double(damages, STR("ExtraCriticalHitChance")))
-                               .add("beat_before", base).add("beat", roll_to_beat(damages)).add("step", step), turn());
+    if (step > 1e-6) ue::set_double(damages, STR("ExtraCriticalHitChance"), had + 0.25 * points / step);
+    log().write(event, JsonObj().add("by", game::char_class(attacker)).add("extra_before", had).add("extra", ue::get_double(damages, STR("ExtraCriticalHitChance")))
+                           .add("beat_before", base).add("beat", roll_to_beat(damages)).add("step", step), turn());
+}
+
+void before_crit_roll(UObject* damages)
+{
+    if (!on()) return;
+    const bool sure = !g_sure_crits.empty() && g.skill == g_sure_crits;
+    if (g.marked.empty() && !sure) return;
+    UObject* target = ue::get_object(damages, STR("TargetCharacter"));
+    UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
+    if (!attacker || !game::is_player(attacker)) return;
+    if (const auto it = g.marked.find(target); it != g.marked.end()) {
+        if (burning(target)) more_crit(damages, attacker, kCritPoints, "hs_crit");
+        else g.marked.erase(it);
+    }
+    if (sure && !game::is_player(ue::component_owner(target))) more_crit(damages, attacker, 100, "hs_sure_crit");
+}
+
+// ---- Thunderfall
+
+void crit_ap()
+{
+    std::string before, after;
+    for (UObject* h : game::players()) {
+        if (game::is_dead_fast(h)) continue;
+        UObject* st = game::stats(h);
+        auto note = [&](std::string& to) { to += (to.empty() ? "" : " ") + std::to_string(game::spot(h)) + ":" + std::to_string(std::llround(ue::get_double(st, STR("CurrentAP")))); };
+        note(before);
+        ue::Call c(st, STR("GainAP"));   // stops at the hero's maximum
+        if (c) c.set_int(STR("Amount"), 1).invoke();
+        note(after);
+    }
+    log().write("hs_ap", JsonObj().add("before", before).add("after", after), turn());
 }
 
 // ---- Ice Lance
@@ -346,6 +372,8 @@ void stains_spent(UObject* hero)
 
 } // namespace
 
+void test_sure_crits(const std::string& skill) { g_sure_crits = skill; }
+
 int taunted_spot() { return on() && g.taunter >= 0 ? keep_target(team(), g.taunt_to, g.taunt_owner) : -1; }
 
 void tick()
@@ -426,6 +454,7 @@ void init(HookBus& bus)
         UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
         if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || game::spot(attacker) != g.actor) return;
         if (g.skill == kImmolation && g.hit.insert(ctx.Context).second) mark_burning();
+        if (g.skill == kThunderfall && g.stain_effect && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_ap(); }
         if (g.skill == kLumiereAssault && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_shield(); }
     });
     bus.pre(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction*) { if (on()) g_hp[ctx.Context] = ue::get_double(ctx.Context, STR("CurrentHP")); });
