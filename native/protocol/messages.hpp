@@ -211,6 +211,7 @@ struct BattleRewards {
 // que ses actions. t_ms : temps écoulé depuis le début de la visée. Point visé : absolu, ou relatif à un
 // combattant (target.spot != kAutoSpot : position de l'acteur + point, utilisé par le faux client).
 enum class FreeAimKind : uint8_t { Start = 0, Aim = 1, Fire = 2, Shot = 3, Cancel = 4, End = 5 };
+inline constexpr uint8_t kShotMissed = 0xFE;   // FreeAimEvent.part, avec target = kAutoSpot (un pair plus ancien n'en lit pas la valeur)
 struct FreeAimEvent {
     uint32_t battle_id = 0;
     uint32_t turn = 0;
@@ -220,7 +221,7 @@ struct FreeAimEvent {
     uint32_t t_ms = 0;
     double x = 0, y = 0, z = 0;           // Aim / Shot : point visé
     Unit target{ActorKind::Enemy, kAutoSpot};
-    uint8_t part = 0xFF;                  // Shot : zone touchée (indice dans FreeAimTargetParts de la cible, point relatif à elle) ; 0xFF = aucune (champ final facultatif, 2026-10-24)
+    uint8_t part = 0xFF;                  // Shot : zone touchée (indice dans FreeAimTargetParts de la cible, point relatif à elle) ; 0xFF = aucune ou inconnue (champ final facultatif, 2026-10-24) ; kShotMissed = rien touché chez le propriétaire
 };
 // Ce que le propriétaire d'un héros prépare pendant son tour (aperçu chez les autres) : action et compétence/objet
 // choisis dans la roue, cibles visées. Propriétaire -> hôte -> autres, à chaque changement (10 fois/s au plus).

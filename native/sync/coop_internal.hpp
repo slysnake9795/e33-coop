@@ -122,6 +122,7 @@ struct FreeAimOwner {                                      // visée libre d'un 
     bool seen_aiming = false;                              // IsAiming vu vrai : sa retombée = fin de visée
     std::array<double, 3> point{}, shot_point{};
     UObject* shot_hit = nullptr;                           // combattant touché par le tir en cours (OnFreeAimProjectileHit)
+    bool shot_touched = false;                             // le tir en cours a touché quelque chose (combattant ou objet)
     UObject* shot_part = nullptr;                          // zone touchée (TargetBodyPartBP : point faible…), même tir
 };
 
@@ -129,6 +130,7 @@ struct FreeAimReplay {                                     // visée libre rejou
     std::pair<uint32_t, int> key{0, -1};
     bool started = false, done = false;
     SteadyClock::time_point t0, seen;                      // début du rejeu (repoussé d'autant pendant une pause) ; dernier passage
+    double hold_until = 0;                                 // début repoussé : jeu en pause il y a un instant
     size_t next = 0;
     uint16_t raycasts = 0;
     bool have_override = false;
@@ -138,6 +140,7 @@ struct FreeAimReplay {                                     // visée libre rejou
     proto::Unit want{proto::ActorKind::Enemy, proto::kAutoSpot};
     int hit_spot = -1;
     uint16_t misses = 0;
+    bool retrying = false;                                 // rayon relancé par le mod après un tir manqué ici seulement
 };
 
 struct LocalHit {                                          // coup reçu par un héros contrôlé ici (résultat à publier)

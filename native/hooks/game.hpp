@@ -157,6 +157,10 @@ void note_class_path(const std::string& cls, const std::string& path);   // chem
 UObject* gradient_gauge();
 // Position monde d'un acteur (K2_GetActorLocation).
 bool location(UObject* actor, double out[3]);
+// Points du corps tel qu'il est posé maintenant (os du bassin, du dos, de la tête…, puis centre de la boîte englobante), avec leur nom.
+// Un combattant étourdi ou en pleine animation n'est plus à sa position + 1 m.
+struct BodyPoint { std::string name; std::array<double, 3> at{}; };
+std::vector<BodyPoint> body_points(UObject* actor);
 // Mécanique propre d'un héros (perfection de Verso, posture de Maelle, taches de Lune…) : champs entiers des composants
 // BP_*Mechanic*Component / BP_StainHolderComponent ("Classe.Champ", "Classe.Tableau#" = taille, "Classe.Tableau[i]").
 std::vector<std::pair<std::string, int64_t>> mechanic_fields(UObject* hero);

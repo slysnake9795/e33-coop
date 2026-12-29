@@ -502,12 +502,13 @@ void subscribe()
             s.fa_own.in_raycast = true;
             s.fa_own.raycast_point = false;
             s.fa_own.shot_hit = nullptr;
+            s.fa_own.shot_touched = false;
             s.fa_own.shot_part = nullptr;
             return;
         }
         // Rejeu : point exact du tir du propriétaire (attente bornée ; avec le décalage, il est déjà là).
         auto& r = s.fa_rep;
-        if (!r.started || r.done || game::spot(caster) != r.key.second) return;
+        if (!r.started || r.done || r.retrying || game::spot(caster) != r.key.second) return;
         const uint16_t seq = ++r.raycasts;
         std::optional<proto::FreeAimEvent> shot;   // copie : le vecteur grandit pendant l'attente
         wait_for("free_aim_shot", [&] {
@@ -537,6 +538,9 @@ void subscribe()
                                                                 .add("target_spot", static_cast<int>(shot->target.spot)), s.battle.turn);
             }
         }
+        // Manqué chez le propriétaire : manqué ici aussi, même si l'ennemi n'est pas posé pareil (essai du 2026-12-28 : tirs dans le vide
+        // chez l'un, 84 à 95 PV de dégâts chez l'autre). Le rayon part vers le ciel.
+        if (shot->target.spot == proto::kAutoSpot && shot->part == proto::kShotMissed) { p[2] += 100000.0; bump("free_aim_misses_replayed"); }
         r.point = p;
         r.have_override = true;
         r.in_raycast = true;
@@ -552,6 +556,28 @@ void subscribe()
         if (auto& r = s.fa_rep; r.in_raycast) {
             UObject* caster = ue::get_object(ctx.Context, STR("Caster"));
             if (caster && game::is_player(caster) && game::spot(caster) == r.key.second) {
+                if (r.retrying) return;
+                // Touché chez le propriétaire, manqué ici : le rayon repart vers le corps tel qu'il est posé ici.
+                const auto first = r.point;
+                std::string tried, by;
+                UObject* unit = r.want.spot != proto::kAutoSpot && r.hit_spot < 0 ? game::find_unit(r.want.kind == proto::ActorKind::Hero, r.want.spot) : nullptr;
+                if (unit) {
+                    r.retrying = true;
+                    game::ModCall mod;
+                    for (const auto& bp : game::body_points(unit)) {
+                        r.point = bp.at;
+                        ue::set_bool(ctx.Context, STR("IsConsumed"), false);
+                        ue::Call again(ctx.Context, STR("TriggerRaycast"));
+                        if (!again) break;
+                        tried += (tried.empty() ? "" : " ") + bp.name;
+                        again.invoke();
+                        if (r.hit_spot >= 0) { by = bp.name; break; }
+                    }
+                    r.retrying = false;
+                    r.point = first;
+                    bump(r.hit_spot >= 0 ? "free_aim_retries_hit" : "free_aim_retries_missed");
+                    log().write("coop_free_aim_retry", JsonObj().add("seq", static_cast<int>(r.raycasts)).add("tried", tried).add("hit_by", by).add("hit", r.hit_spot), s.battle.turn);
+                }
                 r.in_raycast = false;
                 if (r.want.spot != proto::kAutoSpot && (r.hit_spot < 0 || r.hit_spot != r.want.spot)) {
                     ++r.misses;
@@ -572,6 +598,7 @@ void subscribe()
         // précédente retrouve le même point absolu). Le rejeu vise ce combattant même s'il s'est un peu déplacé, et sait
         // qui devait être touché (tir manqué détecté).
         int hit_spot = -1;
+        if (!s.fa_own.shot_touched) e.part = proto::kShotMissed;
         if (UObject* hit = s.fa_own.shot_hit) {
             double a[3];
             if (game::location(hit, a)) {
@@ -599,6 +626,7 @@ void subscribe()
     bus.post(fn(game::FreeAimComp, L"OnFreeAimProjectileHit"), [](HookCtx& ctx, UFunction* f) {
         if (s.role == Role::Solo || !s.battle.active) return;
         UObject* target = ue::read_param_object(ctx, f, STR("Character"));
+        if (s.fa_own.in_raycast) s.fa_own.shot_touched = true;
         if (s.fa_own.in_raycast && !s.fa_own.shot_hit) { s.fa_own.shot_hit = target; s.fa_own.shot_part = ue::read_param_object(ctx, f, STR("TargetBodyPartBP")); }
         if (s.fa_rep.in_raycast && s.fa_rep.hit_spot < 0 && target) s.fa_rep.hit_spot = game::spot(target);
         bump("free_aim_hits");

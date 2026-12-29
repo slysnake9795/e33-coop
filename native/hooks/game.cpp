@@ -1006,6 +1006,51 @@ bool location(UObject* actor, double out[3])
     return true;
 }
 
+std::vector<BodyPoint> body_points(UObject* actor)
+{
+    std::vector<BodyPoint> out;
+    if (!actor) return out;
+    auto vec = [](ue::Call& c, const wchar_t* param) -> std::optional<std::array<double, 3>> {
+        if (c.param_size(param) != 24) return std::nullopt;
+        const auto* v = static_cast<const double*>(c.param_ptr(param));
+        return std::array<double, 3>{v[0], v[1], v[2]};
+    };
+    static UObject* mesh_class = ue::find_object(STR("/Script/Engine.SkeletalMeshComponent"));
+    ue::Call find(actor, STR("GetComponentByClass"));
+    UObject* mesh = nullptr;
+    if (find && mesh_class) { find.set_object(STR("ComponentClass"), mesh_class); if (find.invoke()) mesh = find.out_object(STR("ReturnValue")); }
+    if (ue::Call num(mesh, STR("GetNumBones")); mesh && num && num.invoke()) {
+        const int64_t n = std::min<int64_t>(num.out_int(STR("ReturnValue")), 400);
+        // Un os par partie du corps, du plus sûr (masse centrale) au moins sûr.
+        const std::array<std::string, 5> wanted{"pelvis", "hips", "spine", "chest", "head"};
+        std::array<std::string, 5> found;
+        for (int64_t i = 0; i < n; ++i) {
+            ue::Call c(mesh, STR("GetBoneName"));
+            if (!c) break;
+            c.set_int(STR("BoneIndex"), i);
+            if (!c.invoke() || c.param_size(STR("ReturnValue")) != sizeof(RC::Unreal::FName)) break;
+            const std::string name = ue::to_utf8(static_cast<RC::Unreal::FName*>(c.param_ptr(STR("ReturnValue")))->ToString());
+            std::string low = name;
+            for (char& ch : low) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 32);
+            for (size_t w = 0; w < wanted.size(); ++w) if (found[w].empty() && low.find(wanted[w]) != std::string::npos) found[w] = name;
+        }
+        for (const auto& name : found) {
+            if (name.empty()) continue;
+            ue::Call c(mesh, STR("GetSocketLocation"));
+            if (!c) break;
+            c.set_fname(STR("InSocketName"), ue::from_utf8(name).c_str());
+            if (!c.invoke()) continue;
+            if (auto p = vec(c, STR("ReturnValue"))) out.push_back({name, *p});
+        }
+    }
+    ue::Call b(actor, STR("GetActorBounds"));
+    if (b) {
+        b.set_bool(STR("bOnlyCollidingComponents"), true);
+        if (b.invoke()) if (auto p = vec(b, STR("Origin")); p && ((*p)[0] != 0 || (*p)[1] != 0)) out.push_back({"bounds", *p});
+    }
+    return out;
+}
+
 // --- Exploration et session (phase 4) ---------------------------------------------------------
 
 std::wstring saves_dir()

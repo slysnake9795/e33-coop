@@ -100,6 +100,10 @@ bool replay_free_aim(const std::pair<uint32_t, int>& key, UObject* hero)
     if (r.done) return false;
     if (!r.started) {
         if (s.now - b.turn_started_at < s.action_delay_s || s.now - b.fa_arrival[key] < s.replay_lag_s) return true;
+        // Jeu en pause (carte de tutoriel) : une visée ouverte maintenant ne s'installe pas et tous ses tirs sont perdus (essai du
+        // 2026-12-28, tours 2 à 4). Ouverte une demi-seconde après la reprise.
+        if (explore::remote_paused() || explore::local_paused() || game::pause_menu_visible()) { r.hold_until = s.now + 0.5; return true; }
+        if (s.now < r.hold_until) return true;
         if (!intent::mirror_release(s.now)) return true;   // menus rejoués refermés d'abord (état du début du tour)
         game::ModCall mod;
         ue::Call c(game::battle_manager(), STR("StartFreeAimFromUI"));
@@ -146,6 +150,12 @@ bool replay_free_aim(const std::pair<uint32_t, int>& key, UObject* hero)
             }
             r.done = true;
             r.have_override = false;
+            // Tirs du propriétaire qui ne sont pas partis ici : ses PA et ses dégâts manqueront jusqu'à la correction du tour suivant.
+            const auto fires = std::count_if(events.begin(), events.end(), [](const auto& x) { return x.kind == proto::FreeAimKind::Fire; });
+            if (fires > r.raycasts) {
+                bump("free_aim_shots_lost", static_cast<int>(fires - r.raycasts));
+                log().write("coop_free_aim_shots_lost", JsonObj().add("spot", key.second).add("fired", static_cast<int>(fires)).add("replayed", static_cast<int>(r.raycasts)), b.turn);
+            }
             bump("free_aim_replays_ended");
             log().write("coop_free_aim_end", JsonObj().add("spot", key.second).add("kind", static_cast<int>(e.kind)).add("raycasts", static_cast<int>(r.raycasts)), b.turn);
             return true;
