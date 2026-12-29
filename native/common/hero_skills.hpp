@@ -13,6 +13,7 @@ namespace e33::hero_skills {
 inline constexpr std::string_view kLumiereAssault = "Combo1_Gustave";
 inline constexpr std::string_view kOvercharge = "UnleashCharge";
 inline constexpr std::string_view kImmolation = "Immolation";
+inline constexpr std::string_view kWildfire = "Wildfire";
 inline constexpr std::string_view kIceLance = "IceGust";
 inline constexpr std::string_view kHealingLight = "HealingLight";
 inline constexpr std::string_view kThunderfall = "Thunderfall";
@@ -26,7 +27,7 @@ inline constexpr std::string_view kMayhem = "Mayhem";
 inline std::string skill_name(std::string_view game)
 {
     auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
-    for (auto ours : {kLumiereAssault, kOvercharge, kImmolation, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
+    for (auto ours : {kLumiereAssault, kOvercharge, kImmolation, kWildfire, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
         if (std::equal(ours.begin(), ours.end(), game.begin(), game.end(), [&](char a, char b) { return low(a) == low(b); })) return std::string(ours);
     return std::string(game);
 }
@@ -75,6 +76,7 @@ inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
     if (skill == kThunderfall || skill == kElectrify) return has(Fire) || has(Light);
     if (skill == kMayhem) return mayhem_element(used) != 0;
     if (skill == kEarthRising) return has(Lightning) || has(Light);
+    if (skill == kWildfire) return std::count_if(used.begin(), used.end(), [](int e) { return e == Ice || e == Light; }) >= 2;
     if (skill == kHealingLight || skill == kThermalTransfer) return std::count_if(used.begin(), used.end(), [](int e) { return e == Earth || e == Light; }) >= 2;
     return false;
 }

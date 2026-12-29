@@ -1,7 +1,8 @@
-// Co-op effects of the starting skills, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
+// Co-op effects of the starting skills, Wildfire, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
+//  - Wildfire, when it spends two Ice or Light Stains: the same, on every enemy it hits. It doesn't add to Immolation's;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
 //  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP;
@@ -74,7 +75,7 @@ struct Fight {
     bool doubled = false;           // Burn doubled by this skill
     int sure = 0;                   // test only: hits of this skill made critical
     std::set<UObject*> hit;         // enemies (stats) that this skill hit
-    std::set<UObject*> marked;      // enemies (stats) that burn from an Immolation with an Ice Stain
+    std::set<UObject*> marked;      // enemies (stats) that burn from an Immolation or a Wildfire that spent its Stains
     int taunter = -1;               // spot of the Lune who taunts
     int taunt_owner = 0;
     int taunt_to = -1;              // spot of the hero that the taunt sends the attacks to
@@ -214,11 +215,13 @@ void overcharge_break(UObject* enemy)
     }
 }
 
-// ---- Immolation
+// ---- Immolation, Wildfire
+
+bool marks(std::string_view skill) { return skill == kImmolation || skill == kWildfire; }
 
 void mark_burning()
 {
-    if (g.skill != kImmolation || !g.stain_effect) return;
+    if (!marks(g.skill) || !g.stain_effect) return;
     for (UObject* st : g.hit)
         if (g.marked.insert(st).second) log().write("hs_mark", JsonObj().add("enemy", game::char_class(ue::component_owner(st))), turn());
 }
@@ -654,7 +657,7 @@ void stains_spent(UObject* hero)
     else if (g.skill == kEarthRising) ally_shell();
     else if (g.skill == kThermalTransfer) { if (!g.hit.empty()) double_burn(*g.hit.begin()); }   // else at the hit
     else if (g.skill == kThunderfall || g.skill == kElectrify) { game::ModCall mod; for (; g.owed > 0; --g.owed) give_ap(1); }
-    else if (g.skill == kImmolation) mark_burning();   // already hit; else at the hit
+    else if (marks(g.skill)) mark_burning();   // already hit; else at the hit
 }
 
 } // namespace
@@ -772,7 +775,7 @@ void init(HookBus& bus)
         UObject* who = ue::component_owner(ctx.Context);
         UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
         if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || game::spot(attacker) != g.actor) return;
-        if (g.skill == kImmolation && g.hit.insert(ctx.Context).second) mark_burning();
+        if (marks(g.skill) && g.hit.insert(ctx.Context).second) mark_burning();
         if (g.mayhem == Fire) mayhem_burn(ctx.Context);
         if (g.mayhem == Lightning) mayhem_more_hits(ue::read_param_object(ctx, f, STR("DamageBuilder")), ue::get_bool(damages, STR("IsCriticalHit")));
         if (g.own_hits >= kMayhemOwnHits) mayhem_finish();

@@ -226,6 +226,7 @@ static void test_hero_skills()
         CHECK(with_effect("Deals Ice damage. 1 hit.\nConsumes <img id=\"a.b\"/> to deal more damage.", "Consumes", "and X", "L.") == "Deals Ice damage. 1 hit.\nConsumes <img id=\"a.b\"/> to deal more damage and X.");
         CHECK(with_effect("Consumes A. Next.\r\n", "Consumes", "and X", "L.") == "Consumes A and X. Next.\r\n");
         CHECK(with_effect("5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</>", "Critical Hits", "and X", "L.") == "5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</> and X" && with_effect("Consumes A\nNext", "Consumes", "and X", "L.") == "Consumes A and X\nNext");
+        CHECK(with_effect("Applies 3 Burn\nConsumes <img id=\"a\"/><img id=\"a\"/>: Increased damage.", "Consumes", "and X", "L.") == "Applies 3 Burn\nConsumes <img id=\"a\"/><img id=\"a\"/>: Increased damage and X.");
         CHECK(with_effect("Can Break.\r\n", "", "", "L.") == "Can Break.\nL." && with_effect("Bricht.", "Consumes", "and X", "L.") == "Bricht.\nL.");
     }
     using namespace e33::hero_skills;
@@ -233,6 +234,7 @@ static void test_hero_skills()
     // Seen in the logs of 2026-12-29.
     CHECK((spent({7, 3, 2}, {7, 2}) == V{3}) && (spent({2, 7, 2}, {2, 2}) == V{7}) && spent({2}, {2}).empty() && (spent({6, 6, 6, 6}, {}) == V{6, 6, 6, 6}));
     CHECK(stain_effect(kImmolation, {Ice}) && stain_effect(kImmolation, {Light}) && !stain_effect(kImmolation, {Earth}) && !stain_effect(kImmolation, {}));
+    CHECK(stain_effect(kWildfire, {Ice, Ice}) && stain_effect(kWildfire, {Ice, Light}) && !stain_effect(kWildfire, {Ice}) && !stain_effect(kWildfire, {Ice, Earth}) && skill_name("WildFire") == kWildfire);
     CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
     CHECK(!stain_effect("Other", {Light, Ice, Earth}));
     CHECK(stain_effect(kThunderfall, {Fire}) && stain_effect(kThunderfall, {Light}) && !stain_effect(kThunderfall, {Lightning}) && !stain_effect(kThunderfall, {}) && stain_effect(kElectrify, {Fire}) && !stain_effect(kElectrify, {Ice}));
