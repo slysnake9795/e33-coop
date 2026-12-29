@@ -964,7 +964,8 @@ void read_settings()
                           "session_ended", "players_left", "heroes_taken_over", "peer_timeouts", "sessions_rejected", "battle_ready_timeouts", "turn_timer_expired",
                           "defense_timeouts", "defense_waits_owner_ahead", "defense_waits_owner_done", "combo_timeouts", "turn_wait_timeouts", "actor_mismatches", "end_mismatches", "rewards_mismatches",
                           "repair_failures", "defense_verdict_mismatches", "combo_verdict_mismatches", "remote_actions",
-                          "setup_draws_replaced", "setup_draws_natural", "start_mech_diffs", "raw_mech_diffs", "raw_parts_diffs", "repaired_parts"})
+                          "setup_draws_replaced", "setup_draws_natural", "start_mech_diffs", "raw_mech_diffs", "raw_parts_diffs", "repaired_parts",
+                          "raw_buff_detail_diffs", "repaired_buff_details", "raw_initiative_diffs"})
         s.counters[c] = 0;
 
     s.game_build = read_build_id();
@@ -987,6 +988,7 @@ void read_settings()
     s.turn_align = arg(L"e33turnalign") != L"0";   // démarrage synchronisé des tours ennemis, par défaut depuis le 2026-10-24 (D28)
     s.enemy_done = arg(L"e33enemydone") != L"0";   // fin d'action ennemie publiée et utilisée, par défaut depuis le 2026-10-25 (D36)
     s.enemy_state = arg(L"e33enemystate") != L"0";   // état propre des ennemis (phase d'un boss…) repris de l'hôte
+    s.buff_detail = arg(L"e33buffdetail") != L"0";   // statuts et pictos : source, compteurs propres, seconde passe
     s.engine_rand = arg(L"e33enginerand") != L"0";   // choix par Array_Random (attaques de Renoir…) identiques partout
     s.my_name = ue::to_utf8(arg(L"e33name"));
     s.name_from_arg = !s.my_name.empty();

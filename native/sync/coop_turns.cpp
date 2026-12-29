@@ -271,9 +271,17 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
         const proto::UnitState* a = find(start, h.unit);
         const proto::UnitState* c = find(now, h.unit);
         if (!a || !c) continue;
-        h.hp += c->hp - a->hp;
+        // Soin reçu ici pendant l'attente : jamais au-delà du maximum (soin complet reporté sur un héros de l'hôte déjà
+        // soigné : PV doublés jusqu'au tour suivant, journal du 2026-12-28).
+        UObject* unit = game::find_unit(h.unit.kind == proto::ActorKind::Hero, h.unit.spot);
+        auto shifted = [](double host_v, double start_v, double now_v, double max) {
+            const double v = host_v + now_v - start_v;
+            return now_v > start_v && max > 0 ? std::min(v, std::max({max, host_v, now_v})) : v;
+        };
+        h.hp = shifted(h.hp, a->hp, c->hp, c->hp > a->hp ? game::max_hp(unit) : 0);
         h.initiative += c->initiative - a->initiative;
-        h.ap += c->ap - a->ap;
+        h.ap = shifted(h.ap, a->ap, c->ap, c->ap > a->ap ? game::max_ap(unit) : 0);
+        if (c->engage_bonus != a->engage_bonus) h.engage_bonus = c->engage_bonus;
         h.shield += c->shield - a->shield;
         h.break_bar += c->break_bar - a->break_bar;
         if (c->dead != a->dead) h.dead = c->dead;
@@ -294,6 +302,19 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
                 if (sa && !sc) continue;   // retiré ici pendant l'attente
                 proto::BuffState m = hb;
                 if (sa && sc) { m.stacks += sc->stacks - sa->stacks; m.turns += sc->turns - sa->turns; }
+                if (sa && sc) {   // picto utilisé ici pendant l'attente : valeur d'ici
+                    auto get = [](const proto::BuffState& b, const std::string& n) -> const proto::MechField* { for (auto& f : b.fields) if (f.name == n) return &f; return nullptr; };
+                    std::set<std::string> names;
+                    for (auto* b : {sa, sc}) for (auto& f : b->fields) names.insert(f.name);
+                    for (auto& n : names) {
+                        const auto* fa = get(*sa, n);
+                        const auto* fc = get(*sc, n);
+                        if (fa && fc && fa->value == fc->value) continue;
+                        std::erase_if(m.fields, [&](const proto::MechField& f) { return f.name == n; });
+                        if (fc) m.fields.push_back(*fc);
+                    }
+                    std::stable_sort(m.fields.begin(), m.fields.end(), [](const proto::MechField& x, const proto::MechField& y) { return x.name < y.name; });
+                }
                 merged.push_back(m);
             }
             std::map<std::string, int> count_a, count_c, count_h;
@@ -360,6 +381,7 @@ void client_turn_finish(UObject* actor)
     if (b.turn > 1) compare_draws(b.turn - 1);
     else if (b.turn == 1) compare_setup_draws();
     if (!s.enemy_state) b.host_sync[b.turn].initiative_known = false;
+    if (!s.buff_detail) b.host_sync[b.turn].details_known = false;   // -e33buffdetail=0 : comme avant
     if (!s.enemy_state)   // -e33enemystate=0 : comme avant, l'état propre des ennemis n'est pas suivi
         for (auto& u : b.host_sync[b.turn].units) if (u.unit.kind == proto::ActorKind::Enemy) u.mech.clear();
     const proto::StateSync& host = b.host_sync[b.turn];
@@ -374,7 +396,8 @@ void client_turn_finish(UObject* actor)
     const uint64_t host_hash = sync::hash(host, au);
     proto::StateSync hashed = mine;   // état dont h est le hash (journal desync)
     const bool order_off = sync::initiative_differs(mine, host);   // hors hash : comparée avec une tolérance
-    if (order_off || sync::hash(mine, au, wp, we) != sync::hash(host, au, wp, we)) {
+    const bool details_off = sync::details_differ(mine, host);     // idem : statuts et pictos en détail
+    if (order_off || details_off || sync::hash(mine, au, wp, we) != sync::hash(host, au, wp, we)) {
         // La simulation locale a divergé : log détaillé, puis resynchronisation depuis l'état de l'hôte.
         bump("raw_hash_diffs");
         if (mech_differs(mine, host)) bump("raw_mech_diffs");   // écart sur une mécanique propre (roue, taches…, D30)
@@ -385,20 +408,34 @@ void client_turn_finish(UObject* actor)
         // prenaient les rangs du tour et décalaient ceux de la suite (essai du 2026-10-25, combat 1, tour 3).
         s.repairing = true;
         const sync::RepairStats r = sync::repair(now, target);
+        const auto matches = [&](const proto::StateSync& x) {
+            return sync::hash(x, au, wp, we) == sync::hash(target, au, wp, we) && !sync::initiative_differs(x, target) && !sync::details_differ(x, target);
+        };
+        proto::StateSync after = sync::snapshot(b.id, b.turn);
+        // Remettre ou retirer un statut déclenche les pictos d'ici (PA, bonus en plus, PV ramenés au maximum) : on reprend ce qui
+        // a bougé tout de suite, au lieu de jouer ce tour avec l'écart.
+        int passes = 1;
+        for (bool again = s.buff_detail; again && passes < 3 && !matches(after); ++passes) {
+            const sync::RepairStats r2 = sync::repair(after, target, true);
+            log().write("coop_resync_again", JsonObj().add("pass", passes + 1).raw("diff", sync::diff(after, target)).raw("repaired", sync::repair_json(r2)), b.turn);
+            again = r2.failed == 0;
+            after = sync::snapshot(b.id, b.turn);
+        }
         s.repairing = false;
         bump("repairs");
         bump("repair_failures", r.failed);
         if (order_off) bump("raw_initiative_diffs");
+        if (details_off) bump("raw_buff_detail_diffs");
+        bump("repaired_buff_details", r.details);
         bump("repaired_enemy_fields", r.enemy);   // état propre des ennemis (phase d'un boss…)
         bump("repaired_parts", r.parts);   // zones de visée libre remises (D37)
-        const proto::StateSync after = sync::snapshot(b.id, b.turn);
         // Différé : réussi si l'état actuel égale l'état de l'hôte décalé des effets d'ici ; on annonce alors le hash de
         // l'hôte (même début de tour des deux côtés).
-        const bool fixed = sync::hash(after, au, wp, we) == sync::hash(target, au, wp, we) && !sync::initiative_differs(after, target);
+        const bool fixed = matches(after);
         h = deferred ? (fixed ? host_hash : sync::hash(after, au)) : sync::hash(after, au);
         hashed = deferred && fixed ? host : after;
         log().write("coop_resync", JsonObj().raw("diff", sync::diff(mine, host)).raw("repaired", sync::repair_json(r)).add("deferred", deferred)
-                                       .add("fixed", fixed).raw("remaining", fixed ? "[]" : sync::diff(after, target)), b.turn);
+                                       .add("passes", passes).add("fixed", fixed).raw("remaining", fixed ? "[]" : sync::diff(after, target)), b.turn);
     }
     b.dep_start = {};
     b.local_hash[b.turn] = h;

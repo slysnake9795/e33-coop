@@ -156,8 +156,18 @@ struct Draws {                            // hôte -> clients : tirages de gamep
     uint32_t turn = 0;
     std::vector<Draw> draws;
 };
-struct BuffState { std::string cls; int32_t stacks = 0; int32_t turns = 0; bool permanent = false; };
 struct MechField { std::string name; int64_t value = 0; };   // "Composant.Champ" (ou Champ[i] pour un tableau)
+// Statut, bonus ou picto actif. source et fields : seulement si StateSync.details_known.
+struct BuffState {
+    std::string cls;
+    int32_t stacks = 0;
+    int32_t turns = 0;
+    bool permanent = false;
+    Unit source{ActorKind::Enemy, kAutoSpot};   // combattant qui l'a posé (dégâts d'une brûlure…) ; kAutoSpot : inconnu
+    std::vector<MechField> fields;              // champs propres (picto déjà utilisé, compteurs…) différents de la valeur par défaut de la classe
+};
+inline constexpr uint16_t kMaxBuffs = 192;       // par combattant : une fin de partie dépasse 64 pictos et luminas
+inline constexpr uint16_t kMaxBuffFields = 24;   // par bonus
 // Zone de visée libre d'un ennemi (BP_FreeAimTargetPart_C), rang = indice dans FreeAimTargetParts (D37) :
 // collision (ECollisionEnabled, 0 = aucune) de chacune de ses formes (ValidChildren). Zone vide/absente : present = false.
 inline constexpr uint16_t kMaxParts = 32;
@@ -175,6 +185,7 @@ struct UnitState {
     std::vector<MechField> mech;          // mécanique propre (perfection, posture, taches…) : champs entiers du composant
     std::vector<PartState> parts;         // ennemis : zones de visée libre (si StateSync.parts_known)
     double initiative = 0;                // place dans l'ordre des tours (si StateSync.initiative_known)
+    bool engage_bonus = false;            // HasEngagementBonus : compte dans l'ordre des tours (si StateSync.details_known)
 };
 // État complet du combat au début d'un tour (hôte -> clients). Le client ne corrige que ce qui diffère.
 struct StateSync {
@@ -187,6 +198,7 @@ struct StateSync {
     std::vector<std::pair<std::string, std::string>> class_paths;   // classe de buff -> chemin complet (champ final facultatif, 2026-10-24 : chargement chez un client qui ne l'a pas)
     bool parts_known = false;             // section des zones de visée libre présente (champ final facultatif, 2026-10-25, D37)
     bool initiative_known = false;        // initiatives présentes (champ final facultatif après les zones, 2026-12-28)
+    bool details_known = false;           // détail des bonus et engage_bonus présents (champ final facultatif après les initiatives, 2026-12-29)
 };
 struct LootEntry { std::string item; int32_t quantity = 0; };
 struct BattleRewards {

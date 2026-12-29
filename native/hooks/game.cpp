@@ -198,6 +198,18 @@ bool is_dead(UObject* ch)
 }
 
 // Dead? n'est pas posé par toutes les morts (SetDead des stats : vu le 2026-10-19) ; 0 PV = mort pour le jeu.
+double max_ap(UObject* ch)
+{
+    ue::Call c(stats(ch), STR("GetMaxAP"));
+    if (!c || !c.invoke()) return 0;
+    for (const wchar_t* out : {STR("MaxAP"), STR("ReturnValue")}) {   // décimal ou entier selon la fonction
+        const auto size = c.param_size(out);
+        if (size == 8) return c.out_double(out, 0);
+        if (size == 4) return static_cast<double>(c.out_int(out, 0));
+    }
+    return 0;
+}
+
 double max_hp(UObject* ch)
 {
     ue::Call c(stats(ch), STR("GetMaxHP"));
@@ -691,7 +703,7 @@ UClass* load_class_path(const std::string& path)
     return static_cast<UClass*>(ld.out_object(STR("ReturnValue")));
 }
 
-bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, bool permanent, std::string& err)
+bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, bool permanent, std::string& err, UObject* source, UObject** made)
 {
     UClass* cls = ue::find_class_by_short_name(cls_name);
     if (!cls) if (auto it = g_class_paths.find(cls_name); it != g_class_paths.end()) {
@@ -704,11 +716,13 @@ bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, b
     if (!inst) { err = "StaticConstructObject failed"; return false; }
     ue::Call act(st, STR("ActivateBuff"));
     if (!act) { err = "ActivateBuff not found"; return false; }
-    act.set_object(STR("BuffInstance"), inst).set_int(STR("StatusEffectProbability"), 4).set_object(STR("SourceCharacter"), st).invoke();
+    ue::set_int(inst, STR("StackCount"), stacks);   // avant aussi : l'activation peut déjà compter les cumuls (brûlures)
+    act.set_object(STR("BuffInstance"), inst).set_int(STR("StatusEffectProbability"), 4).set_object(STR("SourceCharacter"), source ? source : st).invoke();
     if (!act.out_bool(STR("Success"))) { err = "ActivateBuff refused"; return false; }
     ue::set_int(inst, STR("TurnDuration"), turns);
     ue::set_int(inst, STR("StackCount"), stacks);
     if (permanent) { ue::Call p(inst, STR("SetPermanent")); if (p) p.invoke(); }
+    if (made) *made = inst;
     return true;
 }
 
@@ -758,6 +772,104 @@ int64_t read_int(const void* p, int size)
 }
 
 } // namespace
+
+UObject* buff_source(UObject* inst)
+{
+    UObject* st = ue::get_object(inst, STR("SourceCharacterStats"));
+    UObject* ch = st ? ue::component_owner(st) : nullptr;
+    return ch && ue::is_a(ch, STR("BP_jRPG_Character_Battle_Base_C")) ? ch : nullptr;
+}
+
+bool set_buff_source(UObject* inst, UObject* st)
+{
+    auto** v = ue::value_ptr<UObject*>(inst, STR("SourceCharacterStats"));
+    if (!v || !st) return false;
+    *v = st;
+    return true;
+}
+
+namespace {
+
+// Champs propres aux classes d'un bonus, de la plus précise jusqu'à BP_BattleBuffInstance_C (exclue : cumuls, durée,
+// source… suivis à part). Écartés : débogage, chronologies et horodatages (propres à chaque PC).
+template <class Visit>
+void for_each_buff_field(UObject* inst, Visit visit)
+{
+    int depth = 0;
+    for (UStruct* st = inst ? inst->GetClassPrivate() : nullptr; st && depth < 8; st = st->GetSuperStruct(), ++depth) {
+        const std::string cls = ue::short_name(st);
+        if (cls == "BP_BattleBuffInstance_C" || cls == "Object") break;
+        for (FProperty* p : TFieldRange<FProperty>(st, EFieldIterationFlags::IncludeDeprecated)) {
+            const bool is_double = CastField<FDoubleProperty>(p) != nullptr;
+            if (!is_double && !CastField<FBoolProperty>(p) && !CastField<FIntProperty>(p) && !CastField<FByteProperty>(p) && !CastField<FEnumProperty>(p)) continue;
+            const std::string name = ue::to_utf8(p->GetName()) + (is_double ? "~" : "");
+            if (name.size() > 120 || name.find("__") != std::string::npos || name.find("DEBUG") != std::string::npos || name.find("Time") != std::string::npos) continue;
+            visit(name, p);
+        }
+    }
+}
+
+int64_t buff_value(UObject* o, FProperty* p)
+{
+    if (auto* bp = CastField<FBoolProperty>(p)) return bp->GetPropertyValueInContainer(o) ? 1 : 0;
+    void* addr = p->ContainerPtrToValuePtr<void>(o);
+    if (!CastField<FDoubleProperty>(p)) return read_int(addr, p->GetSize());
+    const double v = *static_cast<double*>(addr);
+    return std::isfinite(v) ? std::llround(std::clamp(v, -1e12, 1e12) * 1000.0) : 0;
+}
+
+// Objet par défaut de la classe : « /Game/X/BP_LU_Y.Default__BP_LU_Y_C ».
+UObject* class_default(UObject* inst)
+{
+    std::string path = ue::full_name(inst->GetClassPrivate());
+    if (const auto sp = path.find(' '); sp != std::string::npos) path.erase(0, sp + 1);
+    const auto dot = path.rfind('.');
+    if (dot == std::string::npos) return nullptr;
+    path.insert(dot + 1, "Default__");
+    UObject* o = ue::find_object(ue::from_utf8(path).c_str());
+    return o && o->GetClassPrivate() == inst->GetClassPrivate() ? o : nullptr;
+}
+
+} // namespace
+
+std::vector<std::pair<std::string, int64_t>> buff_fields(UObject* inst)
+{
+    std::vector<std::pair<std::string, int64_t>> out;
+    if (!inst) return out;
+    UObject* def = class_default(inst);
+    for_each_buff_field(inst, [&](const std::string& name, FProperty* p) {
+        const int64_t v = buff_value(inst, p);
+        if (v != (def ? buff_value(def, p) : 0)) out.emplace_back(name, v);
+    });
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    out.erase(std::unique(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), out.end());
+    return out;
+}
+
+int set_buff_fields(UObject* inst, const std::vector<std::pair<std::string, int64_t>>& wanted, int& failed)
+{
+    if (!inst) { ++failed; return 0; }
+    int fixed = 0;
+    size_t seen = 0;
+    UObject* def = class_default(inst);
+    for_each_buff_field(inst, [&](const std::string& name, FProperty* p) {
+        const auto it = std::find_if(wanted.begin(), wanted.end(), [&](const auto& w) { return w.first == name; });
+        if (it != wanted.end()) ++seen;
+        const int64_t want = it != wanted.end() ? it->second : def ? buff_value(def, p) : 0;
+        if (buff_value(inst, p) == want) return;
+        ++fixed;
+        if (auto* bp = CastField<FBoolProperty>(p)) { bp->SetPropertyValueInContainer(inst, want != 0); return; }
+        void* addr = p->ContainerPtrToValuePtr<void>(inst);
+        if (CastField<FDoubleProperty>(p)) { *static_cast<double*>(addr) = static_cast<double>(want) / 1000.0; return; }
+        switch (p->GetSize()) {
+        case 1: *static_cast<uint8_t*>(addr) = static_cast<uint8_t>(want); break;
+        case 4: *static_cast<int32_t*>(addr) = static_cast<int32_t>(want); break;
+        default: --fixed; ++failed; break;
+        }
+    });
+    if (seen < wanted.size()) failed += static_cast<int>(wanted.size() - seen);
+    return fixed;
+}
 
 std::vector<std::pair<std::string, int64_t>> mechanic_fields(UObject* hero)
 {

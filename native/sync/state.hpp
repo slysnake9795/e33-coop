@@ -22,14 +22,19 @@ bool enemy_state_known(const proto::StateSync& st);
 // Différences champ par champ (JSON, pour les logs) ; vide si identiques au sens du hash.
 std::string diff(const proto::StateSync& local, const proto::StateSync& host);
 
-struct RepairStats { int hp = 0, ap = 0, shield = 0, breakbar = 0, death = 0, buffs = 0, mech = 0, enemy = 0, gradient = 0, parts = 0, party = 0, initiative = 0, failed = 0; };
+struct RepairStats { int hp = 0, ap = 0, shield = 0, breakbar = 0, death = 0, buffs = 0, details = 0, mech = 0, enemy = 0, gradient = 0, parts = 0, party = 0, initiative = 0, failed = 0; };
 // Applique l'état de l'hôte là où il diffère. Renvoie ce qui a été corrigé (et les échecs).
-RepairStats repair(const proto::StateSync& local, const proto::StateSync& host);
+// values_only : seconde passe après coup (un statut remis déclenche les pictos d'ici : PA, bonus en plus) ; ni mort, ni
+// expulsion, ni zones.
+RepairStats repair(const proto::StateSync& local, const proto::StateSync& host, bool values_only = false);
 std::string repair_json(const RepairStats& r);
 // Zones de visée libre d'un ennemi vivant différentes (seulement si les deux états les portent, D37).
 bool parts_differ(const proto::StateSync& local, const proto::StateSync& host);
 // Initiative d'un combattant vivant différente (seulement si les deux états la portent) : l'ordre des tours finirait par différer.
 bool initiative_differs(const proto::StateSync& local, const proto::StateSync& host);
+// Détail des bonus différent (qui l'a posé, picto déjà utilisé, compteurs) ou bonus d'engagement différent, seulement si
+// les deux états le portent. Hors hash, comme l'initiative : le hash annoncé reste celui des anciens enregistrements.
+bool details_differ(const proto::StateSync& local, const proto::StateSync& host);
 
 proto::Unit unit_of(RC::Unreal::UObject* character);
 

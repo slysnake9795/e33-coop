@@ -306,6 +306,42 @@ static void test_state_parts()
         auto o = proto::decode(rn, err);
         CHECK(o.has_value() && !std::get<proto::StateSync>(*o).initiative_known);
     }
+    // Détail des bonus : section finale après les initiatives ; sans elle, octets inchangés.
+    {
+        proto::StateSync st = neu; st.initiative_known = true;
+        proto::BuffState burn{"BP_BattleBuff_Burn_C", 3, 5, false}; burn.source = {proto::ActorKind::Hero, 2}; burn.fields = {{"BaseDamage~", 12500}, {"Used", 1}};
+        st.units[0].buffs = {burn, {"BP_LU_ReviveOnce_C", 1, 0, true}};
+        wire::Writer w0; proto::encode(st, w0);
+        st.details_known = true; st.units[0].engage_bonus = true;
+        wire::Writer w; proto::encode(st, w);
+        CHECK(w.size() > w0.size());
+        wire::Reader r(w.data().data(), w.size()); std::string err;
+        auto m = proto::decode(r, err);
+        CHECK(m.has_value() && r.at_end());
+        if (m) {
+            const auto& x = std::get<proto::StateSync>(*m);
+            CHECK(x.details_known && x.units[0].engage_bonus && x.units[0].buffs.size() == 2);
+            const auto& b = x.units[0].buffs[0];
+            CHECK(b.source.kind == proto::ActorKind::Hero && b.source.spot == 2 && b.fields.size() == 2 && b.fields[0].value == 12500 && b.fields[1].name == "Used");
+            CHECK(x.units[0].buffs[1].source.spot == proto::kAutoSpot && x.units[0].buffs[1].fields.empty());
+        }
+        wire::Reader r0(w0.data().data(), w0.size());
+        auto o = proto::decode(r0, err);
+        CHECK(o.has_value() && !std::get<proto::StateSync>(*o).details_known);
+    }
+    // Fin de partie : plus de 64 pictos par héros (tout le message était refusé avant) ; au-delà de la limite, liste coupée.
+    for (size_t count : {size_t{65}, size_t{100}, size_t{proto::kMaxBuffs}, size_t{proto::kMaxBuffs} + 40}) {
+        proto::StateSync st = neu; st.initiative_known = true; st.details_known = true;
+        st.units.assign(4, st.units[0]);
+        for (auto& u : st.units) for (size_t i = 0; i < count; ++i) u.buffs.push_back({"BP_LU_Picto" + std::to_string(i) + "_C", 1, 0, true});
+        for (size_t i = 0; i < 300; ++i) st.class_paths.emplace_back("BP_LU_Picto" + std::to_string(i) + "_C", "/Game/X/Y" + std::to_string(i));
+        wire::Writer w; proto::encode(st, w);
+        CHECK(w.size() <= net::kMaxMessage);
+        wire::Reader r(w.data().data(), w.size()); std::string err;
+        auto m = proto::decode(r, err);
+        CHECK(m.has_value() && r.at_end());
+        if (m) CHECK(std::get<proto::StateSync>(*m).units[3].buffs.size() == std::min<size_t>(count, proto::kMaxBuffs));
+    }
     // Tronqué au milieu de la section : refusé.
     for (size_t cut = wo.size() + 1; cut < wn.size(); ++cut) {
         auto b = wn.data(); b.resize(cut);

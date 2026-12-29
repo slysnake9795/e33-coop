@@ -222,6 +222,7 @@ struct Battle {
     int hit_target_logs = 0;                               // diagnostic D39 : coups de héros sur un ennemi journalisés
     int enemy_hit_logs = 0;                                // diagnostic : coups reçus par les héros journalisés (coop_enemy_hit)
     std::set<std::string> ai_classes;                      // classes d'ennemis dont PerformActionByAI est accroché
+    int stat_logs = 0;
     int kick_logs = 0;
     uint32_t ai_hooks_turn = 0;
     bool skill_scan = false;                               // compétence lancée : son script est peut-être nouveau
@@ -324,6 +325,7 @@ struct State {
     bool turn_align = true;                                // hôte : démarrage synchronisé des tours ennemis (-e33turnalign=0 : coupé, D28)
     bool enemy_done = true;                                // fin d'action ennemie publiée et utilisée (-e33enemydone=0 : coupé, D36)
     bool enemy_state = true;                               // client : état propre des ennemis repris de l'hôte (-e33enemystate=0 : coupé)
+    bool buff_detail = true;                               // client : détail des statuts et pictos repris de l'hôte, réparation en plusieurs passes (-e33buffdetail=0 : coupé)
     bool engine_rand = true;                               // rand() du moteur fixé avant les choix au hasard des ennemis (-e33enginerand=0 : coupé)
     double barrier_battle_since = -1;                      // diagnostic : barrière tenue pendant un combat engagé (depuis)
     bool want_join = false;                                // client : -e33join=1 (rejoindre la partie de l'hôte, D12)

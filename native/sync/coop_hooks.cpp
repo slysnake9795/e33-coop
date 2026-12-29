@@ -621,6 +621,32 @@ void subscribe()
         s.fa_own_ended = {s.battle.turn, s.fa_own.spot};
     });
 
+    // Diagnostic : gains et pertes de PA, bouclier, statuts posés, avec l'appelant, pour trouver d'où vient un écart (1 PA de
+    // Lune, bouclier de l'Évêque 9 contre 8). Lecture seule.
+    for (const auto& [name, param] : {std::pair{L"GainAP", L"Amount"}, std::pair{L"SetCurrentShieldPoints", L"NewValue"}}) {
+        const std::string n = ue::to_utf8(name);
+        const std::wstring p = param;
+        bus.post(fn(game::path::Stats, name), [n, p](HookCtx& ctx, UFunction* f) {
+            auto& b = s.battle;
+            if (s.role == Role::Solo || !b.active || !on_game_thread() || ++b.stat_logs > 1500) return;
+            UObject* who = ue::component_owner(ctx.Context);
+            log().write("coop_stat_change", JsonObj().add("fn", n).add("unit", game::char_class(who)).add("spot", game::spot(who))
+                                                .add("value", ue::read_param_int(ctx, f, p.c_str()).value_or(-999)).add("ap", ue::get_double(ctx.Context, STR("CurrentAP")))
+                                                .add("shield", ue::get_int(ctx.Context, STR("CurrentShieldPoints"))).add("repairing", s.repairing)
+                                                .raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 4)), b.turn);
+        });
+    }
+    bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction* f) {
+        auto& b = s.battle;
+        if (s.role == Role::Solo || !b.active || !on_game_thread() || ++b.stat_logs > 1500) return;
+        UObject* who = ue::component_owner(ctx.Context);
+        UObject* inst = ue::read_param_object(ctx, f, STR("BuffInstance"));
+        UObject* src = ue::component_owner(ue::read_param_object(ctx, f, STR("SourceCharacter")));
+        log().write("coop_status_applied", JsonObj().add("buff", game::char_class(inst)).add("unit", game::char_class(who)).add("spot", game::spot(who))
+                                               .add("source", game::char_class(src)).add("turns", inst ? ue::get_int(inst, STR("TurnDuration")) : -1)
+                                               .add("ok", ue::read_out_bool(ctx, f, STR("Success")).value_or(false)).add("repairing", s.repairing), b.turn);
+    });
+
     // Défenses : TryParryHitFromCharacter (coups parables) ou ReceiveDamageFromObject (coups sautables).
     bus.pre(fn(game::path::Stats, L"TryParryHitFromCharacter"), [](HookCtx& ctx, UFunction* f) {
         if (s.role == Role::Solo || !s.battle.active) return;

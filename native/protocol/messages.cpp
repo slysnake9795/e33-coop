@@ -15,7 +15,8 @@ namespace {
 constexpr size_t kMaxStr = 512;
 constexpr uint16_t kMaxList = 64;
 constexpr uint16_t kMaxUnits = 16;
-constexpr uint16_t kMaxBuffs = 64;
+constexpr uint16_t kMaxMech = 192;
+constexpr uint16_t kMaxClassPaths = 256;
 
 template <class> inline constexpr bool always_false = false;
 
@@ -96,14 +97,17 @@ void encode_payload(const Message& m, wire::Writer& w)
             w.u16(static_cast<uint16_t>(x.units.size()));
             for (auto& u : x.units) {
                 w_unit(w, u.unit); w.str(u.cls); w.f64(u.hp); w.f64(u.ap); w.i32(u.shield); w.u64(static_cast<uint64_t>(u.break_bar)); w.boolean(u.dead);
-                w.u16(static_cast<uint16_t>(u.buffs.size()));
-                for (auto& b : u.buffs) { w.str(b.cls); w.i32(b.stacks); w.i32(b.turns); w.boolean(b.permanent); }
-                w.u16(static_cast<uint16_t>(u.mech.size()));
-                for (auto& f : u.mech) { w.str(f.name); w.u64(static_cast<uint64_t>(f.value)); }
+                // Jamais plus que ce que le lecteur accepte : un seul élément de trop ferait refuser tout le message.
+                const size_t nb = std::min<size_t>(u.buffs.size(), kMaxBuffs), nm = std::min<size_t>(u.mech.size(), kMaxMech);
+                w.u16(static_cast<uint16_t>(nb));
+                for (size_t j = 0; j < nb; ++j) { const auto& b = u.buffs[j]; w.str(b.cls); w.i32(b.stacks); w.i32(b.turns); w.boolean(b.permanent); }
+                w.u16(static_cast<uint16_t>(nm));
+                for (size_t j = 0; j < nm; ++j) { w.str(u.mech[j].name); w.u64(static_cast<uint64_t>(u.mech[j].value)); }
             }
             w.i32(x.gradient_charges); w.f64(x.gradient_progress);
-            w.u16(static_cast<uint16_t>(x.class_paths.size()));
-            for (auto& [c, p] : x.class_paths) { w.str(c); w.str(p); }
+            const size_t np = std::min<size_t>(x.class_paths.size(), kMaxClassPaths);
+            w.u16(static_cast<uint16_t>(np));
+            for (size_t j = 0; j < np; ++j) { w.str(x.class_paths[j].first); w.str(x.class_paths[j].second); }
             if (x.parts_known) {   // champ final facultatif (D37) : zones de visée libre, unité par unité
                 w.u16(static_cast<uint16_t>(x.units.size()));
                 for (auto& u : x.units) {
@@ -119,6 +123,20 @@ void encode_payload(const Message& m, wire::Writer& w)
                 if (x.initiative_known) {   // champ final facultatif : initiatives, unité par unité
                     w.u16(static_cast<uint16_t>(x.units.size()));
                     for (auto& u : x.units) w.f64(u.initiative);
+                    if (x.details_known) {   // champ final facultatif : détail des bonus, dans l'ordre envoyé plus haut
+                        w.u16(static_cast<uint16_t>(x.units.size()));
+                        for (auto& u : x.units) {
+                            w.boolean(u.engage_bonus);
+                            const size_t nb = std::min<size_t>(u.buffs.size(), kMaxBuffs);
+                            for (size_t j = 0; j < nb; ++j) {
+                                const auto& b = u.buffs[j];
+                                w_unit(w, b.source);
+                                const size_t nf = std::min<size_t>(b.fields.size(), kMaxBuffFields);
+                                w.u8(static_cast<uint8_t>(nf));
+                                for (size_t k = 0; k < nf; ++k) { w.str(b.fields[k].name); w.u64(static_cast<uint64_t>(b.fields[k].value)); }
+                            }
+                        }
+                    }
                 }
             }
         } else if constexpr (std::is_same_v<T, FreeAimEvent>) {
@@ -311,13 +329,13 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
             u.break_bar = static_cast<int64_t>(r.u64()); u.dead = r.boolean();
             const uint16_t nb = r.count(kMaxBuffs);
             for (uint16_t j = 0; j < nb && r.ok(); ++j) { BuffState b; b.cls = r.str(128); b.stacks = r.i32(); b.turns = r.i32(); b.permanent = r.boolean(); u.buffs.push_back(b); }
-            const uint16_t nm = r.count(kMaxBuffs);
+            const uint16_t nm = r.count(kMaxMech);
             for (uint16_t j = 0; j < nm && r.ok(); ++j) { MechField f; f.name = r.str(128); f.value = static_cast<int64_t>(r.u64()); u.mech.push_back(f); }
             x.units.push_back(std::move(u));
         }
         x.gradient_charges = r.i32(); x.gradient_progress = r.f64();
         if (r.ok() && !r.at_end()) {   // facultatif (chemins des classes de buff)
-            const uint16_t np = r.count(kMaxBuffs * 4);
+            const uint16_t np = r.count(kMaxClassPaths);
             for (uint16_t j = 0; j < np && r.ok(); ++j) { std::string c = r.str(128); std::string p = r.str(512); x.class_paths.emplace_back(std::move(c), std::move(p)); }
         }
         if (r.ok() && !r.at_end()) {   // facultatif (zones de visée libre, D37)
@@ -339,6 +357,21 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
             const uint16_t nu = r.count(kMaxUnits);
             if (nu != x.units.size()) r.fail();
             for (uint16_t i = 0; i < nu && r.ok(); ++i) x.units[i].initiative = r.f64();
+        }
+        if (r.ok() && !r.at_end()) {   // facultatif (détail des bonus)
+            x.details_known = true;
+            const uint16_t nu = r.count(kMaxUnits);
+            if (nu != x.units.size()) r.fail();
+            for (uint16_t i = 0; i < nu && r.ok(); ++i) {
+                x.units[i].engage_bonus = r.boolean();
+                for (auto& b : x.units[i].buffs) {
+                    b.source = r_unit(r);
+                    const uint8_t nf = r.u8();
+                    if (nf > kMaxBuffFields) r.fail();
+                    for (uint8_t k = 0; k < nf && r.ok(); ++k) { MechField f; f.name = r.str(128); f.value = static_cast<int64_t>(r.u64()); b.fields.push_back(std::move(f)); }
+                    if (!r.ok()) break;
+                }
+            }
         }
         return finish(x);
     }
@@ -667,7 +700,19 @@ std::string to_json(const Message& m)
                 const auto& u = x.units[i];
                 if (i) us += ",";
                 std::string bs = "[";
-                for (size_t j = 0; j < u.buffs.size(); ++j) { if (j) bs += ","; bs += JsonObj().add("c", u.buffs[j].cls).add("n", u.buffs[j].stacks).add("t", u.buffs[j].turns).add("p", u.buffs[j].permanent).str(); }
+                for (size_t j = 0; j < u.buffs.size(); ++j) { if (j) bs += ","; const auto& b = u.buffs[j];
+                    JsonObj bo;
+                    bo.add("c", b.cls).add("n", b.stacks).add("t", b.turns).add("p", b.permanent);
+                    if (x.details_known) {
+                        if (b.source.spot != kAutoSpot) bo.raw("s", unit_json(b.source));
+                        if (!b.fields.empty()) {
+                            std::string fs;
+                            for (auto& f : b.fields) fs += (fs.empty() ? "" : " ") + f.name + "=" + std::to_string(f.value);
+                            bo.add("f", fs);
+                        }
+                    }
+                    bs += bo.str();
+                }
                 std::string ms = "{";
                 for (size_t j = 0; j < u.mech.size(); ++j) { if (j) ms += ","; ms += "\"" + json_escape(u.mech[j].name) + "\":" + std::to_string(u.mech[j].value); }
                 JsonObj uo;
@@ -675,6 +720,7 @@ std::string to_json(const Message& m)
                     .add("break", u.break_bar).add("dead", u.dead).raw("buffs", bs + "]").raw("mech", ms + "}");
                 if (x.parts_known && !u.parts.empty()) uo.add("parts", parts_str(u.parts));
                 if (x.initiative_known) uo.add("initiative", u.initiative);
+                if (x.details_known) uo.add("engage_bonus", u.engage_bonus);
                 us += uo.str();
             }
             o.add("battle", x.battle_id).add("turn", x.turn).add("reason", static_cast<int>(x.reason)).raw("units", us + "]")

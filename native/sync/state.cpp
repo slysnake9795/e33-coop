@@ -21,9 +21,49 @@ bool same_buff(const proto::BuffState& a, const proto::BuffState& b)
     return a.cls == b.cls && a.stacks == b.stacks && a.turns == b.turns && a.permanent == b.permanent;
 }
 
+// Source et champs propres en dernier : l'ordre haché (classe, cumuls, durée) ne change pas.
 bool buff_less(const proto::BuffState& a, const proto::BuffState& b)
 {
-    return std::tie(a.cls, a.stacks, a.turns, a.permanent) < std::tie(b.cls, b.stacks, b.turns, b.permanent);
+    const auto ka = std::tie(a.cls, a.stacks, a.turns, a.permanent), kb = std::tie(b.cls, b.stacks, b.turns, b.permanent);
+    if (ka != kb) return ka < kb;
+    const auto sa = std::pair(static_cast<int>(a.source.kind), a.source.spot), sb = std::pair(static_cast<int>(b.source.kind), b.source.spot);
+    if (sa != sb) return sa < sb;
+    return std::lexicographical_compare(a.fields.begin(), a.fields.end(), b.fields.begin(), b.fields.end(),
+                                        [](const proto::MechField& x, const proto::MechField& y) { return std::tie(x.name, x.value) < std::tie(y.name, y.value); });
+}
+
+bool same_source(const proto::BuffState& a, const proto::BuffState& b)
+{
+    if (a.source.spot == proto::kAutoSpot || b.source.spot == proto::kAutoSpot) return true;   // inconnue d'un côté : pas comparable
+    return a.source.kind == b.source.kind && a.source.spot == b.source.spot;
+}
+
+// Décimaux (« ~ », en millièmes) : même valeur à un millième près.
+bool same_fields(const std::vector<proto::MechField>& a, const std::vector<proto::MechField>& b)
+{
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].name != b[i].name) return false;
+        const int64_t tolerance = a[i].name.ends_with("~") ? 1 : 0;
+        if (std::abs(a[i].value - b[i].value) > tolerance) return false;
+    }
+    return true;
+}
+
+bool same_details(const std::vector<proto::BuffState>& a, const std::vector<proto::BuffState>& b)
+{
+    if (a.size() != b.size()) return true;   // liste différente : déjà vue par ailleurs
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].cls == b[i].cls && !(same_source(a[i], b[i]) && same_fields(a[i].fields, b[i].fields))) return false;
+    return true;
+}
+
+proto::BuffState buff_state(const game::Buff& b)
+{
+    proto::BuffState x{b.cls, b.stacks, b.turns, b.permanent};
+    if (UObject* src = game::buff_source(b.instance)) x.source = unit_of(src);
+    for (auto& [name, value] : game::buff_fields(b.instance)) if (x.fields.size() < proto::kMaxBuffFields) x.fields.push_back({name, value});
+    return x;
 }
 
 std::string unit_key(const proto::Unit& u) { return std::string(u.kind == proto::ActorKind::Hero ? "H" : "E") + std::to_string(u.spot); }
@@ -148,6 +188,19 @@ void repair_parts(UObject* ch, const proto::UnitState& lu, const proto::UnitStat
     }
 }
 
+// Bonus dont seul le détail diffère de l'autre liste (log court) : classe, source, champs.
+std::string details_str(const std::vector<proto::BuffState>& v, const std::vector<proto::BuffState>& other)
+{
+    std::string s;
+    for (size_t i = 0; i < v.size() && i < other.size(); ++i) {
+        if (v[i].cls != other[i].cls || (same_source(v[i], other[i]) && same_fields(v[i].fields, other[i].fields))) continue;
+        s += (s.empty() ? "" : " ") + v[i].cls + "@" + (v[i].source.spot == proto::kAutoSpot ? std::string("?") : unit_key(v[i].source));
+        const std::string f = mech_str(v[i].fields, other[i].fields);
+        if (!f.empty()) s += "{" + f + "}";
+    }
+    return s;
+}
+
 std::string buffs_str(const std::vector<proto::BuffState>& v)
 {
     std::string s;
@@ -180,6 +233,17 @@ bool parts_differ(const proto::StateSync& local, const proto::StateSync& host)
     return false;
 }
 
+bool details_differ(const proto::StateSync& local, const proto::StateSync& host)
+{
+    if (!local.details_known || !host.details_known) return false;
+    for (auto& hu : host.units) {
+        const auto* lu = find(local, hu.unit);
+        if (!lu || hu.dead || lu->dead) continue;
+        if (lu->engage_bonus != hu.engage_bonus || !same_details(lu->buffs, hu.buffs)) return true;
+    }
+    return false;
+}
+
 proto::Unit unit_of(UObject* ch)
 {
     return {game::is_player(ch) ? proto::ActorKind::Hero : proto::ActorKind::Enemy, static_cast<uint8_t>(std::clamp(game::spot(ch), 0, 254))};
@@ -192,6 +256,7 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
     st.turn = turn;
     st.parts_known = true;
     st.initiative_known = true;
+    st.details_known = true;
     auto add = [&](UObject* c) {
         UObject* s = game::stats(c);
         proto::UnitState u;
@@ -203,15 +268,16 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
         u.break_bar = ue::get_int(s, STR("StunBreakBarCurrent"));
         u.dead = game::is_dead_fast(c);
         u.initiative = ue::get_double(s, STR("CurrentInitiative"));
+        u.engage_bonus = ue::get_bool(s, STR("HasEngagementBonus"));
         if (u.unit.kind == proto::ActorKind::Hero) game::note_hero(u.unit.spot, game::hardcoded_name(c));
         for (auto& b : game::buffs(s)) {
             if (game::is_helper_buff(b)) continue;
-            u.buffs.push_back({b.cls, b.stacks, b.turns, b.permanent});
+            u.buffs.push_back(buff_state(b));
             // Chemin de la classe : un client qui ne l'a jamais chargée (picto qu'il ne possède pas) la charge pour la réparation.
-            if (b.instance && b.cls.rfind("BP_LU_", 0) == 0 || b.instance && b.cls.rfind("BP_BattleBuff", 0) == 0) {
+            if (b.instance && b.cls.rfind("BP_", 0) == 0) {
                 bool known = false;
                 for (auto& [c, p] : st.class_paths) known = known || c == b.cls;
-                if (!known && st.class_paths.size() < 200) {
+                if (!known && st.class_paths.size() < 256) {
                     const std::string full = ue::full_name(b.instance->GetClassPrivate());
                     const auto sp = full.find(' ');
                     if (sp != std::string::npos) st.class_paths.emplace_back(b.cls, full.substr(sp + 1));
@@ -303,7 +369,9 @@ std::string diff(const proto::StateSync& local, const proto::StateSync& host)
         bool buffs_equal = lu->buffs.size() == hu.buffs.size();
         for (size_t i = 0; buffs_equal && i < hu.buffs.size(); ++i) buffs_equal = same_buff(lu->buffs[i], hu.buffs[i]);
         if (!buffs_equal) item(k, "buffs", buffs_str(lu->buffs), buffs_str(hu.buffs));
+        else if (local.details_known && host.details_known && !same_details(lu->buffs, hu.buffs)) item(k, "buff_details", details_str(lu->buffs, hu.buffs), details_str(hu.buffs, lu->buffs));
         if (local.initiative_known && host.initiative_known && !same_initiative(*lu, hu)) item(k, "initiative", num(lu->initiative), num(hu.initiative));
+        if (local.details_known && host.details_known && lu->engage_bonus != hu.engage_bonus) item(k, "engage_bonus", lu->engage_bonus ? "1" : "0", hu.engage_bonus ? "1" : "0");
         if (mech_compared(*lu, hu) && !same_mech(lu->mech, hu.mech)) item(k, "mech", mech_str(lu->mech, hu.mech), mech_str(hu.mech, lu->mech));
         if (local.parts_known && host.parts_known && hu.unit.kind == proto::ActorKind::Enemy && !same_parts(lu->parts, hu.parts))
             item(k, "parts", proto::parts_str(lu->parts), proto::parts_str(hu.parts));
@@ -341,11 +409,11 @@ bool repair_party(const proto::StateSync& local, const proto::StateSync& host, R
 
 }
 
-RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
+RepairStats repair(const proto::StateSync& before, const proto::StateSync& host, bool values_only)
 {
     for (auto& [c, p] : host.class_paths) game::note_class_path(c, p);   // classes de buff à charger si absentes ici
     RepairStats r;
-    const proto::StateSync local = repair_party(before, host, r) ? snapshot(before.battle_id, before.turn) : before;
+    const proto::StateSync local = !values_only && repair_party(before, host, r) ? snapshot(before.battle_id, before.turn) : before;
     for (auto& hu : host.units) {
         const auto* lu = find(local, hu.unit);
         UObject* ch = game::find_unit(hu.unit.kind == proto::ActorKind::Hero, hu.unit.spot);
@@ -353,7 +421,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
         if (!lu && hu.unit.kind == proto::ActorKind::Enemy && hu.dead) continue;   // déjà retiré ici : rien à faire
         if (!lu || !st) { ++r.failed; continue; }
         if (hu.unit.kind == proto::ActorKind::Enemy && hu.dead && lu->dead) continue;
-        if (lu->dead != hu.dead) {
+        if (lu->dead != hu.dead && !values_only) {
             ++r.death;
             if (hu.dead) {
                 ue::Call c(st, STR("SetDead"));
@@ -367,6 +435,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
         if (std::llround(lu->hp) != std::llround(hu.hp)) { ++r.hp; ue::set_double(st, STR("CurrentHP"), hu.hp); }
         if (std::llround(lu->ap) != std::llround(hu.ap)) { ++r.ap; ue::set_double(st, STR("CurrentAP"), hu.ap); }
         if (local.initiative_known && host.initiative_known && !same_initiative(*lu, hu)) { ++r.initiative; ue::set_double(st, STR("CurrentInitiative"), hu.initiative); }
+        if (local.details_known && host.details_known && lu->engage_bonus != hu.engage_bonus) { ++r.initiative; ue::set_bool(st, STR("HasEngagementBonus"), hu.engage_bonus); }
         if (lu->shield != hu.shield) {
             ++r.shield;
             ue::Call c(st, STR("SetCurrentShieldPoints"));
@@ -384,7 +453,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
             else r.enemy += game::set_enemy_fields(ch, want, failed);
             r.failed += failed;
         }
-        if (local.parts_known && host.parts_known && hu.unit.kind == proto::ActorKind::Enemy && !hu.dead && !same_parts(lu->parts, hu.parts))
+        if (!values_only && local.parts_known && host.parts_known && hu.unit.kind == proto::ActorKind::Enemy && !hu.dead && !same_parts(lu->parts, hu.parts))
             repair_parts(ch, *lu, hu, r);
         if (lu->break_bar != hu.break_bar) {
             ++r.breakbar;
@@ -396,22 +465,37 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
         // instances en trop et on crée celles qui manquent.
         bool buffs_equal = lu->buffs.size() == hu.buffs.size();
         for (size_t i = 0; buffs_equal && i < hu.buffs.size(); ++i) buffs_equal = same_buff(lu->buffs[i], hu.buffs[i]);
-        if (buffs_equal) continue;
-        std::map<std::string, std::vector<game::Buff>> mine;
-        for (auto& b : game::buffs(st)) if (!game::is_helper_buff(b)) mine[b.cls].push_back(b);
+        const bool details = local.details_known && host.details_known;
+        if (buffs_equal && (!details || same_details(lu->buffs, hu.buffs))) continue;
+        struct Mine { game::Buff buff; proto::BuffState state; };
+        std::map<std::string, std::vector<Mine>> mine;
+        for (auto& b : game::buffs(st)) if (!game::is_helper_buff(b)) mine[b.cls].push_back({b, buff_state(b)});
+        auto source_stats = [](const proto::BuffState& b) -> UObject* {
+            return b.source.spot == proto::kAutoSpot ? nullptr : game::stats(game::find_unit(b.source.kind == proto::ActorKind::Hero, b.source.spot));
+        };
+        auto set_fields = [&](UObject* inst, const proto::BuffState& w) {
+            if (w.fields.size() >= proto::kMaxBuffFields) return;   // liste coupée : un champ absent n'est pas forcément à sa valeur par défaut
+            std::vector<std::pair<std::string, int64_t>> fields;
+            for (auto& f : w.fields) fields.emplace_back(f.name, f.value);
+            r.details += game::set_buff_fields(inst, fields, r.failed);
+        };
         std::map<std::string, std::vector<proto::BuffState>> want;
         for (auto& b : hu.buffs) want[b.cls].push_back(b);
         for (auto& [cls, list] : mine) {
             auto& w = want[cls];
-            std::sort(list.begin(), list.end(), [](const game::Buff& a, const game::Buff& b) { return std::tie(a.stacks, a.turns, a.permanent) < std::tie(b.stacks, b.turns, b.permanent); });
+            std::sort(list.begin(), list.end(), [](const Mine& a, const Mine& b) { return buff_less(a.state, b.state); });
             for (size_t i = 0; i < list.size(); ++i) {
+                UObject* inst = list[i].buff.instance;
+                const proto::BuffState& m = list[i].state;
                 if (i < w.size()) {
-                    if (list[i].stacks != w[i].stacks) { ue::set_int(list[i].instance, STR("StackCount"), w[i].stacks); ++r.buffs; }
-                    if (list[i].turns != w[i].turns) { ue::set_int(list[i].instance, STR("TurnDuration"), w[i].turns); ++r.buffs; }
-                    if (list[i].permanent != w[i].permanent) { ue::set_bool(list[i].instance, STR("IsPermanent"), w[i].permanent); ++r.buffs; }
+                    if (m.stacks != w[i].stacks) { ue::set_int(inst, STR("StackCount"), w[i].stacks); ++r.buffs; }
+                    if (m.turns != w[i].turns) { ue::set_int(inst, STR("TurnDuration"), w[i].turns); ++r.buffs; }
+                    if (m.permanent != w[i].permanent) { ue::set_bool(inst, STR("IsPermanent"), w[i].permanent); ++r.buffs; }
+                    if (details && !same_source(m, w[i])) if (UObject* src = source_stats(w[i])) { game::set_buff_source(inst, src); ++r.details; }
+                    if (details && !same_fields(m.fields, w[i].fields)) set_fields(inst, w[i]);
                 } else {
                     ++r.buffs;
-                    if (!game::remove_buff(st, list[i].instance)) ++r.failed;
+                    if (!game::remove_buff(st, inst)) ++r.failed;
                 }
             }
         }
@@ -420,23 +504,24 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
             for (size_t i = have; i < w.size(); ++i) {
                 ++r.buffs;
                 std::string err;
-                if (!game::add_buff(st, cls, w[i].stacks, w[i].turns, w[i].permanent, err)) {
+                UObject* made = nullptr;
+                if (!game::add_buff(st, cls, w[i].stacks, w[i].turns, w[i].permanent, err, details ? source_stats(w[i]) : nullptr, &made)) {
                     ++r.failed;
                     log().write("coop_repair_error", JsonObj().add("what", err).add("unit", unit_key(hu.unit)));
-                }
+                } else if (details) set_fields(made, w[i]);
             }
         }
     }
     // Ennemi vivant ici, absent chez l'hôte : l'hôte l'a tué (le jeu retire les morts de BM.Enemies). Mis à mort ici aussi,
     // sinon le combat continue ici après la victoire de l'hôte (Lancelier, essai à deux PC du 2026-10-22). Réparation
     // faite au début d'un tour, comme celle des morts de héros (SetDead). Héros : voir repair_party.
-    for (auto& lu : local.units) {
+    if (!values_only) for (auto& lu : local.units) {
         if (lu.unit.kind != proto::ActorKind::Enemy || lu.dead || find(host, lu.unit)) continue;
         ++r.death;
         if (!game::kill_unit(game::find_unit(false, lu.unit.spot))) ++r.failed;
     }
-    // Ordre des tours affiché : recalculé par le jeu depuis les initiatives remises.
-    if (r.initiative || r.party) {
+    // Ordre des tours affiché : recalculé par le jeu depuis les initiatives remises (et la vitesse : Slow, Rush…).
+    if (r.initiative || r.party || r.buffs) {
         ue::Call c(game::battle_manager(), STR("UpdateCharacterNextTurns"));
         if (c) c.invoke();
     }
@@ -452,7 +537,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host)
 std::string repair_json(const RepairStats& r)
 {
     return JsonObj().add("hp", r.hp).add("ap", r.ap).add("shield", r.shield).add("break", r.breakbar).add("death", r.death)
-        .add("buffs", r.buffs).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("party", r.party).add("initiative", r.initiative).add("failed", r.failed).str();
+        .add("buffs", r.buffs).add("details", r.details).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("party", r.party).add("initiative", r.initiative).add("failed", r.failed).str();
 }
 
 } // namespace e33::sync

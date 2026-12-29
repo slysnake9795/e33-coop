@@ -55,6 +55,7 @@ UObject* stats(UObject* character);
 bool is_player(UObject* character);
 bool is_dead(UObject* character);        // appelle GetIsDead (ProcessEvent)
 double max_hp(UObject* character);       // GetMaxHP (appel au jeu) ; 0 si introuvable
+double max_ap(UObject* character);       // GetMaxAP (appel au jeu) ; 0 si introuvable
 bool is_dead_fast(UObject* character);   // lit Dead? (pas d'appel au jeu)
 int spot(UObject* character);            // BattleSpotIndex (-1 si nul)
 UObject* find_unit(bool hero, int spot); // combattant par camp et emplacement
@@ -136,7 +137,17 @@ struct Buff {
 std::vector<Buff> buffs(UObject* stats);
 bool is_helper_buff(const Buff& b);   // agrégateurs : exclus du hash et de la resynchro
 bool remove_buff(UObject* stats, UObject* instance);
-bool add_buff(UObject* stats, const std::string& cls, int stacks, int turns, bool permanent, std::string& err);
+// source : stats du combattant qui l'a posé (nullptr : la cible elle-même) ; le jeu en tire les dégâts d'une brûlure.
+// made (facultatif) : l'instance créée.
+bool add_buff(UObject* stats, const std::string& cls, int stacks, int turns, bool permanent, std::string& err, UObject* source = nullptr, UObject** made = nullptr);
+// Combattant qui a posé ce bonus (nullptr : inconnu), et son remplacement (stats du nouveau).
+UObject* buff_source(UObject* instance);
+bool set_buff_source(UObject* instance, UObject* stats);
+// Champs simples propres à la classe d'un bonus (picto déjà utilisé, compteurs…) différents de leur valeur par défaut,
+// triés par nom. Décimaux multipliés par 1000, nom suivi de « ~ ».
+std::vector<std::pair<std::string, int64_t>> buff_fields(UObject* instance);
+// Écrit ces champs ; un champ absent de la liste reprend sa valeur par défaut. Renvoie le nombre de champs changés.
+int set_buff_fields(UObject* instance, const std::vector<std::pair<std::string, int64_t>>& wanted, int& failed);
 void note_class_path(const std::string& cls, const std::string& path);   // chemin d'une classe de buff envoyé par l'hôte
 
 // Jauge gradient (globale)
