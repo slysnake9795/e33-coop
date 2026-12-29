@@ -14,7 +14,7 @@
 # -Balance: the plain fight, then the same against one boss (boss-host, boss-client; boss2-... for the second name in -GroupEncounter), to see the stronger enemies for four heroes:
 # their HP, speed and attack before and after, and the extra enemy, the same on both sides.
 # -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, and Ice Lance when it is in $skillActs) and of Healing Light, Earth Rising, Thermal Transfer, Thunderfall and Mayhem, which Lune learns (Electrify runs the same code as Thunderfall and has no place left) for the test: each must come on,
-# the same on both sides. Boss launches (-Balance -Stages) are played as usual. Heroes always start a turn with 5 AP, the first three hits of Thunderfall and Electrify always crit, and enemies' break bars are full on Gustave's turns so that Overcharge breaks.
+# the same on both sides. Boss launches (-Balance -Stages) are played as usual. Heroes always start a turn with 5 AP, the first three hits of Thunderfall and Electrify always crit. Overcharge was checked before and is left out.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -245,9 +245,10 @@ function Show-HeroSkills($ev, $turns, $def, $only) {
     $sh = @(& $ev '"ev":"hs_shield"')
     $wrong = @($sh | Where-Object { -not $_.data.ok -or $_.data.after -ne $_.data.before + 1 })
     & $say ($sh.Count -and -not $wrong) "Lumiere Assault: $($sh.Count) crits gave a shield, $($wrong.Count) wrong ($(@($sh | Where-Object { $_.data.ally } | Group-Object { $_.data.ally } | ForEach-Object { "$($_.Name.Split('_')[1]) $($_.Count)" }) -join ', '))"
+    $over = @($skillActs | Where-Object { $_.skill -eq "UnleashCharge" }).Count   # left out since build 75: already checked, and a Break Stuns the target before Lune can
     $gift = @(& $ev '"ev":"hs_break_gift"')
-    Write-Host "   Overcharge broke an enemy $(@(& $ev '"ev":"hs_break"').Count) times"
-    foreach ($h in "Lune", "Maelle", "Sciel") {
+    if ($over) { Write-Host "   Overcharge broke an enemy $(@(& $ev '"ev":"hs_break"').Count) times" }
+    foreach ($h in $(if ($over) { "Lune", "Maelle", "Sciel" })) {
         $m = @($gift | Where-Object { $_.data.hero -eq $h }); $bad = @($m | Where-Object { -not $_.data.ok })
         & $say ($m.Count -and -not $bad) "   $h got their gift $($m.Count - $bad.Count) of $($m.Count) times$(if ($bad) { ': ' + ($bad[0].data | ConvertTo-Json -Compress) })"
     }
@@ -334,10 +335,10 @@ if ($Gauntlet) {
         @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
 }
 if ($HeroSkills) {
-    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 71 }
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 73 }; if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 800 }
     # Six of Lune's skills, one after the other, Mayhem five times: with four Ice, Fire, Lightning, Earth and Light Stains (Gustave falls just before the last). Thermal Transfer and Mayhem with Ice give Lune a second turn at once. Immolation spends an Ice Stain, and Gustave's next turns fall on the burning enemy.
     # lune_stains below: what she gets at the start of each of her turns, so that every skill has the stain it needs.
-    $skillActs = @(@("Frey", "UnleashCharge"), @("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "Earthquake"), @("Lune", "Immolation"), @("Lune", "ThermalTransfer"), @("Lune", "Thunderfall"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"),
+    $skillActs = @(@("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "Earthquake"), @("Lune", "Immolation"), @("Lune", "ThermalTransfer"), @("Lune", "Thunderfall"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"),
                    @("Maelle", "Percee"), @("Maelle", "Spark"), @("Sciel", "Foretelling2"), @("Sciel", "Grimprediction") | ForEach-Object {
         $a = @{ hero = $_[0]; type = "skill"; skill = $_[1]; combo = @("perfect", "success") }
         if ($_.Count -gt 2) { $a.target = $_[2] }
@@ -394,7 +395,7 @@ try {
             $sc.statuses = @(Read-Status $(if ($isHost) { $Statuses } else { "$Statuses,$BrokenStatuses" }))
             if ($isHost) { $sc.pictos = $pictos } else { $sc.part_flip = $PartFlip }
         }
-        if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $useActs; $sc.hero_ap = 5; $sc.fill_break = "Frey"; $sc.sure_crits = @("Thunderfall", "Mayhem")
+        if ($HeroSkills -and -not $boss) { $sc.Remove("target_hero"); $sc.actions = $useActs; $sc.hero_ap = 5; if (@($useActs | Where-Object { $_.skill -eq "UnleashCharge" })) { $sc.fill_break = "Frey" }; $sc.sure_crits = @("Thunderfall", "Mayhem")
             $sc.hero_hp = 130   # of 160: room to heal, and enough for any single hit
             $sc.unequip = @(@{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust" })   # six places, and Ice Lance is already checked
             $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Mayhem", "ThermalTransfer" | ForEach-Object { @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" } }); $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(3, 3, 3, 3), @(2, 2, 2, 2), @(4, 4, 4, 4), @(5, 5, 5, 5), @(7, 7, 7, 7)); $sc.light_down = "Frey" }
@@ -571,12 +572,21 @@ try {
         $fight[$stage] = @{}
         $stop = @(& $ev '"ev":"tr_battle_end"' | Select-Object -First 1)
         if ($stop) { $ended[$stage] = [int]$stop[0].turn }
+        # What the co-op effects did, for the comparison: numbers after each one, in order.
+        $did = @{}
+        if ($HeroSkills) {
+            foreach ($e in @(& $ev '"ev":"hs_(ap|full_ap|shell|regen|regen_heal|burn|mark|shield|stun|second_turn|mayhem|mayhem_added|mayhem_hits|mayhem_burn|mayhem_shield|mayhem_heal|mayhem_raised|stains)"')) {
+                $x = $e.data; $k = [int]$e.turn
+                $say1 = @("spot", "unit", "ally", "hero", "enemy", "skill", "spent", "element", "kind", "critical", "of", "landed", "amount", "after", "ok") | Where-Object { $null -ne $x.$_ } | ForEach-Object { "$($x.$_)" -replace '^BP_(EnemyBattle_)?|_C$', '' }
+                $did[$k] += " [$($e.ev.Substring(3)) $($say1 -join ' ')]"
+            }
+        }
         foreach ($t in $turns) {
             if ($t.turn -gt $limit) { continue }
             $d = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { $h = "$($_.data.spot):$($_.data.hit)"; "${h}:$(if ($grey -contains "$($_.turn):$h") { 'grey' } else { $_.data.result })" } | Sort-Object -Unique) -join " "
             $l = @($lost | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { "$($_.data.spot):$([math]::Round([double]$_.data.lost, 1))" } | Sort-Object -Unique) -join " "
             $h = @($t.data.state.players | Sort-Object spot | ForEach-Object { "$($_.spot):$([math]::Round([double]$_.hp, 1))/$([math]::Round([double]$_.ap, 1))/$($_.shield)" }) -join " "
-            $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })$(if ($HeroSkills) { " | shields $(@($t.data.state.players | Sort-Object spot | ForEach-Object { "$($_.spot):$($_.shield)" }) -join ' ')" })"
+            $fight[$stage][[int]$t.turn] = "$($t.data.actor) | defenses $d | enemies lost $l$(if ($Gauntlet) { " | hp/ap/shield $h" })$(if ($HeroSkills) { " | shields $(@($t.data.state.players | Sort-Object spot | ForEach-Object { "$($_.spot):$($_.shield)" }) -join ' ') | effects$($did[[int]$t.turn])" })"
         }
     }
     foreach ($pre in "", "group-", "boss-", "boss2-", "boss3-", "boss4-") {
