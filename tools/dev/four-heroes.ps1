@@ -10,7 +10,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Build,
     [string]$Stages = "four",
     [string]$Encounter = "SM_Portier*1Lancelier*1Volester*1",
-    [int]$MaxTurns = 18,
+    [int]$MaxTurns = 22,
+    [string]$CameraBack = "1.25,1.45,1.7",   # overview camera with four heroes: times the game's distance, the next one every 7 turns
     [int]$Seed = 1234,
     [int]$TimeoutSec = 480,
     [int]$PictureEvery = 5,
@@ -60,7 +61,7 @@ try {
         $scenario = Join-Path $dir "scenario.json"
         Save-Json $scenario ([ordered]@{
             name = "four_heroes_$stage"; save = "e33coop-test/REPEAT"; encounter = $Encounter
-            add_heroes = @("Maelle", "Sciel"); party = $party; fourth_spot = ($stage -eq "four")
+            add_heroes = @("Maelle", "Sciel"); party = $party; fourth_spot = ($stage -eq "four"); camera_back = @($CameraBack.Split(",") | ForEach-Object { [double]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) })
             timeout_s = ($TimeoutSec - 60); action_delay_s = 1.5; combo_auto_success = 0; max_turns = $MaxTurns
             launch_args = @("-e33role=host", "-e33transport=steam", "-e33seed=$Seed", "-e33updates=off")
             actions = @(@{ type = "attack"; target = 0 }); defense = @("dodge", "fail", "parry")

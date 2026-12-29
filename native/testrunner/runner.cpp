@@ -18,6 +18,7 @@
 #include "../hooks/game.hpp"
 #include "../hooks/hookbus.hpp"
 #include "../hooks/log.hpp"
+#include "../hooks/reflect.hpp"
 #include "../hooks/ue.hpp"
 #include "../remote/remote.hpp"
 #include "../sync/coop.hpp"
@@ -85,6 +86,8 @@ struct Scenario {
     std::vector<std::wstring> party;
     std::vector<std::string> add_heroes;  // ["Maelle", "Sciel"]: heroes the save does not have yet, added in memory before the fight, at Lune's level
     bool fourth_spot = false;             // with four in "party": the fourth gets spot 3 and a place next to the others (the arenas have three)
+    std::vector<double> camera_back;      // with four heroes: how much farther back the overview camera stands (1 = the game's distance); the next one every camera_turns turns
+    int camera_turns = 7;
     double timeout_s = 600;
     double action_delay_s = 1.5;
     int combo_auto_success = 10;
@@ -273,6 +276,8 @@ bool load_scenario(const std::wstring& path, std::string& err)
     for (size_t i = 0; i < v["party"].size(); ++i) s.party.push_back(ue::from_utf8(v["party"][i].as_string()));
     for (size_t i = 0; i < v["add_heroes"].size(); ++i) s.add_heroes.push_back(v["add_heroes"][i].as_string(""));
     s.fourth_spot = v["fourth_spot"].as_bool(false);
+    for (size_t i = 0; i < v["camera_back"].size(); ++i) s.camera_back.push_back(v["camera_back"][i].as_number(1));
+    s.camera_turns = std::max(1, static_cast<int>(v["camera_turns"].as_int(7)));
     s.timeout_s = v["timeout_s"].as_number(600);
     s.action_delay_s = v["action_delay_s"].as_number(1.5);
     s.combo_auto_success = static_cast<int>(v["combo_auto_success"].as_int(10));
@@ -741,6 +746,59 @@ void apply_setup()
     }
 }
 
+// Where the arena puts each hero spot in this fight: rotation (4 doubles), position (3 doubles + padding), scale.
+std::map<int64_t, std::array<double, 12>> g_places;
+
+// Four heroes: the overview camera is framed for three. The camera follows a path actor and looks at a focus point, both fixed in
+// the arena. Both move sideways with the middle of the heroes, then the path goes away from that middle, back times as far.
+// The arena puts the path back where it was for another fight, so the game's own place is read again whenever it isn't ours.
+void widen_overview_camera(double back)
+{
+    struct Seen { double loc[3], focus[3], ours[3]; bool set = false; };
+    static std::map<UObject*, Seen> seen;
+    if (g_places.size() < 4 || !(back >= 0.5 && back <= 4)) return;
+    double three[3]{}, four[3]{};
+    for (const auto& [spot, t] : g_places)
+        for (int i = 0; i < 3; ++i) { if (spot < 3) three[i] += t[4 + i] / 3; if (spot < 4) four[i] += t[4 + i] / 4; }
+    UObject* mgr = ue::get_object(game::controller(), STR("DynamicCameraManagerReference"));
+    std::vector<std::pair<void*, void*>> paths;
+    if (!mgr || !reflect::map_pairs(mgr, STR("DynamicCameraPaths"), paths, nullptr, nullptr)) {
+        log().write("tr_camera", JsonObj().add("error", mgr ? "no camera paths" : "no camera manager"), g.turn);
+        return;
+    }
+    std::string ids;
+    for (auto& [k, v] : paths) {
+        const std::string id = ue::to_utf8(static_cast<RC::Unreal::FName*>(k)->ToString());
+        UObject* path = *static_cast<UObject**>(v);
+        double at[3]{};
+        ids += (ids.empty() ? "" : ",") + id;
+        if (id.rfind("Overview", 0) != 0 || !path || !game::location(path, at)) continue;   // "Overview", "Overview_Static" (camera movement off)
+        ue::Call gf(path, STR("GetCameraFocusPoint"));
+        if (!gf || !gf.invoke() || gf.param_size(STR("FocusLocation")) != 24) continue;
+        Seen& s = seen[path];
+        if (!s.set || std::hypot(at[0] - s.ours[0], at[1] - s.ours[1], at[2] - s.ours[2]) > 1) {
+            std::copy_n(at, 3, s.loc);
+            std::copy_n(static_cast<const double*>(gf.param_ptr(STR("FocusLocation"))), 3, s.focus);
+        }
+        double focus[3]{};
+        for (int i = 0; i < 3; ++i) {
+            const double side = four[i] - three[i];
+            s.ours[i] = four[i] + (s.loc[i] + side - four[i]) * back;
+            focus[i] = s.focus[i] + side;
+        }
+        s.set = true;
+        ue::Call mv(path, STR("K2_SetActorLocation"));
+        if (mv && mv.param_size(STR("NewLocation")) == 24) mv.set_raw(STR("NewLocation"), s.ours).set_bool(STR("bSweep"), false).set_bool(STR("bTeleport"), true).invoke();
+        ue::Call sf(path, STR("SetCameraFocusPoint"));
+        if (sf && sf.param_size(STR("WorldLocation")) == 24) sf.set_raw(STR("WorldLocation"), focus).invoke();
+        double now[3]{};
+        game::location(path, now);
+        log().write("tr_camera", JsonObj().add("path", id).add("back", back).add("game_x", s.loc[0]).add("game_y", s.loc[1]).add("game_z", s.loc[2])
+                                     .add("x", now[0]).add("y", now[1]).add("z", now[2]).add("focus_x", focus[0]).add("focus_y", focus[1]).add("focus_z", focus[2]), g.turn);
+    }
+    log().write("tr_camera_paths", JsonObj().add("back", back).add("paths", ids), g.turn);
+}
+
 // The battle manager's "Spawn Player Character" refuses a hero once three are in the fight ("team is already full"), and looks for a
 // free spot modulo three. Both numbers are constants in the function's bytecode, so they are raised in memory, for this launch only.
 // Returns how many constants were found; anything but 2 means another game version, and then nothing is written.
@@ -795,8 +853,7 @@ void watch_hero_spots(HookBus& bus)
             log().write("tr_hero_spot", JsonObj().add("rank", *rank).add("count", count.value_or(-1)).add("game", natural).add("used", *spot), g.turn);
     });
     bus.post(game::path::fn(game::path::BattleMgr, L"GetProperBattleSpawnPointTransform"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
-        // FTransform: rotation (4 doubles), position (3 doubles + padding), scale.
-        static std::map<int64_t, std::array<double, 12>> places;
+        auto& places = g_places;
         int size = 0;
         const auto* enemy = static_cast<const uint8_t*>(ue::param_address(ctx, f, STR("EnemySpot?"), &size));
         const auto spot = ue::read_param_int(ctx, f, STR("SpotIndex"));
@@ -806,7 +863,7 @@ void watch_hero_spots(HookBus& bus)
         std::copy_n(t, 12, now.begin());
         const char* how = "game";
         if (*spot < 3) places[*spot] = now;
-        else if (g.sc.fourth_spot && places.size() == 3) {
+        else if (g.sc.fourth_spot && places.count(0) && places.count(1) && places.count(2)) {
             // The two spots farthest apart are the ends of the line; the fourth goes past one of them, one gap further.
             int a = 0, b = 1;
             double best = -1;
@@ -818,6 +875,7 @@ void watch_hero_spots(HookBus& bus)
             now = places[b];
             for (int i = 4; i < 7; ++i) now[i] += (places[b][i] - places[a][i]) / 2;
             std::copy_n(now.begin(), 12, t);
+            places[*spot] = now;
             how = "test";
         }
         if (++g.metrics["hero_place_lookups"] <= 60)
@@ -1249,6 +1307,8 @@ void subscribe()
                 game::location(h, p);
                 log().write("tr_hero_place", JsonObj().add("hero", game::hardcoded_name(h)).add("spot", game::spot(h)).add("x", p[0]).add("y", p[1]).add("z", p[2]), g.turn);
             }
+        if (!g.sc.camera_back.empty() && game::players().size() > 3 && (g.turn - 1) % g.sc.camera_turns == 0)
+            widen_overview_camera(g.sc.camera_back[static_cast<size_t>((g.turn - 1) / g.sc.camera_turns) % g.sc.camera_back.size()]);
         apply_sustain(ch);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.turn > g.sc.max_turns) { fail("max_turns exceeded"); return; }
