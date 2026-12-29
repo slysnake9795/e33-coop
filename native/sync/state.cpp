@@ -273,6 +273,7 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
         for (auto& b : game::buffs(s)) {
             if (game::is_helper_buff(b)) continue;
             u.buffs.push_back(buff_state(b));
+            u.buffs.back().order = static_cast<uint8_t>(std::min<size_t>(u.buffs.size() - 1, 255));   // ordre d'activation, avant le tri
             // Chemin de la classe : un client qui ne l'a jamais chargée (picto qu'il ne possède pas) la charge pour la réparation.
             if (b.instance && b.cls.rfind("BP_", 0) == 0) {
                 bool known = false;

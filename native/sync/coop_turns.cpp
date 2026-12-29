@@ -150,7 +150,8 @@ void host_turn_start(UObject* actor)
     const proto::Unit au = actor_unit(actor);
     turn_indicator(au);
     broadcast(proto::TurnStart{b.id, b.turn, au.kind, au.spot, game::char_class(actor)});
-    const proto::StateSync st = sync::snapshot(b.id, b.turn);
+    proto::StateSync st = sync::snapshot(b.id, b.turn);
+    st.order_known = b.turn == 1 && st.details_known;   // pour les pictos donnés au client avant le combat
     const uint64_t h = sync::hash(st, au);
     b.local_hash[b.turn] = h;
     broadcast(proto::StateHash{b.id, b.turn, h});
@@ -371,24 +372,49 @@ void give_start_pictos(UObject* hero, UObject* st)
     if (!hu) return;
     for (auto& [c, p] : host.class_paths) game::note_class_path(c, p);
     auto picto = [](const std::string& cls) { return cls.rfind("BP_LU_", 0) == 0; };
-    std::map<std::string, std::vector<UObject*>> mine;
-    for (auto& b : game::buffs(st)) if (picto(b.cls)) mine[b.cls].push_back(b.instance);
-    int had = 0, added = 0, removed = 0, failed = 0;
-    for (auto& [c, v] : mine) had += static_cast<int>(v.size());
+    // Ordre d'activation de l'hôte : deux pictos qui agissent sur le même statut ne donnent pas le même résultat dans l'autre ordre
+    // (bouclier de 5 ou 7 tours, 2026-12-29).
+    std::vector<proto::BuffState> want;
+    for (auto& w : hu->buffs) if (picto(w.cls)) want.push_back(w);
+    if (host.order_known) std::stable_sort(want.begin(), want.end(), [](const proto::BuffState& x, const proto::BuffState& y) { return x.order < y.order; });
+    std::vector<game::Buff> mine;
+    for (auto& b : game::buffs(st)) if (picto(b.cls)) mine.push_back(b);
+    // Même suite ici : rien à faire. Sinon tout est repris à partir du premier écart, pour garder l'ordre.
+    size_t same = 0;
+    if (host.order_known) {
+        while (same < mine.size() && same < want.size() && mine[same].cls == want[same].cls) ++same;
+    } else {   // ordre inconnu : seulement les manquants et ceux en trop
+        std::vector<proto::BuffState> missing;
+        std::vector<game::Buff> extra = mine;
+        for (auto& w : want) {
+            auto it = std::find_if(extra.begin(), extra.end(), [&](const game::Buff& b) { return b.cls == w.cls; });
+            if (it == extra.end()) missing.push_back(w); else extra.erase(it);
+        }
+        want = std::move(missing);
+        mine = std::move(extra);
+    }
+    const int had = static_cast<int>(mine.size());
+    int added = 0, removed = 0, failed = 0;
     std::string names, errors;
-    std::map<std::string, size_t> seen;
-    for (auto& w : hu->buffs) {
-        if (!picto(w.cls) || ++seen[w.cls] <= mine[w.cls].size()) continue;
+    for (size_t i = same; i < mine.size(); ++i) { if (game::remove_buff(st, mine[i].instance)) ++removed; else ++failed; }
+    for (size_t i = same; i < want.size(); ++i) {
+        const auto& w = want[i];
         std::string err;
         if (game::add_buff(st, w.cls, w.stacks, w.turns, w.permanent, err)) { ++added; names += (names.empty() ? "" : " ") + w.cls; }
         else { ++failed; errors += (errors.empty() ? "" : " ; ") + err; }
     }
-    for (auto& [c, v] : mine)
-        for (size_t i = seen.count(c) ? seen[c] : 0; i < v.size(); ++i) { if (game::remove_buff(st, v[i])) { ++removed; names += " -" + c; } else ++failed; }
+    // Contrôle : même suite que l'hôte après coup.
+    bool match = failed == 0;
+    if (host.order_known) {
+        std::vector<std::string> after;
+        for (auto& b : game::buffs(st)) if (picto(b.cls)) after.push_back(b.cls);
+        match = match && after.size() == want.size();
+        for (size_t i = 0; match && i < want.size(); ++i) match = after[i] == want[i].cls;
+    }
     bump("start_pictos_added", added);
     bump("start_pictos_removed", removed);
     bump("start_pictos_failed", failed);
-    log().write("coop_start_pictos", JsonObj().add("hero", game::char_class(hero)).add("had", had).add("added", added).add("removed", removed)
+    log().write("coop_start_pictos", JsonObj().add("hero", game::char_class(hero)).add("had", had).add("same", static_cast<int64_t>(same)).add("order_known", host.order_known).add("match", match).add("added", added).add("removed", removed)
                                          .add("failed", failed).add("waited_s", s.now - from).add("names", names).add("errors", errors));
 }
 

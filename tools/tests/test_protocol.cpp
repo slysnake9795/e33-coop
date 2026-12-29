@@ -329,6 +329,23 @@ static void test_state_parts()
         auto o = proto::decode(r0, err);
         CHECK(o.has_value() && !std::get<proto::StateSync>(*o).details_known);
     }
+    // Rang d'activation des bonus : section finale après les détails ; sans elle, octets inchangés ; tronquée : refusée.
+    {
+        proto::StateSync st = neu; st.initiative_known = true; st.details_known = true;
+        st.units[0].buffs = {{"BP_LU_LongerShell_C", 1, 9999, true}, {"BP_LU_greaterShell_C", 1, 9999, true}};
+        st.units[0].buffs[0].order = 1; st.units[0].buffs[1].order = 0;
+        wire::Writer w0; proto::encode(st, w0);
+        st.order_known = true;
+        wire::Writer w; proto::encode(st, w);
+        CHECK(w.size() == w0.size() + 4);
+        wire::Reader r(w.data().data(), w.size()); std::string err;
+        auto m = proto::decode(r, err);
+        CHECK(m.has_value() && r.at_end());
+        if (m) { const auto& x = std::get<proto::StateSync>(*m); CHECK(x.order_known && x.units[0].buffs[0].order == 1 && x.units[0].buffs[1].order == 0); }
+        wire::Reader r0(w0.data().data(), w0.size());
+        auto o = proto::decode(r0, err);
+        CHECK(o.has_value() && !std::get<proto::StateSync>(*o).order_known);
+    }
     // Fin de partie : plus de 64 pictos par héros (tout le message était refusé avant) ; au-delà de la limite, liste coupée.
     for (size_t count : {size_t{65}, size_t{100}, size_t{proto::kMaxBuffs}, size_t{proto::kMaxBuffs} + 40}) {
         proto::StateSync st = neu; st.initiative_known = true; st.details_known = true;

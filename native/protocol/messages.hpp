@@ -164,6 +164,7 @@ struct BuffState {
     int32_t turns = 0;
     bool permanent = false;
     Unit source{ActorKind::Enemy, kAutoSpot};   // combattant qui l'a posé (dégâts d'une brûlure…) ; kAutoSpot : inconnu
+    uint8_t order = 0;                          // rang d'activation chez l'hôte (si StateSync.order_known) : l'ordre des pictos change leurs effets
     std::vector<MechField> fields;              // champs propres (picto déjà utilisé, compteurs…) différents de la valeur par défaut de la classe
 };
 inline constexpr uint16_t kMaxBuffs = 192;       // par combattant : une fin de partie dépasse 64 pictos et luminas
@@ -198,6 +199,7 @@ struct StateSync {
     std::vector<std::pair<std::string, std::string>> class_paths;   // classe de buff -> chemin complet (champ final facultatif, 2026-10-24 : chargement chez un client qui ne l'a pas)
     bool parts_known = false;             // section des zones de visée libre présente (champ final facultatif, 2026-10-25, D37)
     bool initiative_known = false;        // initiatives présentes (champ final facultatif après les zones, 2026-12-28)
+    bool order_known = false;             // rangs d'activation des bonus présents (champ final facultatif après les détails, tour 1, 2026-12-29)
     bool details_known = false;           // détail des bonus et engage_bonus présents (champ final facultatif après les initiatives, 2026-12-29)
 };
 struct LootEntry { std::string item; int32_t quantity = 0; };

@@ -136,6 +136,11 @@ void encode_payload(const Message& m, wire::Writer& w)
                                 for (size_t k = 0; k < nf; ++k) { w.str(b.fields[k].name); w.u64(static_cast<uint64_t>(b.fields[k].value)); }
                             }
                         }
+                        if (x.order_known) {   // champ final facultatif : rang d'activation des bonus, dans l'ordre envoyé plus haut
+                            w.u16(static_cast<uint16_t>(x.units.size()));
+                            for (auto& u : x.units)
+                                for (size_t j = 0; j < std::min<size_t>(u.buffs.size(), kMaxBuffs); ++j) w.u8(u.buffs[j].order);
+                        }
                     }
                 }
             }
@@ -372,6 +377,12 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
                     if (!r.ok()) break;
                 }
             }
+        }
+        if (r.ok() && !r.at_end()) {   // facultatif (rang d'activation des bonus)
+            x.order_known = true;
+            const uint16_t nu = r.count(kMaxUnits);
+            if (nu != x.units.size()) r.fail();
+            for (uint16_t i = 0; i < nu && r.ok(); ++i) for (auto& b : x.units[i].buffs) b.order = r.u8();
         }
         return finish(x);
     }
@@ -703,6 +714,7 @@ std::string to_json(const Message& m)
                 for (size_t j = 0; j < u.buffs.size(); ++j) { if (j) bs += ","; const auto& b = u.buffs[j];
                     JsonObj bo;
                     bo.add("c", b.cls).add("n", b.stacks).add("t", b.turns).add("p", b.permanent);
+                    if (x.order_known) bo.add("o", static_cast<int>(b.order));
                     if (x.details_known) {
                         if (b.source.spot != kAutoSpot) bo.raw("s", unit_json(b.source));
                         if (!b.fields.empty()) {
@@ -726,6 +738,7 @@ std::string to_json(const Message& m)
             o.add("battle", x.battle_id).add("turn", x.turn).add("reason", static_cast<int>(x.reason)).raw("units", us + "]")
                 .add("gradient_charges", x.gradient_charges).add("gradient_progress", x.gradient_progress);
             if (x.parts_known) o.add("parts_known", true);
+            if (x.order_known) o.add("order_known", true);
         } else if constexpr (std::is_same_v<T, FreeAimEvent>) {
             o.add("battle", x.battle_id).add("turn", x.turn).add("spot", static_cast<int>(x.spot)).add("kind", static_cast<int>(x.kind)).add("seq", static_cast<int>(x.seq))
                 .add("t_ms", x.t_ms).add("x", x.x).add("y", x.y).add("z", x.z).raw("target", unit_json(x.target)).add("part", static_cast<int>(x.part));
