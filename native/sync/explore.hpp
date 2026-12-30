@@ -38,6 +38,11 @@ void tick(double now);
 void subscribe();
 
 bool join_requested();        // client : -e33join=1
+// Client: the game wants to load the co-op game again (host gave up a battle, or a fight lost alone here). The file on disk is
+// the host's game as it was when this player joined, so a fresh one is asked for; it arrives and loads like a join.
+// false: not a player in the host's game (host, no session): the caller loads the file itself.
+bool ask_host_game(const std::string& why);
+bool host_game_coming();      // client: a fresh game was asked for or is on its way
 bool joined();                // client : instantané chargé et monde prêt
 int joined_players();         // hôte : clients entrés dans la partie
 uint8_t pilot();

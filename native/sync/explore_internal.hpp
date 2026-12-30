@@ -101,6 +101,7 @@ struct S {
     std::optional<Inbound> inbound;               // client
     enum class ClientJoin { None, Receiving, Loading, WaitWorld, Joined } cj = ClientJoin::None;
     double cj_since = 0;
+    double game_asked_at = -1;                    // client: fresh game asked from the host (ask_host_game), not offered yet
     double world_stable = 0;
     uint32_t joined_xfer = 0;
     double cj_calm_since = -1;                    // client : début du calme (ni dialogue ni cinématique) avant de charger

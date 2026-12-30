@@ -117,6 +117,12 @@ void reload_tick()
     s.reload_at = -1;
     s.reload_dropped_seen = 0;
     if (s.last_slot.empty()) { log().write("coop_reload_stuck", JsonObj().add("slot", "").add("ok", false)); return; }
+    // Joining player: e33coop/host is the host's game as it was at joining time. Loading it sent this player back to an older
+    // scene, alone (first session on two PCs, 2026-12-29): the host's current game is asked for instead.
+    if (!s.host && !s.hosting && explore::ask_host_game("this game has to load again")) {
+        log().write("coop_reload_stuck", JsonObj().add("slot", ue::to_utf8(s.last_slot)).add("ok", true).add("how", "host game asked"));
+        return;
+    }
     std::string err;
     const std::wstring slot = s.last_slot;
     const bool ok = game::load_save_slot(slot, err);

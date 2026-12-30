@@ -134,7 +134,7 @@ void init(bool host, bool want_join, const Net& net)
                           "resyncs_while_moving", "resyncs_deferred_moving", "explore_hitches_moving", "explore_hitches_mod",
                           "join_load_retries", "join_load_stuck", "snapshot_timeouts",
                           "flags_published", "flags_mirrored", "flag_mirror_errors", "world_repairs_requested", "world_repairs_in_place",
-                          "world_repairs_failed"})
+                          "world_repairs_failed", "host_games_asked"})
         bump(c, 0);
 }
 
@@ -173,6 +173,24 @@ bool peer_in_game(uint8_t player)
 {
     auto it = s.peers.find(player);
     return it != s.peers.end() && (it->second.state == JoinState::Joined || it->second.state == JoinState::InGame);
+}
+
+bool host_game_coming()
+{
+    if (!s.active || s.ended || s.host || !s.want_join) return false;
+    return s.game_asked_at >= 0 || s.cj == S::ClientJoin::Receiving || s.cj == S::ClientJoin::Loading || s.cj == S::ClientJoin::WaitWorld;
+}
+
+bool ask_host_game(const std::string& why)
+{
+    if (!s.active || s.ended || s.host || !s.want_join) return false;
+    if (host_game_coming()) return true;
+    if (s.cj != S::ClientJoin::Joined) return false;
+    s.game_asked_at = s.now;
+    bump("host_games_asked");
+    s.net.publish(proto::ResyncRequest{why}, true);
+    log().write("coop_host_game_asked", JsonObj().add("why", why));
+    return true;
 }
 
 void on_session_end()
@@ -227,6 +245,7 @@ bool handle(uint8_t from, const proto::Message& m)
         in.data.assign(o->size, 0);
         s.inbound = std::move(in);
         s.cj = S::ClientJoin::Receiving;
+        s.game_asked_at = -1;
         s.last_chunk_at = s.now;
         ui::set_status("session", "loading_host_game");
         log().write("coop_snapshot_offer", JsonObj().add("xfer", o->xfer).add("size", o->size).add("hash", hex64(o->hash)).add("level", o->level));

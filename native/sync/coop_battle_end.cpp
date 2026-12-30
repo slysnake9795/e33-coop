@@ -203,7 +203,8 @@ void defeat_tick()
         d.next_poll = s.now + 0.5;
         const bool abandon = d.done_kind == 0 && d.host_choice[0] == 0;
         // Filet : toujours en combat 20 s après l'abandon -> partie de l'hôte par un instantané (point sûr de l'hôte, D27).
-        if (abandon && !d.rescue_sent && s.now - d.applied_at > 20.0 && game::in_battle()) {
+        // Not while that game is already asked for or loading (coopsave::reload_tick): a second one would load it twice.
+        if (abandon && !d.rescue_sent && s.now - d.applied_at > 20.0 && game::in_battle() && !explore::host_game_coming()) {
             d.rescue_sent = true;
             d.applied_at = s.now;   // nouvelle attente (chargement de l'instantané)
             publish(proto::ResyncRequest{"still in battle after the host gave up"});
