@@ -1808,7 +1808,10 @@ void next_step(const char* why)
 // {"do":"wait","until":..,"exit_key":true}: a person plays.
 //   F9    sets off the way out of the area, from anywhere
 //   Home  beside the closest item lying around, on ground that the game marks as walkable; pressed again: the next one
-bool walkable(const double around[3], double out[3])
+// With "keys":"scenes":
+//   F9    into the closest place where a cutscene starts; pressed again: the game is told that a hero walked in there, then the next one
+//   Home  beside somebody to talk to; nobody here: to the camp
+bool walkable(const double around[3], double out[3], double height = 200)
 {
     UObject* nav = ue::find_object(STR("/Script/NavigationSystem.Default__NavigationSystemV1"));
     ue::Call c(nav, STR("K2_ProjectPointToNavigation"));
@@ -1816,7 +1819,7 @@ bool walkable(const double around[3], double out[3])
     auto* ext = c ? static_cast<double*>(c.param_ptr(STR("QueryExtent"))) : nullptr;
     if (!at || !ext) return false;
     std::copy(around, around + 3, at);
-    ext[0] = ext[1] = 60; ext[2] = 200;
+    ext[0] = ext[1] = 60; ext[2] = height;
     c.set_object(STR("WorldContextObject"), game::controller());
     if (!c.invoke() || !c.out_bool(STR("ReturnValue"))) return false;
     const auto* got = static_cast<const double*>(c.param_ptr(STR("ProjectedLocation")));
@@ -1878,7 +1881,92 @@ void to_way_out(const double me[3], bool go)
     log().write("tr_exit_key", JsonObj().add("ok", ok).add("why", ok ? "" : open ? "ProcessChangeMap failed" : "closed for this player"));
 }
 
-void person_keys(bool first)
+void say(const std::string& text) { ui::set_status_text("test", "test", text); }
+
+void to_next_talk(UObject* pawn, const double me[3])
+{
+    static std::vector<std::string> seen;
+    std::vector<std::pair<double, UObject*>> all;
+    for (UObject* o : game::actor_instances(STR("BP_jRPG_NPC_Dialog_C"))) {
+        double p[3]{};
+        if (!game::location(o, p)) continue;
+        const std::string name = ue::short_name(o), cls = ue::short_name(o->GetClassPrivate());
+        const double off = std::hypot(p[0] - me[0], p[1] - me[1]);
+        const bool hidden = ue::get_bool(o, STR("bHidden")), again = std::find(seen.begin(), seen.end(), name) != seen.end();
+        log().write("tr_talk", JsonObj().add("name", name).add("class", cls).add("off", std::round(off)).add("x", std::round(p[0])).add("y", std::round(p[1])).add("z", std::round(p[2])).add("hidden", hidden).add("seen", again));
+        if (!hidden && !again && cls.find("GPE") == std::string::npos && cls.find("Lune") == std::string::npos) all.emplace_back(off, o);
+    }
+    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (auto& [off, o] : all) {
+        double p[3]{};
+        game::location(o, p);
+        seen.push_back(ue::short_name(o));
+        for (int i = 0; i < 16; ++i) {
+            const double a = i * 3.14159265358979 / 4, r = i < 8 ? 150 : 250;
+            const double want[3] = {p[0] + r * std::cos(a), p[1] + r * std::sin(a), p[2]};
+            double g3[3]{};
+            if (!walkable(want, g3) || std::abs(g3[2] - p[2]) > 200) continue;
+            g3[2] += 95;
+            const bool ok = game::teleport_pawn(pawn, g3, std::atan2(p[1] - g3[1], p[0] - g3[0]) * 180.0 / 3.14159265358979);
+            log().write("tr_talk_key", JsonObj().add("ok", ok).add("who", seen.back()).add("off", std::round(off)).add("tries", i + 1));
+            say("TEST: beside someone to talk to");
+            return;
+        }
+    }
+    const bool camp = game::current_level() == "Level_Camp_Main";
+    const bool ok = !camp && game::change_map(L"Level_Camp_Main", L"");
+    log().write("tr_talk_key", JsonObj().add("ok", ok).add("who", "").add("why", camp ? "nobody left to talk to here" : "nobody here, to the camp"));
+    say(camp ? "TEST: nobody left to talk to here" : "TEST: nobody to talk to here, going to the camp. Press Home again there");
+}
+
+void to_next_cutscene(UObject* pawn, const double me[3], bool go)
+{
+    static std::vector<std::string> seen;
+    static std::string last;      // where the last press went, as long as nothing started there
+    static int scenes = 0;
+    static std::string listed;   // the zones go into the log once for each area
+    const bool list = listed != game::current_level();
+    listed = game::current_level();
+    struct Place { double off; game::ActionZone z; };
+    std::vector<Place> all;
+    const auto zones = game::action_zones();
+    for (const auto& z : zones) {
+        const double off = std::hypot(z.pos[0] - me[0], z.pos[1] - me[1]);
+        const bool scene = z.actions.find("inematic") != std::string::npos || z.actions.find("DA_SEQ") != std::string::npos;
+        if (list) log().write("tr_zone", JsonObj().add("name", z.name).add("scene", scene).add("done", z.done).add("off", std::round(off)).add("actions", z.actions)
+                                           .add("x", std::round(z.pos[0])).add("y", std::round(z.pos[1])).add("z", std::round(z.pos[2]))
+                                           .add("half_x", std::round(z.half[0])).add("half_y", std::round(z.half[1])).add("half_z", std::round(z.half[2])));
+        if (scene) all.push_back({off, z});
+    }
+    if (!go) return;
+    if (const int n = coop::counter("scenes_published"); n != scenes) { scenes = n; last.clear(); }
+    for (const auto& p : all) if (p.z.name == last) {   // she stands in it and nothing started: as if she had walked in
+        ue::Call c(p.z.actor, STR("TryExecuteGameActionOnOverlap"));
+        const bool ok = c && c.invoke();
+        log().write("tr_scene_key", JsonObj().add("ok", ok).add("how", "told").add("zone", last).add("actions", p.z.actions));
+        say("TEST: told the game to start this cutscene. Nothing? Press F9 for the next one");
+        last.clear();
+        return;
+    }
+    // Those that haven't played in this save first: the others only start when they may play again.
+    std::sort(all.begin(), all.end(), [](const Place& a, const Place& b) { return a.z.done != b.z.done ? b.z.done : a.off < b.off; });
+    for (const auto& p : all) {
+        if (std::find(seen.begin(), seen.end(), p.z.name) != seen.end()) continue;
+        seen.push_back(p.z.name);
+        double g3[3]{};
+        if (!walkable(p.z.pos, g3, std::max(200.0, p.z.half[2]))) { log().write("tr_scene_key", JsonObj().add("ok", false).add("how", "no ground").add("zone", p.z.name)); continue; }
+        g3[2] += 95;
+        const bool ok = game::teleport_pawn(pawn, g3, 0);
+        last = p.z.name;
+        log().write("tr_scene_key", JsonObj().add("ok", ok).add("how", "placed").add("zone", last).add("done", p.z.done).add("off", std::round(p.off)).add("actions", p.z.actions));
+        say("TEST: put you where a cutscene starts. Nothing? Press F9 again");
+        return;
+    }
+    log().write("tr_scene_key", JsonObj().add("ok", false).add("how", "none left").add("zones", static_cast<int64_t>(zones.size())).add("scenes", static_cast<int64_t>(all.size())));
+    say("TEST: no cutscene left in this area");
+}
+
+void person_keys(bool first, bool scenes)
 {
     static bool was[2]{};
     DWORD pid = 0;
@@ -1894,7 +1982,11 @@ void person_keys(bool first)
     if ((!first && !hit[0] && !hit[1]) || !pawn || game::in_battle() || game::map_change_in_progress()) return;
     double me[3]{};
     if (!game::location(pawn, me)) return;
-    if (hit[1]) to_next_item(pawn, me);
+    if (scenes) {
+        if (game::in_dialogue() || game::playing_cinematic()) return;
+        if (hit[1]) to_next_talk(pawn, me);
+        else to_next_cutscene(pawn, me, hit[0]);
+    } else if (hit[1]) to_next_item(pawn, me);
     else to_way_out(me, hit[0]);
 }
 
@@ -1944,7 +2036,7 @@ void run_explore_step(float dt)
     if (what == "wait") {
         if (st["until"].is_string()) {
             if (satisfies(metric(st["until"].as_string()), expect_string(st["is"]))) { next_step("condition"); return; }
-            if (st["exit_key"].as_bool(false)) person_keys(first);
+            if (st["exit_key"].as_bool(false)) person_keys(first, st["keys"].as_string("") == "scenes");
         } else if (g.step_t >= st["s"].as_number(1)) next_step("time");
     } else if (what == "wait_world") {
         if (world_stable(st["s"].as_number(3))) next_step("world ready");

@@ -272,6 +272,9 @@ UObject* tutorial_card();
 double world_seconds();            // UGameplayStatics::GetTimeSeconds : n'avance pas quand le jeu est en pause
 bool back_to_title();              // contrôleur : BackToTitleMenu (retour au menu principal)
 // Exécute l'action « au passage » d'une zone de déclenchement (BP_GameActionTriggerZone_C dont le nom contient name_part).
+// Zones that do something when a hero walks in: what (classes and names of its actions), where (middle and half size), and whether it is over.
+struct ActionZone { RC::Unreal::UObject* actor = nullptr; std::string name, actions; bool done = false; double pos[3]{}, half[3]{}; };
+std::vector<ActionZone> action_zones();
 bool run_zone_action(const std::string& name_part, std::string& err);
 bool skip_cinematic();
 

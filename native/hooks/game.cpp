@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 
 #include <Unreal/UObjectGlobals.hpp>
 #include <Unreal/UClass.hpp>
@@ -1867,6 +1868,57 @@ bool run_zone_action(const std::string& name_part, std::string& err)
     c.set_object(STR("GameAction"), action).invoke();
     log().write("zone_action", JsonObj().add("zone", ue::short_name(zone)).add("action", ue::full_name(action)));
     return true;
+}
+
+namespace {
+// Classes of a game action and of the actions inside it (sequences, conditions).
+void action_classes(UObject* a, int depth, std::set<UObject*>& seen, std::string& out);
+void action_values(FProperty* p, void* v, int depth, std::set<UObject*>& seen, std::string& out)
+{
+    if (auto* op = CastField<FObjectProperty>(p)) {
+        if (UObject* o = *static_cast<UObject**>(v); o && ue::short_name(o->GetClassPrivate()).find("GameAction") != std::string::npos) action_classes(o, depth + 1, seen, out);
+    } else if (auto* sp = CastField<FStructProperty>(p)) {
+        for (const wchar_t* m : {STR("GameActionReference"), STR("GameActionInline")})
+            if (FProperty* q = ue::struct_member(sp->GetStruct(), m)) action_values(q, q->ContainerPtrToValuePtr<void>(v), depth, seen, out);
+    } else if (auto* ap = CastField<FArrayProperty>(p)) {
+        struct Raw { uint8_t* data; int32_t num, max; };
+        const auto* arr = static_cast<const Raw*>(v);
+        const int size = ap->GetInner()->GetSize();
+        for (int i = 0; arr->data && i < arr->num && i < 40; ++i) action_values(ap->GetInner(), arr->data + static_cast<size_t>(i) * size, depth, seen, out);
+    }
+}
+void action_classes(UObject* a, int depth, std::set<UObject*>& seen, std::string& out)
+{
+    if (!a || depth > 5 || !seen.insert(a).second || out.size() > 600) return;
+    out += (out.empty() ? "" : " ") + ue::short_name(a->GetClassPrivate()) + ":" + ue::short_name(a);
+    for (FProperty* p : TFieldRange<FProperty>(a->GetClassPrivate(), EFieldIterationFlags::IncludeSuper))
+        if (p) action_values(p, p->ContainerPtrToValuePtr<void>(a), depth, seen, out);
+}
+} // namespace
+
+std::vector<ActionZone> action_zones()
+{
+    std::vector<ActionZone> out;
+    for (UObject* o : actor_instances(STR("BP_GameActionTriggerZone_C"))) {
+        auto* wp = CastField<FStructProperty>(ue::prop(o, STR("GameActionOnOverlap")));
+        if (!wp) continue;
+        ActionZone z;
+        z.actor = o;
+        z.name = ue::short_name(o);
+        z.done = ue::get_bool(o, STR("IsBehaviorDone"));
+        std::set<UObject*> seen;
+        action_values(wp, wp->ContainerPtrToValuePtr<void>(o), 0, seen, z.actions);
+        if (z.actions.empty()) continue;
+        location(o, z.pos);
+        ue::Call b(o, STR("GetActorBounds"));
+        if (b && b.set_bool(STR("bOnlyCollidingComponents"), false).invoke()) {
+            const auto* at = static_cast<const double*>(b.param_ptr(STR("Origin")));
+            const auto* ext = static_cast<const double*>(b.param_ptr(STR("BoxExtent")));
+            if (at && ext) { std::copy(at, at + 3, z.pos); std::copy(ext, ext + 3, z.half); }
+        }
+        out.push_back(z);
+    }
+    return out;
 }
 
 bool skip_cinematic()
