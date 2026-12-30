@@ -11,7 +11,8 @@
 #   again), F9 where a cutscene starts, from any area. The game closes a moment after a cutscene is over, or earlier by hand. Then a second launch by
 #   itself: the leader's side. The stand-in Lune sends what her game sent for that cutscene, and for a talk with the gramophone in an earlier run (-Talk),
 #   and last both touch the gramophone in the same moment.
-# -From latest: the newest run in -Work that has a recording of the leader's side.
+# -From latest: the newest run in -Work whose recording of the leader's side has the fight that Lune asked for (an -Errand run has none, and the
+#   stand-in stops at once with it).
 # -Errand: only the leader's side, nothing to press. The stand-in Lune picks up an item 69 m from Gustave, then leaves the area by the way out, with the
 #   messages her game sent in the build 110 test. His game has to get the item and come along to the world map, where Lune doesn't walk freely.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
@@ -79,9 +80,12 @@ $peer = $null
 $rec = Join-Path $batch "leader\recording.jsonl"
 $snapshot = Join-Path $safe "joined-snapshot.sav"   # a save: not in the zip either
 if ($From -eq "latest") {
-    $From = Get-ChildItem $Work -Directory -Filter "*-own" | Where-Object { (Test-Path (Join-Path $_.FullName "leader/recording.jsonl")) -and (Test-Path (Join-Path $_.FullName "leader/snapshot.sav")) } |
-        Sort-Object Name | Select-Object -Last 1 | ForEach-Object { $_.FullName }
-    if (-not $From) { Write-Host "STOP: no earlier run with a recording in $Work"; exit 1 }
+    $asked = '"dir":"c2h","type":"BattleStart".*"msg":\{"type":"BattleStart","battle":0,'
+    $From = Get-ChildItem $Work -Directory -Filter "*-own" | Sort-Object Name -Descending | Where-Object {
+        $r = Join-Path $_.FullName "leader/recording.jsonl"
+        (Test-Path $r) -and (Test-Path (Join-Path $_.FullName "leader/snapshot.sav")) -and (Select-String -Path $r -Pattern $asked -Quiet)
+    } | Select-Object -First 1 | ForEach-Object { $_.FullName }
+    if (-not $From) { Write-Host "STOP: no earlier run with a recording and a fight in $Work"; exit 1 }
 }
 if ($From) {
     $old = Join-Path $From "leader\recording.jsonl"; $oldSave = Join-Path $From "leader\snapshot.sav"
@@ -196,7 +200,11 @@ try {
         $scenario = Join-Path $dir "scenario.json"
         Save-Json $scenario $sc
         $peer = $null
-        if (-not $leader) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+        if (-not $leader) {
+            $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden
+            Start-Sleep 3   # without it the game would wait in its main menu
+            if ($peer.HasExited) { throw "the stand-in stopped at once: $(Get-Content (Join-Path $dir 'fakepeer.jsonl') -ErrorAction SilentlyContinue | Select-String '"ev":"error"' | Select-Object -Last 1)" }
+        }
         Write-Host "Launch '$stage': $(if ($leader) { 'you are Gustave, a stand-in plays Lune' } else { 'you are Lune, a recording plays Gustave' }). It loads by itself."
         & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
         $t0 = Get-Date
