@@ -24,6 +24,7 @@
 #include <Unreal/UAssetRegistry.hpp>
 #include <Unreal/UAssetRegistryHelpers.hpp>
 
+#include "../common/prof.hpp"
 #include "log.hpp"
 #include "reflect.hpp"
 #include "ue.hpp"
@@ -167,7 +168,41 @@ UObject* save_manager() { return ue::get_object(gi(), STR("SaveManager")); }
 
 UObject* main_menu() { return UObjectGlobals::FindFirstOf(STR("WBP_MM_MainMenu_C")); }
 UObject* world_pawn() { return UObjectGlobals::FindFirstOf(STR("BP_jRPG_Character_World_C")); }
-UObject* input_subsystem() { return UObjectGlobals::FindFirstOf(STR("EnhancedInputLocalPlayerSubsystem")); }
+
+// Another number for each controller of the player, so for each level: what was found in the level before may be gone.
+static int level_number()
+{
+    static UObject* last = nullptr;
+    static uint64_t frame = UINT64_MAX;
+    static int n = 0;
+    if (frame == prof::frame()) return n;
+    frame = prof::frame();
+    if (UObject* c = controller(); c != last) { last = c; ++n; }
+    return n;
+}
+
+UObject* input_subsystem()
+{
+    static UObject* sub = nullptr;
+    static int level = -1;
+    if (!sub || level != level_number()) {
+        level = level_number();
+        sub = UObjectGlobals::FindFirstOf(STR("EnhancedInputLocalPlayerSubsystem"));
+    }
+    return sub;
+}
+
+UObject* loaded_asset(const wchar_t* path)
+{
+    struct Known { UObject* o = nullptr; int level = -1; std::chrono::steady_clock::time_point next{}; };
+    static std::map<std::wstring, Known> all;
+    Known& k = all[path];
+    const auto now = std::chrono::steady_clock::now();
+    if (k.level == level_number() && (k.o || now < k.next)) return k.o;
+    k.level = level_number();
+    k.next = now + std::chrono::milliseconds(250);
+    return k.o = ue::find_object(path);
+}
 
 bool map_change_in_progress()
 {

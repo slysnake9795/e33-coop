@@ -37,7 +37,10 @@ UObject* battle_manager();
 UObject* save_manager();
 UObject* main_menu();         // WBP_MM_MainMenu_C s'il existe
 UObject* world_pawn();        // pion d'exploration (BP_jRPG_Character_World_C) : nul au démarrage et au menu ; sans ProcessEvent
-UObject* input_subsystem();   // sous-système Enhanced Input du joueur local (contextes d'entrée) ; FindFirstOf, pas à chaque image
+UObject* input_subsystem();   // sous-système Enhanced Input du joueur local (contextes d'entrée) ; gardé jusqu'au prochain niveau
+// An asset the game loads by itself (input contexts), by path. Kept until the next level, since the game may throw it away with the old one; while it
+// isn't there, looked for four times a second at most: each look goes through every object.
+UObject* loaded_asset(const wchar_t* path);
 // Diagnostic : touches d'un contexte d'entrée (« IA_x=Key;… ») ; widgets CommonUI activés ; type d'entrée courant (0 souris/clavier, 1 tactile, 2 manette).
 std::string imc_mappings(UObject* imc, const char* only_key = nullptr);
 std::string active_contexts_with_key(const char* key);

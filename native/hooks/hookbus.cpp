@@ -63,10 +63,15 @@ void HookBus::post_first(const std::wstring& path, HookFn fn) { Entry& e = entry
 bool HookBus::try_register()
 {
     bool all = true;
+    int searches = 0;
     for (auto& up : entries_) {
         Entry& e = *up;
+        UFunction* offered = e.offered;
+        e.offered = nullptr;   // its object may be gone by the next try
         if (e.registered) continue;
-        e.fn = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, e.path.c_str());
+        // An enemy brings some 50 functions, refused by the game for a moment while it appears: searching for all of them at each try froze the start of a fight.
+        if (!offered && e.by_object && ++searches > 4) { all = false; continue; }
+        e.fn = offered ? offered : UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, e.path.c_str());
         if (!e.fn) { all = false; continue; }
         if (std::find(e.hooked.begin(), e.hooked.end(), e.fn) != e.hooked.end()) {   // toujours accrochée : rien à refaire
             e.registered = true;
@@ -97,11 +102,15 @@ std::string HookBus::missing() const
     return out;
 }
 
-void HookBus::recheck(const std::wstring& path)
+void HookBus::recheck(const std::wstring& path, UFunction* now)
 {
     for (auto& up : entries_) {
-        if (up->path != path || !up->registered) continue;
-        UFunction* now = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, path.c_str());
+        if (up->path != path) continue;
+        if (!up->registered) {
+            if (now) { up->offered = now; up->by_object = true; }
+            return;
+        }
+        if (!now) now = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, path.c_str());
         if (!now || now == up->fn) return;
         // Pas de nouvel accrochage : « Réessayer » (2026-12-28), l'ancien passait déjà sur la fonction rechargée avant qu'on
         // l'ait reposé. Reposé, chaque étape comptait double, d'un seul côté selon l'instant : graines différentes.

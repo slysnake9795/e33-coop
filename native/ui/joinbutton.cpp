@@ -562,9 +562,8 @@ void tick(double now, const std::string& friend_name)
     // touche » seulement) ; une fois par seconde, hors partie chargée (pas de contrôleur du monde), comme le mode neutre.
     if (static double next_version = 0; now >= next_version) {
         next_version = now + 1.0;
-        UObject* m = game::main_menu();
-        if (m && !game::controller()) place_version(m);
-        else if (static bool said = false; m && !said) { said = true; version_diag("controller_present", m, g_version); }
+        if (!game::controller())   // in a loaded game, no search for the menu
+            if (UObject* m = game::main_menu()) place_version(m);
     }
     // Repli clavier / souris (chaque image ; le focus et le survol sont relus 4 fois par seconde) : Entrée sur notre
     // bouton sélectionné, clic gauche dessus. Le hook du clic suffit normalement ; un double signal est sans effet.

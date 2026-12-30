@@ -136,17 +136,17 @@ private:
                 hooks_done_ = e33::HookBus::get().try_register();
                 return;
             }
+            // Durées par étape (diagnostic des à-coups d'image : coop::tick journalise celles de l'image précédente).
+            e33::prof::frame_begin();
             if (!hooks_done_ || e33::HookBus::get().pending()) {   // abonnements ajoutés en jeu (rôle décidé, D18)
                 hook_retry_ += dt;
-                if (hook_retry_ > 1.0) { hook_retry_ = 0; hooks_done_ = e33::HookBus::get().try_register(); ++hook_tries_; }
+                if (hook_retry_ > 1.0) { hook_retry_ = 0; e33::prof::Scope p("hooks"); hooks_done_ = e33::HookBus::get().try_register(); ++hook_tries_; }
                 // Toujours introuvables après une minute puis cinq : à savoir, la recherche tourne chaque seconde.
                 if (!hooks_done_ && (hook_tries_ == 60 || hook_tries_ == 300)) {
                     e33::log().write("hooks_missing", e33::JsonObj().add("tries", hook_tries_).add("paths", e33::HookBus::get().missing()));
                     ++hook_tries_;
                 }
             }
-            // Durées par étape (diagnostic des à-coups d'image : coop::tick journalise celles de l'image précédente).
-            e33::prof::frame_begin();
             { e33::prof::Scope p("coop"); e33::coop::tick(dt); }
             { e33::prof::Scope p("four"); e33::four::tick(dt); }
             { e33::prof::Scope p("update"); e33::update::tick(dt); }

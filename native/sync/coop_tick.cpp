@@ -11,12 +11,15 @@ static void defense_context_watch()
     static int logs = 0;
     static int last[4] = {-2, -2, -2, -2};   // -1 absent, sinon priorité ; dernier : drapeau bound
     if (!s.battle.active || s.role == Role::Solo) { last[0] = last[1] = last[2] = last[3] = -2; return; }
+    static double next = 0;   // only a log: ten times a second is enough
+    if (s.now < next) return;
+    next = s.now + 0.1;
     UObject* sub = game::input_subsystem();
     if (!sub) return;
     static const wchar_t* names[] = {L"IMC_BattleDefense", L"IMC_Battle_InputBlocker", L"IMC_Battle_FreeAim"};
-    static UObject* imcs[3] = {};
+    UObject* imcs[3] = {};
     for (int i = 0; i < 3; ++i) {
-        if (!imcs[i]) imcs[i] = ue::find_object((std::wstring(L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/") + names[i] + L"." + names[i]).c_str());
+        imcs[i] = game::loaded_asset((std::wstring(L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/") + names[i] + L"." + names[i]).c_str());
         if (!imcs[i]) continue;
         ue::Call has(sub, STR("HasMappingContext"));
         if (!has) return;
@@ -95,7 +98,7 @@ static void join_button_tick()
     if (!eligible) { friend_name.clear(); at_menu = false; (void)ui::joinbutton::take_click(); }   // pas de clic en attente
     else if (s.now >= next_menu_check) {
         next_menu_check = s.now + 0.5;   // FindFirstOf : pas à chaque image
-        at_menu = game::main_menu() != nullptr;
+        at_menu = !game::controller() && game::main_menu() != nullptr;   // in a loaded game, no search for the menu
         if (!at_menu) friend_name.clear();
         else if (s.now >= next_scan) {
             next_scan = s.now + 5.0;
@@ -159,7 +162,8 @@ static std::string steps_json(const prof::Frame& f, double min_ms, size_t max)
 
 static void explore_frames_tick(double dt)
 {
-    if (s.battle.active) { ef = ExploreFrames{}; return; }   // combat : frame_hitch (plus haut)
+    static bool battle = false;   // a fight has its own summary (battle_frame_stats) and frame_hitch (see tick) for single frames
+    if (battle != s.battle.active) { battle = s.battle.active; ef = ExploreFrames{}; }
     const prof::Frame& last = prof::last();
     if (ef.since < 0) ef.since = s.now;
     ++ef.frames;
@@ -177,11 +181,11 @@ static void explore_frames_tick(double dt)
         if (!found) ef.step_max.emplace_back(name, ms);
     }
     // Images > 50 ms pendant un mouvement (suivi, D23) ; « mod » : le travail du mod en fait au moins la moitié.
-    if (dt > 0.05 && dt < 3.0 && explore::motion_recent() && !game::map_change_in_progress()) {
+    if (!battle && dt > 0.05 && dt < 3.0 && explore::motion_recent() && !game::map_change_in_progress()) {
         bump("explore_hitches_moving");
         if (last.total_ms > 500.0 * dt) bump("explore_hitches_mod");
     }
-    if (dt > 0.08 && dt < 3.0) {   // au-delà : chargement (écran figé attendu)
+    if (!battle && dt > 0.08 && dt < 3.0) {   // au-delà : chargement (écran figé attendu)
         bump("explore_frame_hitches");
         if (s.now - ef.last_line < 1.0) ++ef.suppressed;
         else if (!game::map_change_in_progress()) {
@@ -199,7 +203,7 @@ static void explore_frames_tick(double dt)
     if (s.now - ef.since >= 30.0) {
         prof::Frame mx;
         mx.steps = ef.step_max;
-        log().write("explore_frame_stats", JsonObj().add("s", std::round((s.now - ef.since) * 10.0) / 10.0).add("frames", ef.frames)
+        log().write(battle ? "battle_frame_stats" : "explore_frame_stats", JsonObj().add("s", std::round((s.now - ef.since) * 10.0) / 10.0).add("frames", ef.frames)
                                                .add("dt_avg_ms", std::round(ef.dt_sum / ef.frames * 10000.0) / 10.0)
                                                .add("dt_max_ms", static_cast<int64_t>(ef.dt_max * 1000.0))
                                                .add("over_50ms", ef.h50).add("over_80ms", ef.h80).add("over_150ms", ef.h150).add("over_300ms", ef.h300)
@@ -249,7 +253,8 @@ void tick(double dt)
     if (s.battle.active) bump_max("battle_frame_max_ms", static_cast<int>(dt * 1000.0));   // image la plus longue en combat
     if (s.battle.active && dt > 0.05) {
         bump("frame_hitches");
-        log().write("frame_hitch", JsonObj().add("dt_ms", static_cast<int64_t>(dt * 1000.0)).add("in_combo_window", !s.battle.windows.empty()), s.battle.turn);
+        log().write("frame_hitch", JsonObj().add("dt_ms", static_cast<int64_t>(dt * 1000.0)).add("in_combo_window", !s.battle.windows.empty())
+                                       .add("mod_ms", std::round(prof::last().total_ms * 100.0) / 100.0).raw("steps", steps_json(prof::last(), 0.5, 8)), s.battle.turn);
     }
     { prof::Scope p("net"); pump_network(); }
     if (s.ended) return;
@@ -387,8 +392,8 @@ void tick(double dt)
         }
     }
     peer_activity_tick();
-    hero_skills::tick();
-    enemy_ai_hooks_tick();   // avant le choix de l'ennemi (≈ 0,8 s après son début de tour)
+    { prof::Scope p("hero_skills"); hero_skills::tick(); }
+    { prof::Scope p("enemy_hooks"); enemy_ai_hooks_tick(); }   // avant le choix de l'ennemi (≈ 0,8 s après son début de tour)
     defense_context_watch();
     if (s.battle.active && !s.battle.hold && !explore::remote_paused() && !explore::local_paused() && !game::pause_menu_visible()) s.battle.timer_elapsed += dt;
     if (s.battle.active && !s.input_enabled) enforce_input_block();

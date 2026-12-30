@@ -565,9 +565,7 @@ constexpr const wchar_t* kBlockedContexts[] = {
 
 UObject* blocked_context(size_t i)
 {
-    static UObject* cache[std::size(kBlockedContexts)] = {};
-    if (!cache[i]) cache[i] = ue::find_object(kBlockedContexts[i]);
-    return cache[i];
+    return game::loaded_asset(kBlockedContexts[i]);
 }
 
 std::optional<int> context_priority(UObject* imc)
@@ -809,7 +807,7 @@ void on_turn_start(UObject* actor)
             std::string act;
             for (const wchar_t* n : {L"IMC_BattleDefense", L"IMC_Battle_InputBlocker", L"IMC_Battle_PlayerTurn", L"IMC_Battle_MainWheel",
                                      L"IMC_Battle_Targeting", L"IMC_Battle_QTE", L"IMC_Battle_FreeAim", L"IMC_Battle_PauseMenu"}) {
-                UObject* imc = ue::find_object((std::wstring(L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/") + n + L"." + n).c_str());
+                UObject* imc = game::loaded_asset((std::wstring(L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/") + n + L"." + n).c_str());
                 ue::Call has(sub, STR("HasMappingContext"));
                 if (!imc || !has) continue;
                 has.set_object(STR("MappingContext"), imc).invoke();

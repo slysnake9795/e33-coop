@@ -146,7 +146,7 @@ void neutral_steam(bool f7)
 {
     if (s.now >= s.next_place_check) {
         s.next_place_check = s.now + 0.5;   // FindFirstOf : pas à chaque image
-        const bool menu = game::main_menu() != nullptr && !game::controller();
+        const bool menu = !game::controller() && game::main_menu() != nullptr;
         const bool world = !menu && game::controller() && game::world_pawn() && !game::map_change_in_progress();
         if (world && !s.ready_hint_shown && !game::in_battle()) {   // partie chargée : rappel de F7, une fois par lancement
             s.ready_hint_shown = true;

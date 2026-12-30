@@ -351,7 +351,7 @@ bool watch_class(UObject* o, const std::set<std::string>& stop, Want want, Make 
             if (path.empty()) continue;
             changed = true;
             if (watched.insert(path).second) HookBus::get().pre(path, make(name));
-            else HookBus::get().recheck(path);
+            HookBus::get().recheck(path, f);
         }
     }
     return changed;
@@ -417,7 +417,10 @@ void enemy_ai_hooks_tick()
         for (UObject* e : game::enemies()) changed |= watch_enemy(e);
         if (s.now >= next_scan || next_scan > s.now + 5.0) {
             next_scan = s.now + 0.2;
-            if (HookBus::get().pending()) changed = true;   // classe trouvée mais pas encore prête : réessayer sans attendre
+            if (HookBus::get().pending()) {   // classe trouvée mais pas encore prête : réessayer sans attendre
+                changed = true;
+                b.ai_classes.clear();   // looked at again, which gives the functions anew without a search
+            }
             for (UObject* e : game::instances_of(STR("BP_jRPG_Enemy_Battle_Base_C"))) changed |= watch_enemy(e);
         }
     }

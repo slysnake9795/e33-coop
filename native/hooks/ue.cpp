@@ -3,7 +3,9 @@
 #include <malloc.h>
 
 #include <Helpers/String.hpp>
+#include <mutex>
 #include <set>
+#include <unordered_map>
 
 #include "../common/jsonlog.hpp"
 #include "log.hpp"
@@ -39,7 +41,24 @@ std::wstring from_utf8(std::string_view s)
 std::string full_name(UObject* o) { return o ? to_utf8(o->GetFullName()) : std::string("null"); }
 std::string short_name(UObject* o) { return o ? to_utf8(o->GetName()) : std::string("null"); }
 
-UObject* find_object(const wchar_t* path) { return UObjectGlobals::StaticFindObject<UObject*>(nullptr, nullptr, path); }
+// A look by path goes through the objects of the whole game. The engine's own classes and libraries (/Script/...) are there from start to end, so each
+// is looked up only once: some were looked up for every single text.
+UObject* find_object(const wchar_t* path)
+{
+    if (std::wstring_view(path).rfind(L"/Script/", 0) != 0) return UObjectGlobals::StaticFindObject<UObject*>(nullptr, nullptr, path);
+    static std::mutex m;
+    static std::unordered_map<std::wstring, UObject*> known;
+    {
+        std::lock_guard lock(m);
+        if (const auto it = known.find(path); it != known.end()) return it->second;
+    }
+    UObject* o = UObjectGlobals::StaticFindObject<UObject*>(nullptr, nullptr, path);
+    if (o) {
+        std::lock_guard lock(m);
+        known[path] = o;
+    }
+    return o;
+}
 
 FProperty* prop(UObject* o, const wchar_t* name) { return o ? o->GetPropertyByNameInChain(name) : nullptr; }
 

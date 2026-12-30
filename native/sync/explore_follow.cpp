@@ -520,16 +520,12 @@ void key_tick()
 
 UObject* input_sub()
 {
-    static UObject* sub = nullptr;   // sous-système du joueur local : persistant d'un niveau à l'autre
-    if (!sub) sub = game::input_subsystem();
-    return sub;
+    return game::input_subsystem();
 }
 
 UObject* locomotion_context(size_t i)
 {
-    static UObject* cache[std::size(kLocomotionContexts)] = {};
-    if (!cache[i]) cache[i] = ue::find_object(kLocomotionContexts[i]);
-    return cache[i];
+    return game::loaded_asset(kLocomotionContexts[i]);
 }
 
 std::optional<int> context_priority(UObject* sub, UObject* imc)
