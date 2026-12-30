@@ -103,6 +103,12 @@ void follow_new_game()
 
 void client_join_tick()
 {
+    if (s.game_asked_at >= 0 && s.now - s.game_asked_at > 30.0) {
+        // No answer yet: the host may still be loading, or in a scene. Asked again, and written down (never a silent wait).
+        s.game_asked_at = s.now;
+        s.net.publish(proto::ResyncRequest{"host game still not received"}, true);
+        log().write("coop_host_game_asked", JsonObj().add("why", "still not received"));
+    }
     if (s.cj == S::ClientJoin::Receiving && s.now - s.last_chunk_at > 60.0) {
         // Instantané interrompu (aucun morceau depuis 60 s) : on le redemande.
         bump("snapshot_timeouts");
