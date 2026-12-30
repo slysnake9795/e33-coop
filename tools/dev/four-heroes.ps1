@@ -15,6 +15,8 @@
 # their HP, speed and attack before and after, and the extra enemy, the same on both sides.
 # -HeroSkills: one normal fight for the co-op effects of the starting skills (Lumiere Assault, Overcharge, Immolation, and Ice Lance when it is in $skillActs) and of Healing Light, Earth Rising, Thermal Transfer, Thunderfall and Mayhem, which Lune learns (Electrify runs the same code as Thunderfall and has no place left) for the test: each must come on,
 # the same on both sides. Boss launches (-Balance -Stages) are played as usual. Heroes always start a turn with 5 AP, the first three hits of Thunderfall and Electrify always crit. Overcharge was checked before and is left out.
+# -AllSkills: every changed skill and picto that hadn't been in the game by build 83, seven launches, only the host's side: Maelle (two), Sciel (two), the nine pictos, Lune's Wildfire, Rockslide and
+# Rebirth, and one without F7 with Gustave's six later skills. In the first five each turn of a hero starts with what the skill needs (Get-Plan).
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -26,6 +28,7 @@ param(
     [switch]$Gauntlet,         # the thorough fight (see above)
     [switch]$Balance,          # the stronger enemies for four heroes (see above)
     [switch]$HeroSkills,       # the co-op effects of the starting skills (see above)
+    [switch]$AllSkills,        # every changed skill and picto that hasn't been in the game yet: seven launches, only the host's side
     [string]$Moves = "parry:parry,parry:fail,fail:parry,dodge:fail,fail:dodge,parry:dodge,dodge:parry,dodge:dodge",   # the next one comes after a group attack
     [string]$GroupEncounter = "MM_MirrorRenoir",
     [int]$GroupTurns = 60,
@@ -46,6 +49,13 @@ param(
     [string]$SteamExe = ""
 )
 $ErrorActionPreference = "Stop"
+if ($AllSkills) {
+    $HeroSkills = $true
+    if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "maelle1-host,maelle2-host,sciel1-host,sciel2-host,pictos-host,new-host,solo-host" }
+    if (-not $PSBoundParameters.ContainsKey("Seed")) { $Seed = 39 }
+    if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 900 }
+    if (-not $PSBoundParameters.ContainsKey("PictureEvery")) { $PictureEvery = 10 }   # about 40 minutes: a smaller zip
+}
 Add-Type -AssemblyName System.Drawing
 $proc = "SandFall-Win64-Shipping"
 $rel = "ue4ss\Mods\E33Coop\dlls\main.dll"
@@ -322,11 +332,194 @@ function Show-Gustave($ev, $taunt, $self) {
     & $say ($b.Count -and $g.Count -eq 3 * $b.Count -and -not $bad) "Shatter: $($b.Count) casts with a Break, gifts to $(@($g | ForEach-Object { $_.data.hero }) -join ', '), $($bad.Count) failed"
 }
 
+# The launches of -AllSkills that have a plan ("prep" in the test runner): each turn of a hero starts with what the skill needs.
+$then0 = @{ defend = @{ all = @("dodge") } }
+function Plan-Skill($hero, $skill, $target = "") { $a = @{ hero = $hero; type = "skill"; skill = $skill; combo = @("perfect", "success") }; if ($target) { $a.target = $target }; $a }
+function Plan-Asset($hero, $name) { $dir = $(if ($hero -eq "Frey") { "Gustave/DA_Skill_Gustave" } else { "$hero/Skills/DA_Skill_$hero" }); @{ hero = $hero; skill = "/Game/Gameplay/SkillTree/Content/${dir}_$name.$(($dir -split '/')[-1])_$name" } }
+function Plan-Status($unit, $buff, $source, $stacks = 1, $turns = 3) { @{ unit = $unit; buff = $buff; source = $source; stacks = $stacks; turns = $turns } }
+function Get-Plan($name) {
+    $guard = { param($who, $stance, $words, $hp) $t = @{ target = $who; defend = @{ all = @("dodge"); Maelle = @($words) } }; if ($stance) { $t.stance = $stance }; if ($hp) { $t.hp = $hp }; $t }
+    $calm = @((Plan-Skill "Frey" "Combo1_Gustave"), (Plan-Skill "Lune" "Immolation"))
+    switch ($name) {
+        "maelle1" { @{
+            text = "Maelle: Offensive Switch, Spark, Swift Stride, Guard Up, Mezzo Forte, Egide"; ap = 6; done = @{ Maelle = 7 }; limit = 80
+            unequip = @(Plan-Asset "Maelle" "NEW14_Percee"); learn = @("NEW4_FireRise", "GuardUp", "NEW11_MezzoForte", "NEW7_Egide" | ForEach-Object { Plan-Asset "Maelle" $_ })
+            acts = $calm + @((Plan-Skill "Sciel" "Foretelling2"), (Plan-Skill "Maelle" "OffensiveSwitch"), (Plan-Skill "Maelle" "Spark"), (Plan-Skill "Maelle" "FireRise"), (Plan-Skill "Maelle" "GuardUp" "hero:Lune"),
+                             (Plan-Skill "Maelle" "MezzoForte" "self"), (Plan-Skill "Maelle" "Egide" "self"), (Plan-Skill "Maelle" "Egide" "allies"))
+            prep = @{ Maelle = @(
+                @{ clear = @("Burn", "Marked"); then = $then0 },
+                @{ clear = @("Burn"); statuses = @(, (Plan-Status "E0" "Burn" "H0" 2)); then = $then0 },
+                @{ clear = @("Burn"); statuses = @(, (Plan-Status "E0" "Burn" "H0" 2)); then = $then0 },
+                @{ then = $then0 },
+                @{ stance = 2; statuses = @((Plan-Status "E*" "Burn" "H0" 2), (Plan-Status "E*" "Marked" "H0")); then = $then0 },
+                @{ then = (& $guard "Lune" 3 "parry" @{ Lune = 40; Frey = 40; Sciel = 40 }) },
+                @{ then = (& $guard "Frey" 3 "parry" @{ Lune = 40; Frey = 40; Sciel = 40 }) }) } } }
+        "maelle2" { @{
+            text = "Maelle: the parry count, Fleuret Fury, Percee, Payback, Momentum Strike with Curse"; ap = 9; done = @{ Frey = 7 }; limit = 80
+            learn = @("FleuretFury", "MomentumStrike", "NEW13_Payback" | ForEach-Object { Plan-Asset "Maelle" $_ })
+            acts = $calm + @((Plan-Skill "Sciel" "Foretelling2"), (Plan-Skill "Maelle" "FleuretFury"), (Plan-Skill "Maelle" "Percee"), (Plan-Skill "Maelle" "Payback"), (Plan-Skill "Maelle" "MomentumStrike"),
+                             (Plan-Skill "Maelle" "Percee"), (Plan-Skill "Maelle" "Spark"))
+            prep = @{ Maelle = @(
+                @{ stance = 3; parries = 5; then = (& $guard "Maelle" 1 "parry") },
+                @{ clear = @("Marked"); stance = 3; parries = 10; statuses = @(, (Plan-Status "E0" "Marked" "H0")); then = (& $guard "Maelle" 2 "parry") },
+                @{ stance = 3; parries = 20; break = 0; then = (& $guard "Maelle" 3 @("parry", "parry", "fail")) },
+                @{ clear = @("Marked"); stance = 3; parries = 15; statuses = @(, (Plan-Status "E0" "Marked" "H0")); then = $then0 },
+                @{ clear = @("Marked"); stance = 3; parries = 10; then = $then0 },
+                @{ then = $then0 }) } } }
+        "sciel1" { @{
+            text = "Sciel: Focused Foretell, Twilight Slash, Marking Card, Searing Bond, Spectral Sweep"; ap = 9; done = @{ Sciel = 5 }; limit = 65; crits = @("Combo1_Gustave")
+            learn = @("new14_ShadowTargeting", "SearingBond", "SpectralSweep" | ForEach-Object { Plan-Asset "Sciel" $_ })
+            acts = $calm + @((Plan-Skill "Maelle" "Spark"), (Plan-Skill "Sciel" "Foretelling2"), (Plan-Skill "Sciel" "GrimPrediction"), (Plan-Skill "Sciel" "ShadowTargeting"), (Plan-Skill "Sciel" "SearingBond"), (Plan-Skill "Sciel" "SpectralSweep"))
+            prep = @{ Sciel = @(
+                @{ clear = @("Foretell"); then = $then0 },
+                @{ clear = @("Foretell"); statuses = @(, (Plan-Status "E0" "Foretell" "H3" 8 99)); then = $then0 },
+                @{ clear = @("Foretell", "Marked"); then = $then0 },
+                @{ clear = @("Foretell"); statuses = @(, (Plan-Status "E*" "Burn" "H1" 1 9)); then = $then0 },
+                @{ clear = @("Foretell"); then = $then0 }) } } }
+        "sciel2" { @{
+            text = "Sciel: Rush, Intervention, Fortune's Fury in Twilight"; ap = 9; done = @{ Sciel = 5 }; limit = 65
+            learn = @("SpeedUp", "Intervention", "FortunesFury" | ForEach-Object { Plan-Asset "Sciel" $_ })
+            acts = $calm + @((Plan-Skill "Maelle" "Spark"), (Plan-Skill "Sciel" "SpeedUp" "hero:Frey"), (Plan-Skill "Sciel" "GrimPrediction"), (Plan-Skill "Sciel" "Intervention" "hero:Frey"), (Plan-Skill "Sciel" "FortunesFury" "hero:Frey"), (Plan-Skill "Sciel" "FortunesFury" "hero:Maelle"))
+            prep = @{ Sciel = @(
+                @{ then = $then0 },
+                @{ clear = @("Foretell"); statuses = @(, (Plan-Status "E0" "Foretell" "H3" 8 99)); then = $then0 },
+                @{ clear = @("Foretell"); statuses = @(, (Plan-Status "E0" "Foretell" "H3" 8 99)); then = $then0 },
+                @{ cards = @("Sun", "Moon"); then = $then0 },
+                @{ cards = @("Sun", "Moon"); then = $then0 }) } } }
+        "pictos" {
+            $tint = @{ hero = "Frey"; type = "item"; item = "Consumable_Health_Level0"; target = "hero:Lune" }
+            $marked = @{ clear = @("Marked"); statuses = @(, (Plan-Status "E0" "Marked" "H0")); hp = @{ Lune = 30 }; raise = $true }
+            @{
+            text = "the nine pictos"; ap = 5; done = @{ Frey = 5 }; limit = 65; fake = "fail"; items = @{ Consumable_Health_Level0 = 3 }
+            pictos = @{ Frey = @("RewardingMark", "HealingMark", "EnergyBreak", "CleansingTint"); Maelle = @("BootyHunter", "Teamwork", "ManOfParry"); Lune = @("SosShell"); Sciel = @("DeathBombPhysical") }
+            acts = @((Plan-Skill "Frey" "Combo1_Gustave"), (Plan-Skill "Frey" "UnleashCharge"), $tint, (Plan-Skill "Frey" "Combo1_Gustave"), (Plan-Skill "Frey" "Combo1_Gustave"),
+                     (Plan-Skill "Lune" "Immolation"), (Plan-Skill "Sciel" "Foretelling2"),
+                     @{ hero = "Maelle"; type = "attack" }, @{ hero = "Maelle"; type = "attack"; target = "enemy:1" }, @{ hero = "Maelle"; type = "attack" }, @{ hero = "Maelle"; type = "attack" }, @{ hero = "Maelle"; type = "attack" })
+            prep = @{
+                Frey = @($marked, @{ break = 0 },
+                    @{ hp = @{ Lune = 30 }; statuses = @((Plan-Status "H0" "Burn" "E0" 2), (Plan-Status "H1" "Powerless" "E0"), (Plan-Status "H3" "Defenseless" "E0")) },
+                    @{ down = "Sciel" }, $marked)
+                Maelle = @(@{ then = (& $guard "Maelle" 0 "parry") }, @{ kill = 1; then = (& $guard "Maelle" 0 "parry") }, @{ then = (& $guard "Lune" 0 "dodge" @{ Lune = 55 }) },
+                    @{ then = (& $guard "Maelle" 0 "parry") }, @{ then = $then0 }) } } }
+    }
+}
+
+# What such a launch showed. Every effect is looked for, since one that never came on leaves no line of its own.
+function Show-Plan($ev, $turns, $def, $name, $plan) {
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    $who = { param($c) "$c" -replace '^BP_(EnemyBattle_)?|(_Battle)?_C$', '' -replace 'Noah', 'Gustave' }
+    $spots = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
+    $get = { param($n) @(& $ev "`"ev`":`"$n`"") }
+    $good = { param($list) $list.Count -gt 0 -and -not @($list | Where-Object { $_.data.ok -eq $false }).Count }
+    $why = { param($list) $b = @($list | Where-Object { $_.data.ok -eq $false }); if ($b) { " ($($b.Count) failed: $($b[0].data | ConvertTo-Json -Compress))" } }
+    $at = { param($list) if ($list) { " (turn $(@($list | ForEach-Object { $_.turn } | Sort-Object -Unique) -join ', '))" } }
+    Write-Host "   This launch: $($plan.text)"
+    # What the test itself had to do first.
+    foreach ($h in $plan.prep.Keys) { $n = @(& $get "tr_prep" | Where-Object { $_.data.hero -eq $h -and $_.data.has }).Count; & $say ($n -eq $plan.prep[$h].Count) "test: $n of $($plan.prep[$h].Count) prepared turns of $($h -replace 'Frey', 'Gustave') were played" }
+    foreach ($t in "tr_status", "tr_stance", "tr_parries", "tr_card", "tr_item", "tr_learn", "tr_raise", "tr_down") { $b = @(& $get $t | Where-Object { -not $_.data.ok }); if ($b) { & $say $false "test: $t failed $($b.Count) times: $($b[0].data | ConvertTo-Json -Compress)" } }
+    foreach ($b in @(& $get "tr_action_fallback")) { & $say $false "test: $($b.data.hero) could not use $($b.data.secondary) in turn $($b.turn): $($b.data.why)" }
+    foreach ($b in @(& $get "coop_remote_action_invalid")) { & $say $false "test: $(& $who $b.data.hero) could not use $($b.data.secondary) in turn $($b.turn), AP $($b.data.ap) of $($b.data.cost)" }
+    $texts = @(& $get "skill_text" | Where-Object { $_.data.on -and "$($_.data.text)" -match '\.Description$|^picto_' } | ForEach-Object { "$($_.data.text)" -replace '\.Description$|@.*$', '' } | Sort-Object -Unique)
+    $words = { param($list) $miss = @($list | Where-Object { $texts -notcontains $_ }); & $say (-not $miss) "new descriptions: $(@($list).Count - $miss.Count) of $(@($list).Count)$(if ($miss) { ", missing: $($miss -join ', ')" })" }
+    $parry = @(& $get "hs_parry"); $taunt = @(& $get "hs_taunt")
+    switch ($name) {
+        "maelle1" {
+            & $words @("skill_offensive_switch", "skill_spark", "skill_swift_stride", "skill_guard_up", "skill_mezzo_forte", "skill_egide")
+            $e = @(& $get "hs_exposed"); $n = @(& $get "hs_next_hit")
+            & $say ($e -and $n -and @($n | Where-Object { $_.data.critical }).Count -eq $n.Count) "Offensive Switch: target opened $($e.Count) times, the next ally's hit was critical $(@($n | Where-Object { $_.data.critical }).Count) of $($n.Count) times ($(@($n | ForEach-Object { & $who $_.data.by }) -join ', '))"
+            $s = @(& $get "hs_spark_burn"); & $say (& $good $s) "Spark: Burn on a second enemy $($s.Count) times$(if ($s) { ", $(& $who $s[0].data.enemy) $($s[0].data.before) to $($s[0].data.after)" })$(& $why $s)"
+            $s = @(& $get "hs_swift_ap"); & $say ($s -and $s[0].data.after -eq [math]::Min(9, $s[0].data.before + [math]::Max(0, 2 - $s[0].data.game_gave))) "Swift Stride on an ally's Burn: $(if ($s) { "the game gave $($s[0].data.game_gave) AP back, then $($s[0].data.before) to $($s[0].data.after)" } else { 'never' })"
+            $g = @(& $get "tr_action" | Where-Object { $_.data.secondary -eq "GuardUp" }); $sh = @(& $get "hs_shell" | Where-Object { $_.turn -in @($g | ForEach-Object { $_.turn }) })
+            & $say ($sh.Count -eq 4 -and (& $good $sh)) "Guard Up: Shell on $($sh.Count) of 4 heroes, the game itself had reached $(@($sh | Where-Object { $_.data.before -gt 0 }).Count)$(& $why $sh)"
+            $on = @($taunt | Where-Object { $_.data.on -and $_.data.by -eq 1 }); $pick = @(& $get "hs_target")
+            & $say ($on -and $pick -and -not @($pick | Where-Object { $_.data.now -ne 1 }).Count) "   taunt onto Maelle: $($on.Count) times, $($pick.Count) enemy choices sent to Maelle, $(@($pick | Where-Object { $_.data.wanted -ne 1 }).Count) of them wanted another hero"
+            $m = @(& $get "hs_mezzo"); $f = @(& $get "hs_mezzo_forte"); $two = @(& $get "hs_second_turn")
+            & $say (@($m | Where-Object { $_.data.effect }).Count) "Mezzo Forte: all enemies burning and Marked, in Defensive: $(if ($m) { "$($m[0].data.effect), stance $($m[0].data.stance)" } else { 'not used' })"
+            $next = $(if ($m) { $turns | Where-Object { $_.turn -gt $m[0].turn -and -not $_.data.counter } | Select-Object -First 1 })
+            & $say ((& $good $f) -and $next -and $next.data.actor -like "*Maelle*") "   Virtuose $(if ($f) { "stance $($f[0].data.before) to $($f[0].data.after)" } else { 'not given' }), next turn: $(if ($next) { & $who $next.data.actor } else { 'none' })$(& $why $two)"
+            $c = @($parry | Where-Object { $_.data.for -ge 0 }); $h = @(& $get "hs_egide_heal")
+            & $say ($c) "Egide: Maelle parried for $($c.Count) hits aimed at an ally ($(@($c | ForEach-Object { $spots[[int]$_.data.for] }) -join ', ')), $(@($parry).Count) parries in all"
+            & $say (& $good $h) "   each heals that ally: $(@($h | ForEach-Object { "$($spots[[int]$_.data.spot]) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after))" }) -join ', ')$(& $why $h)"
+        }
+        "maelle2" {
+            & $words @("skill_fleuret_fury", "skill_percee", "skill_payback", "skill_momentum_strike")
+            $used = @(& $get "hs_parry_skill"); $dmg = @(& $get "hs_parry_damage")
+            foreach ($x in @("FleuretFury", 5, 0), @("Percee", 10, 2), @("Payback", 20, 4), @("MomentumStrike", 15, 3)) {
+                $u = @($used | Where-Object { $_.data.skill -eq $x[0] -and $_.data.spent -eq $x[1] }); $d = @($dmg | Where-Object { $_.turn -in @($u | ForEach-Object { $_.turn }) })
+                & $say ($u -and (-not $x[2] -or ((& $good $d) -and [math]::Abs($d[0].data.mult / $d[0].data.mult_before - $x[2]) -lt 0.01))) "$($x[0]): spent $($x[1]) parries $($u.Count) times$(if ($x[2]) { ", damage times $(if ($d) { [math]::Round($d[0].data.mult / $d[0].data.mult_before, 2) } else { '?' }) (wanted $($x[2])$(if ($x[2] -ne 4) { ' on top of the game''s double for a Mark' }))" })$(if (-not $u) { @($used | Where-Object { $_.data.skill -eq $x[0] } | ForEach-Object { ' ' + ($_.data | ConvertTo-Json -Compress) }) -join '' })"
+            }
+            $s = @(& $get "hs_fleuret_shields"); & $say (& $good $s) "   Fleuret Fury: Shields for Maelle $(@($s | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')$(& $why $s)"
+            $b = @(& $get "hs_payback_break"); & $say (& $good $b) "   Payback: Break on the target$(if ($b) { ", done by $(if ($b[0].data.by_us) { 'the mod' } else { 'the skill itself' })" })$(& $why $b)"
+            $c = @(& $get "hs_curse"); & $say (& $good $c) "   Momentum Strike: Curse on Maelle$(if ($c) { " for $($c[0].data.after) turns, this one counted" })$(& $why $c)"
+            if ($c) {
+                $dead = @(& $get "tr_death" | Where-Object { $_.data.who -like "*Maelle*" -and $_.turn -gt $c[0].turn } | Select-Object -First 1)
+                $own = $(if ($dead) { @($turns | Where-Object { $_.turn -gt $c[0].turn -and $_.turn -le $dead[0].turn -and $_.data.actor -like "*Maelle*" -and -not $_.data.counter }).Count })
+                & $say ($dead -and $own -eq 2) "   the Curse took Maelle after $(if ($dead) { $own } else { 'more than' }) turns of their own (wanted: 2)"
+            }
+            $no = @($used | Where-Object { $_.data.skill -eq "Percee" -and -not $_.data.marked }); & $say ($no -and -not @($no | Where-Object { $_.data.spent }).Count) "Percee without a Mark: spent nothing $($no.Count) times"
+            $o = @(& $get "hs_parry_burn"); & $say (& $good $o) "Parry in Offensive: Burn on the attacker $($o.Count) times for $(@($parry | Where-Object { $_.data.stance -eq 1 }).Count) parries$(& $why $o)"
+            $s = @(& $get "hs_counter_shield"); & $say (& $good $s) "Counter in Defensive: Shield for an ally $($s.Count) times ($(@($s | ForEach-Object { $spots[[int]$_.data.spot] }) -join ', ')), $(@($parry | Where-Object { $_.data.stance -eq 2 }).Count) parries$(& $why $s)"
+            $v = @($parry | Where-Object { $_.data.stance -eq 3 }); & $say ($v) "Parry in Virtuose: count went to $(@($v | ForEach-Object { $_.data.parries }) -join ', ')"
+            $l = @(& $get "hs_parry_lost"); & $say ($l) "Hit taken: the count was lost $($l.Count) times$(if ($l) { " (was $(@($l | ForEach-Object { $_.data.parries }) -join ', '))" })"
+        }
+        { $_ -like "sciel*" } {
+            $omen = @(& $get "hs_omen"); $plant = @(& $get "hs_foretell"); $pop = @(& $get "hs_foretell_used"); $blow = @(& $get "hs_omen_damage")
+            $after = { param($skill, $list) $o = @($omen | Where-Object { $_.data.skill -eq $skill } | Select-Object -First 1); if ($o) { $end = @($omen | Where-Object { $_.turn -gt $o[0].turn } | Select-Object -First 1); $list | Where-Object { $_.turn -gt $o[0].turn -and (-not $end -or $_.turn -lt $end[0].turn) } } }
+            $rule = { param($skill, $want) $o = @($omen | Where-Object { $_.data.skill -eq $skill }); & $say ($o -and $o[0].data.after -eq $want) "${skill}: brings $(if ($o) { @('nothing', 'Sun', 'Moon')[[int]$o[0].data.after] } else { 'nothing, not used' }) (wanted $(@('', 'Sun', 'Moon')[$want])), the game gave Sun $(if ($o) { $o[0].data.sun_given }) Moon $(if ($o) { $o[0].data.moon_given })" }
+            $planted = { param($skill, $n, $what, $label) $p = @(& $after $skill $plant | Where-Object { $_.data.wanted -eq $n -and $_.data.why -like $what }); & $say (@($p | Where-Object { $_.data.after -gt $_.data.before }).Count) "   $label, $n Foretell: $($p.Count) times$(if ($p) { ", $($p[0].data.before) to $($p[0].data.after) of $($p[0].data.most) $($p[0].data.err)" })" }
+            if ($name -eq "sciel1") {
+                & $words @("skill_focused_foretell", "skill_twilight_slash", "skill_marking_card", "skill_searing_bond", "skill_spectral_sweep")
+                & $rule "Foretelling2" 1; & $planted "Foretelling2" 2 "hit" "ally skill hits on its target"
+                $h = @(& $get "hs_omen_heal"); & $say (@($h | Where-Object { $_.data.after -gt $_.data.before }).Count) "   the ally is healed for it: $($h.Count) times$(if ($h) { ", $(& $who $h[0].data.hero) $([math]::Round($h[0].data.before)) to $([math]::Round($h[0].data.after))" })"
+                & $rule "GrimPrediction" 2
+                $b = @($plant | Where-Object { $_.data.why -like "half*" }); & $say (@($b | Where-Object { $_.data.after -gt $_.data.before }).Count) "   half of the Foretell came back: $(@($b | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')"
+                & $rule "ShadowTargeting" 1; & $planted "ShadowTargeting" 5 "hit" "the hit that uses up its Mark"
+                & $rule "SearingBond" 1; & $planted "SearingBond" 2 "hit" "Fire hits"; & $planted "SearingBond" 2 "burning too" "the other burning enemies"
+                & $rule "SpectralSweep" 1; & $planted "SpectralSweep" 3 "hit" "critical hits"
+            } else {
+                & $words @("skill_sciel_rush", "skill_intervention", "skill_fortunes_fury")
+                $r = @(& $get "hs_rush"); & $say ($r.Count -ge 4 -and (& $good $r)) "Rush: on $($r.Count) of 4 heroes, the game itself had reached $(@($r | Where-Object { $_.data.before -gt 0 }).Count)$(& $why $r)"
+                & $rule "SpeedUp" 1; & $rule "Intervention" 2
+                $i = @(& $get "hs_intervention"); $two = @($blow | Where-Object { $_.data.doubled })
+                & $say ($i -and $i[0].data.ally -like "*Noah*") "Intervention: sent in $(if ($i) { & $who $i[0].data.ally } else { 'nobody' }) (wanted Gustave)"
+                & $say ($two) "   double bonus for the first Foretell they use up: $($two.Count) times"
+                $f = @(& $get "hs_fury"); & $say (& $good $f) "Fortune's Fury in Twilight: $(@($f | ForEach-Object { "$($_.data.class) for $($spots[[int]$_.data.first]) and $($spots[[int]$_.data.second])" }) -join ', ')$(& $why $f)"
+            }
+            $p = @($blow | Where-Object { $_.data.pops })
+            & $say ((& $good $pop) -and $p) "Moon: ally hits used up a Foretell $($pop.Count) times, damage raised $($p.Count) times$(if ($p) { ", times $(@($p | ForEach-Object { [math]::Round($_.data.mult / $_.data.mult_before, 2) } | Sort-Object -Unique) -join ', ')" })$(& $why $pop)"
+            $t = @(& $get "hs_twilight" | Where-Object { $_.data.on }); $tb = @($blow | Where-Object { $_.data.twilight -gt 0 })
+            & $say ($t) "Twilight: came $($t.Count) times$(& $at $t)$(if ($t) { ", bonus $(@($t | ForEach-Object { "$([math]::Round(100 * $_.data.bonus))% (the game says $($_.data.game_says), duration $($_.data.duration))" }) -join ', ')" })"
+            & $say ($tb) "   allies' hits raised by it: $($tb.Count)"
+        }
+        "pictos" {
+            & $words @("RewardingMark", "BootyHunter", "EnergyBreak", "SosShell", "HealingMark", "CleansingTint", "Teamwork", "DeathBombPhysical", "ManOfParry" | ForEach-Object { "picto_$_" })
+            foreach ($e in @(& $get "tr_pictos")) { & $say ($e.data.given -eq $e.data.wanted) "$("$($e.data.hero)" -replace 'Frey', 'Gustave') wears $($e.data.given) of $($e.data.wanted): $($e.data.classes) $($e.data.failed)" }
+            $c = @(& $get "pi_classes"); & $say ($c -and "$($c[0].data | ConvertTo-Json -Compress)" -notmatch '"\?"') "the mod found the effects in the game's table: $(if ($c) { $c[0].data | ConvertTo-Json -Compress } else { 'never read' })"
+            $w = @(& $get "pi_worn"); $n = @($w | ForEach-Object { "$($_.data.pictos)".Split(" ") }).Count; & $say ($n -eq 9) "the mod sees $n of 9 pictos: $(@($w | ForEach-Object { "$(& $who $_.data.hero): $($_.data.pictos)" }) -join '; ')"
+            $ap = @(& $get "pi_ap"); $ally = @(& $get "pi_ally_ap")
+            foreach ($x in @("RewardingMark", "Rewarding Mark", 1), @("BootyHunter", "Dead Energy II", 3), @("EnergyBreak", "Energising Break", 3)) {
+                $a = @($ap | Where-Object { $_.data.picto -eq $x[0] }); $g = @($ally | Where-Object { $a -and $_.turn -eq $a[0].turn })
+                & $say ($a -and $g.Count -ge $x[2] -and -not @($g | Where-Object { -not $_.data.ok -or $_.data.after -ne [math]::Min(9, $_.data.before + 1) }).Count) "$($x[1]): came on $($a.Count) times, 1 AP to $(@($g | ForEach-Object { "$(& $who $_.data.ally) $($_.data.before) to $($_.data.after)" }) -join ', ')"
+            }
+            $s = @(& $get "pi_sos_shell"); $g = @(& $get "hs_shell" | Where-Object { $_.turn -in @($s | ForEach-Object { $_.turn }) }); & $say ($s -and (& $good $g)) "SOS Shell: came on $($s.Count) times, also for $(@($g | ForEach-Object { & $who $_.data.ally }) -join ', ')$(& $why $g)"
+            $m = @(& $get "pi_healing_mark_goes"); $g = @(& $get "pi_healing_mark"); & $say ($m -and (& $good $g)) "Healing Mark: came on $($m.Count) times, healed $(@($g | ForEach-Object { "$(& $who $_.data.ally) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after))" }) -join ', ')$(& $why $g)"
+            $i = @(& $get "pi_item"); $g = @(& $get "pi_cleanse"); $off = @($g | Where-Object { $_.data.gone })
+            & $say (@($i | Where-Object { $_.data.cleanses }).Count -and $off.Count -ge 3 -and -not @($off | Where-Object { $_.data.gone -like "*stayed*" }).Count) "Cleansing Tint: tints used $($i.Count), taken off: $(@($off | ForEach-Object { "$(& $who $_.data.hero) $("$($_.data.gone)" -replace 'BP_BattleBuff_|_C', '')" }) -join ', ')"
+            $d = @(& $get "pi_damage"); $t = @($d | Where-Object { $_.data.why -like "*teamwork*" }); $k = @($d | Where-Object { $_.data.why -like "*counter*" })
+            & $say (@($t | Where-Object { $_.data.why -like "*teamwork 3/3*" }).Count -and @($t | Where-Object { $_.data.why -like "*teamwork 2/3*" }).Count) "Teamwork: $($t.Count) hits, $(@($t | Group-Object { "$($_.data.why)" -replace 'counter ?', '' } | ForEach-Object { "$($_.Name.Trim()): $($_.Count)" }) -join ', ')"
+            $b = @(& $get "pi_death_bomb"); $g = @(& $get "hs_powerful" | Where-Object { $_.turn -in @($b | ForEach-Object { $_.turn }) }); & $say ($b -and $g.Count -ge 3 -and (& $good $g)) "Death Bomb: came on $($b.Count) times, Powerful for $(@($g | ForEach-Object { & $who $_.data.ally }) -join ', ')$(& $why $g)"
+            & $say ($k) "Perilous Parry: counterattacks doubled $($k.Count) times$(if ($k) { ", times $(@($k | ForEach-Object { [math]::Round($_.data.times, 2) } | Sort-Object -Unique) -join ', ') with Teamwork" })"
+            $g = @(@(& $get "pi_parry_gain") + @(& $get "pi_parry_ap")); & $say ($g) "   its own AP for a parry was taken away $($g.Count) times ($(@($g | ForEach-Object { $_.ev -replace 'pi_', '' } | Sort-Object -Unique) -join ', '))"
+        }
+    }
+}
+
 # The co-op effects of the starting skills. One that never came on leaves no line of its own, so each one is looked for.
 function Show-HeroSkills($ev, $turns, $def, $only) {
     if ($only -eq "ap") { Show-Ap $ev; return }
     if ($only -eq "new") { Show-New $ev $turns; return }
     if ($only -eq "solo") { Show-Solo $ev $turns $def; return }
+    if ($plan) { Show-Plan $ev $turns $def $only $plan; return }
     if ($only -and $only -ne "skills") { Show-Mayhem $ev $turns $def $only; return }
     $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
     $name = @{ 0 = "Lune"; 1 = "Maelle"; 2 = "Gustave"; 3 = "Sciel" }
@@ -393,6 +586,7 @@ if ($Reuse) {
     $batch = $Reuse
 }
 New-Item -ItemType Directory -Force $batch | Out-Null
+try { Start-Transcript (Join-Path $batch "output.txt") -Force | Out-Null } catch { }   # what the window said, for the zip
 $peer = $null
 $planned = @{}; $ended = @{}
 $fight = @{}   # launch -> turn -> what happened
@@ -425,7 +619,7 @@ if ($Gauntlet) {
         @{ hero = $_[0]; type = "freeaim"; ap = $_[1] + $_[3]; shots = $_[1]; target = "enemy:0"; parts = $true; then = @{ type = "skill"; skill = $_[2]; combo = $_[4] }; "else" = $poor } })
 }
 if ($HeroSkills) {
-    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 73 }; if (-not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 800 }
+    if (-not $PSBoundParameters.ContainsKey("MaxTurns")) { $MaxTurns = 73 }; if (-not $AllSkills -and -not $PSBoundParameters.ContainsKey("TimeoutSec")) { $TimeoutSec = 800 }
     # Six of Lune's skills, one after the other, Mayhem five times: with four Ice, Fire, Lightning, Earth and Light Stains (Gustave falls just before the last). Thermal Transfer and Mayhem with Ice give Lune a second turn at once. Immolation spends an Ice Stain, and Gustave's next turns fall on the burning enemy.
     # lune_stains below: what she gets at the start of each of her turns, so that every skill has the stain it needs.
     $skillActs = @(@("Frey", "Combo1_Gustave"), @("Frey", "Combo1_Gustave"), @("Lune", "HealingLight", "hero:Maelle"), @("Lune", "Earthquake"), @("Lune", "Immolation"), @("Lune", "ThermalTransfer"), @("Lune", "Thunderfall"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"), @("Lune", "Mayhem"),
@@ -453,10 +647,12 @@ try {
         $hostDir = Join-Path $batch ($stage -replace "client$", "host")
         $rec = Join-Path $hostDir "recording.jsonl"
         # Short launches of -HeroSkills, on the host's side only: Lune's first skill is Mayhem with four Stains of one kind, or ("skills") the other new skills one after another.
-        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap|new|solo)-host$') { $Matches[1] } else { "" })
-        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "new") { 34 } elseif ($only -eq "solo") { 50 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
+        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap|new|solo|maelle1|maelle2|sciel1|sciel2|pictos)-host$') { $Matches[1] } else { "" })
+        $plan = $(if ($only -match '^(maelle|sciel|pictos)') { Get-Plan $only })
+        $limit = $(if ($plan) { $plan.limit } elseif ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "new") { 34 } elseif ($only -eq "solo") { 50 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
         $useActs = $skillActs
-        if ($only -eq "skills") { $useActs = @($skillActs | Where-Object { $_.skill -ne "Mayhem" }) + @(@{ hero = "Lune"; type = "skill"; skill = "Electrify"; combo = @("perfect", "success") }) }
+        if ($plan) { $useActs = $plan.acts }
+        elseif ($only -eq "skills") { $useActs = @($skillActs | Where-Object { $_.skill -ne "Mayhem" }) + @(@{ hero = "Lune"; type = "skill"; skill = "Electrify"; combo = @("perfect", "success") }) }
         elseif ($only -eq "ap") { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Immolation", "ThermalTransfer", "Thunderfall", "Mayhem", "ThermalTransfer", "Electrify" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         elseif ($only -eq "new") {   # Maelle hits the second enemy, so that Wildfire's critical chance shows on more than one
             $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" } | ForEach-Object { $a = @{} + $_; if ($a.hero -eq "Maelle") { $a.target = "enemy:1" }; $a }) +
@@ -464,7 +660,7 @@ try {
         }
         elseif ($only -eq "solo") {   # without F7 and without another player: one boss, Gustave's six later skills, Lune's two starting ones
             $useActs = @($skillActs | Where-Object { $_.hero -notin "Lune", "Frey" }) + @("Immolation", "IceGust", "Immolation", "Immolation", "IceGust", "IceGust" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) +
-                       @("Powerful_Gustave", "MarkingShot_Gustave", "PerfectRecovery_Gustave", "FromFire_Gustave", "StrikeStorm_Gustave", "PerfectBreak_Gustave" | ForEach-Object { @{ hero = "Frey"; type = "skill"; skill = $_; combo = @("perfect", "success") } })
+                       @((Plan-Skill "Frey" "Powerful_Gustave" "hero:Lune"), (Plan-Skill "Frey" "MarkingShot_Gustave"), (Plan-Skill "Frey" "PerfectRecovery_Gustave" "self"), (Plan-Skill "Frey" "FromFire_Gustave"), (Plan-Skill "Frey" "StrikeStorm_Gustave"), (Plan-Skill "Frey" "PerfectBreak_Gustave"))
         }
         elseif ($only) { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Mayhem", "Immolation" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
@@ -499,7 +695,11 @@ try {
             $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Mayhem", "ThermalTransfer" | ForEach-Object { @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" } }); $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(3, 3, 3, 3), @(2, 2, 2, 2), @(4, 4, 4, 4), @(5, 5, 5, 5), @(7, 7, 7, 7)); $sc.light_down = "Frey" }
         if ($only) {
             $asset = { param($n) @{ hero = "Lune"; skill = "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$n.DA_Skill_Lune_$n" } }
-            if ($only -eq "skills") {
+            if ($plan) {
+                foreach ($k in "light_down", "fill_break", "unequip", "learn", "lune_stains", "defense_turns") { $sc.Remove($k) }
+                $sc.hero_ap = $plan.ap; $sc.sure_crits = @($(if ($plan.crits) { $plan.crits } else { "None" })); $sc.break_after = 99   # an enemy breaks only where the plan says so
+                foreach ($k in "learn", "unequip", "prep", "done", "pictos", "items") { if ($plan[$k]) { $sc[$k] = $plan[$k] } }
+            } elseif ($only -eq "skills") {
                 $sc.sure_crits = @("Thunderfall", "Electrify"); $sc.Remove("light_down")
                 $sc.learn = @("HealingLight", "EarthQuake", "Thunderfall", "Electrify", "ThermalTransfer" | ForEach-Object { & $asset $_ })
                 $sc.lune_stains = @(@(5, 5), @(4), @(3), @(5, 5), @(2), @(2))
@@ -539,6 +739,7 @@ try {
             $fake = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @()
                 actions = @(@{ type = "attack" }); defense_turns = $defNow }
             if ($HeroSkills -and -not $boss) { $fake.actions = @($useActs | Where-Object { $_.hero -in "Lune", "Sciel" }) }
+            if ($plan) { $fake.defense_turns = @(, @($(if ($plan.fake) { $plan.fake } else { "dodge" }))) }
             if ($Gauntlet) {
                 $fake.moves_from = $sc.moves_from; $fake.moves_next = $sc.moves_next
                 $fake.moves = @($moveList | ForEach-Object { @{ Lune = $_.Lune; Sciel = $_.Sciel } })
@@ -722,6 +923,7 @@ try {
     $back = (Get-FileHash $dll).Hash -eq $before
     if ($back) { Remove-Item $keep }
 }
+try { Stop-Transcript | Out-Null } catch { }
 $zip = "$batch.zip"
 for ($i = 1; $i -le 10; $i++) {
     try { Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force; break }

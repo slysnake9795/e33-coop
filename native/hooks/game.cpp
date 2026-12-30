@@ -880,7 +880,9 @@ UClass* load_class_path(const std::string& path)
 bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, bool permanent, std::string& err, UObject* source, UObject** made, bool own_turns)
 {
     UClass* cls = ue::find_class_by_short_name(cls_name);
-    if (!cls) if (auto it = g_class_paths.find(cls_name); it != g_class_paths.end()) {
+    if (!cls) if (auto it = std::find_if(g_class_paths.begin(), g_class_paths.end(), [&](const auto& p) {   // the game isn't strict about capitals
+            return std::equal(p.first.begin(), p.first.end(), cls_name.begin(), cls_name.end(), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+        }); it != g_class_paths.end()) {
         cls = load_class_path(it->second);
         log().write("coop_buff_class_loaded", JsonObj().add("class", cls_name).add("path", it->second).add("ok", cls != nullptr));
     }

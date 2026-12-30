@@ -1310,6 +1310,13 @@ void gift_heal(UObject* hero, UObject* by, double share, const char* event) { al
 
 void test_sure_crits(const std::vector<std::string>& skills) { g_sure_crits = skills; }
 
+void test_set_parries(int n)
+{
+    const bool ok = on();
+    if (ok) g.parries = std::clamp(n, 0, kMaxParries);
+    log().write("tr_parries", JsonObj().add("set", n).add("now", g.parries).add("ok", ok), turn());
+}
+
 int parry_count(int& spot)
 {
     static double next = 0;

@@ -138,6 +138,15 @@ struct Scenario {
     std::string light_down;               // hero who falls at the start of the turn in which Lune gets four Light Stains or three Lightning ones (lune_stains: Mayhem, Rebirth), on every instance
     double hero_ap = 0;                   // > 0: AP every hero has at the start of every turn, on every instance (skills that cost a lot)
     std::string fill_break;               // hero: at the start of their turns the break bar of every enemy is full, so that a skill that can break does
+    // What each of a hero's own turns begins with, for skills that need something to be there first: {"Maelle": [{…}, {…}]}, one entry per turn, no
+    // counterattacks. "clear": ["Foretell"] off all enemies; "statuses": [{"unit": "E0" | "E*" | "H1" | "H*", "buff": "Burn", "stacks": 3, "turns": 3,
+    // "source": "H0"}]; "stance": 3 and "parries": 10 for Maelle; "cards": ["Sun", "Moon"] for Sciel; "hp": {"Lune": 30} % of the health;
+    // "down": "Sciel"; "raise": true: the fallen rise first; "break": 0: that enemy's bar is full, and it may break in spite of break_after;
+    // "kill": 1: that enemy has 1 HP left and isn't healed. "then": what counts on every enemy turn until that hero's next turn: {"target": "Lune",
+    // "defend": {"Maelle": ["parry", "fail"], "all": ["dodge"]} (one word per enemy turn), "stance": 1, "hp": {…}}.
+    json::Value prep;
+    json::Value done;                     // {"Maelle": 7}: the test is over when each of these begins one turn more than that
+    std::map<std::string, int> items;     // {"Consumable_Health_Level0": 3}: in the bag before the fight
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
     std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
@@ -170,6 +179,11 @@ struct State {
     double turn_ap = 0;       // PA du héros au début de son tour, comme dans l'instantané envoyé par l'hôte
     std::map<int, int> enemy_free_turns;   // emplacement -> tours joués depuis le dernier bris
     std::string low_hero;                  // hero_low : héros qui prend les coups pendant ce tour ennemi ("" : aucun)
+    std::map<std::string, int> hero_turns; // prep: own turns begun, per hero
+    json::Value then;                      // prep: what counts on the enemies' turns now
+    int then_turns = 0;                    // enemy turns since it began
+    int may_break = -1;                    // prep: spot of the enemy that may break now
+    std::set<int> may_die;                 // prep: spots of the enemies that aren't healed any more
     std::map<int, int> dead_since;         // hero_low : emplacement -> tour où ce héros a été vu mort
     std::map<std::string, size_t> part_shots;   // "parts" : tirs déjà faits par héros
     std::vector<coop::AimPart> aim_parts;  // "parts" : zones touchables au début de la visée
@@ -361,6 +375,9 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.heal_enemies = v["heal_enemies"].as_bool(false);
     s.hero_hp = v["hero_hp"].as_number(0);
     s.hero_ap = v["hero_ap"].as_number(0);
+    s.prep = v["prep"];
+    s.done = v["done"];
+    for (const auto& [item, n] : v["items"].obj) s.items[item] = static_cast<int>(n.as_int(1));
     s.fill_break = v["fill_break"].as_string("");
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
         s.tutorial_hold.push_back({static_cast<int>(v["tutorial_hold"][i]["n"].as_int(1)), v["tutorial_hold"][i]["s"].as_number(20)});
@@ -597,6 +614,11 @@ std::vector<UObject*> resolve_targets(UObject* actor, const Action& a)
     std::sort(heroes.begin(), heroes.end(), [](UObject* x, UObject* y) { return game::spot(x) < game::spot(y); });
     if (a.target == "all_enemies") return alive_e;
     if (a.target == "self") return {actor};
+    if (a.target == "allies") {
+        std::vector<UObject*> out;
+        for (UObject* h : heroes) if (h != actor && !game::is_dead_fast(h)) out.push_back(h);
+        return out;
+    }
     if (a.target.rfind("enemy:", 0) == 0) {
         if (alive_e.empty()) return {};
         return {alive_e[static_cast<size_t>(std::atoi(a.target.c_str() + 6)) % alive_e.size()]};
@@ -745,6 +767,11 @@ void play_action(UObject* actor, const Action* a)
 std::string defense_decision(UObject* attacker, UObject* defender)
 {
     ++g.hit_index;
+    if (const json::Value& plan = g.then["defend"]; plan.is_object()) {
+        const json::Value& own = plan[game::hardcoded_name(defender)];
+        const json::Value& words = own.is_array() ? own : plan["all"];
+        return words.size() ? words[static_cast<size_t>(std::max(1, g.then_turns) - 1) % words.size()].as_string("fail") : "fail";
+    }
     if (g.moves_turn) {
         const auto& now = g.sc.moves[g.move % g.sc.moves.size()];
         const auto it = now.find(game::hardcoded_name(defender));
@@ -810,21 +837,30 @@ void give_pictos(UObject* hero, const char* when)
     if (battle != game::battle_manager()) { battle = game::battle_manager(); done.clear(); }
     if (!done.insert(st).second) return;
     const int known = game::find_picto_classes();
+    // By the class, or by the name that the game's table of effects has for it.
+    auto class_of = [rows = game::passive_rows()](const std::string& name) {
+        auto low = [](std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; };
+        for (const auto& r : rows) if (!r.cls.empty() && low(r.id) == low(name)) return r.cls;
+        return "BP_LU_" + name + "_C";
+    };
+    std::string classes;
     int ok = 0;
     std::string failed;
     std::set<std::string> have;   // déjà donnés par le mod (pictos de l'hôte, chez le client)
     for (auto& b : game::buffs(st)) have.insert(b.cls);
     for (const auto& name : it->second) {
         std::string err;
-        if (have.count("BP_LU_" + name + "_C")) { ++ok; continue; }
+        const std::string cls = class_of(name);
+        if (it->second.size() < 12) classes += (classes.empty() ? "" : " ") + cls;
+        if (have.count(cls)) { ++ok; continue; }
         // 9999 tours, comme le jeu : avec 0, permanent ou pas, ils partaient tous à la fin du premier tour du héros (2026-12-28).
-        if (game::add_buff(st, "BP_LU_" + name + "_C", 1, 9999, true, err)) ++ok;
+        if (game::add_buff(st, cls, 1, 9999, true, err)) ++ok;
         else failed += (failed.empty() ? "" : " ; ") + name + ": " + err;
     }
     g.metrics["pictos_given"] += ok;
     g.metrics["pictos_not_given"] += static_cast<int>(it->second.size()) - ok;
     log().write("tr_pictos", JsonObj().add("hero", it->first).add("when", when).add("known", known).add("wanted", static_cast<int64_t>(it->second.size()))
-                                 .add("given", ok).add("active", static_cast<int64_t>(game::buffs(st).size())).add("failed", failed), g.turn);
+                                 .add("given", ok).add("active", static_cast<int64_t>(game::buffs(st).size())).add("failed", failed).add("classes", classes), g.turn);
 }
 
 // Carte de tutoriel (premier effet de statut jamais vu par la save…) : elle attend un appui et bloque le combat du test.
@@ -926,6 +962,7 @@ void apply_status(const Scenario::Status& k)
 void heal_enemy(UObject* e, bool turn_start)
 {
     if (!g.sc.heal_enemies || g.phase != Phase::Battle || !e || game::is_player(e) || game::is_dead_fast(e)) return;
+    if (g.may_die.count(game::spot(e))) return;
     UObject* st = game::stats(e);
     double times = std::max(1.0, g.sc.enemy_hp_x);
     for (const auto& h : g.sc.hold_hp) {
@@ -944,7 +981,7 @@ void heal_enemy(UObject* e, bool turn_start)
 // bris). Avant : jauge ramenée à zéro au début de chaque tour et juste avant que le jeu essaie de le briser. Ensuite le jeu décide.
 void hold_break_bar(UObject* e, bool own_turn)
 {
-    if (g.sc.break_after <= 0 || g.phase != Phase::Battle || !e || game::is_player(e) || game::is_dead_fast(e)) return;
+    if (g.sc.break_after <= 0 || g.phase != Phase::Battle || !e || game::is_player(e) || game::is_dead_fast(e) || game::spot(e) == g.may_break) return;
     UObject* st = game::stats(e);
     int& played = g.enemy_free_turns[game::spot(e)];
     if (ue::get_bool(st, STR("IsStun"))) {
@@ -958,6 +995,8 @@ void hold_break_bar(UObject* e, bool own_turn)
     if (played < g.sc.break_after && cur > 0) ue::set_int(st, STR("StunBreakBarCurrent"), 0);
 }
 
+void raise_hero(UObject* h, UObject* by);
+
 // hero_low : voir Scenario. Fait par le test, au même tour et de la même façon sur chaque instance, après l'instantané du tour.
 void apply_hero_low(UObject* actor)
 {
@@ -969,11 +1008,8 @@ void apply_hero_low(UObject* actor)
     if (game::is_player(actor)) {
         for (UObject* h : dead) {
             if (g.turn - g.dead_since[game::spot(h)] < 3) continue;
-            // SourceCharacter : composant de statistiques, pas l'acteur. Avec l'acteur, le jeu plante (OnCharacterRevived, 2026-12-29).
-            ue::Call c(game::stats(h), STR("Resurrect"));
-            if (c) c.set_double(STR("HP Amount"), std::max(1.0, std::floor(game::max_hp(h) / 2))).set_object(STR("SourceCharacter"), game::stats(actor)).invoke();
             g.dead_since.erase(game::spot(h));
-            log().write("tr_raise", JsonObj().add("hero", game::hardcoded_name(h)).add("ok", static_cast<bool>(c)), g.turn);
+            raise_hero(h, actor);
         }
         return;
     }
@@ -994,6 +1030,133 @@ void apply_hero_low(UObject* actor)
         g.part_flipped = true;
         log().write("tr_part_flip", JsonObj().add("part", coop::flip_aim_part()), g.turn);
     }
+}
+
+UObject* hero_part(UObject* hero, const char* part)
+{
+    for (UObject* c : ue::get_object_array(hero, STR("BlueprintCreatedComponents")))
+        if (c && game::char_class(c).find(part) != std::string::npos) return c;
+    return nullptr;
+}
+
+void raise_hero(UObject* h, UObject* by)
+{
+    // SourceCharacter : composant de statistiques, pas l'acteur. Avec l'acteur, le jeu plante (OnCharacterRevived, 2026-12-29).
+    ue::Call c(game::stats(h), STR("Resurrect"));
+    if (c) c.set_double(STR("HP Amount"), std::max(1.0, std::floor(game::max_hp(h) / 2))).set_object(STR("SourceCharacter"), game::stats(by)).invoke();
+    log().write("tr_raise", JsonObj().add("hero", game::hardcoded_name(h)).add("ok", static_cast<bool>(c)), g.turn);
+}
+
+void prep_health(const json::Value& hp)
+{
+    for (const auto& [name, pct] : hp.obj)
+        for (UObject* h : game::players()) {
+            if (game::hardcoded_name(h) != name || game::is_dead_fast(h)) continue;
+            const double v = std::max(1.0, std::floor(game::max_hp(h) * pct.as_number(100) / 100.0));
+            ue::set_double(game::stats(h), STR("CurrentHP"), v);
+            log().write("tr_low", JsonObj().add("hero", name).add("hp", v).add("enemy_turn", g.enemy_turns), g.turn);
+        }
+}
+
+void prep_stance(int want)
+{
+    for (UObject* h : game::players()) {
+        UObject* c = game::is_dead_fast(h) ? nullptr : hero_part(h, "StanceMechanic");
+        if (!c) continue;
+        const int64_t before = ue::get_int(c, STR("CurrentStance"), -1);
+        ue::Call sw(c, STR("SwitchStance"));
+        if (sw && before != want) sw.set_int(STR("Stance"), want).set_bool(STR("ResetToNoStanceIfSameStance"), false).set_bool(STR("ShouldPlayVFX"), true).invoke();
+        const int64_t after = ue::get_int(c, STR("CurrentStance"), -1);
+        log().write("tr_stance", JsonObj().add("want", want).add("before", before).add("after", after).add("ok", after == want), g.turn);
+    }
+}
+
+void prep_status(const json::Value& k)
+{
+    const std::string unit = k["unit"].as_string("E0"), cls = "BP_BattleBuff_" + k["buff"].as_string("") + "_C";
+    UObject* source = game::stats(unit_by_key(k["source"].as_string("")));
+    const int stacks = static_cast<int>(k["stacks"].as_int(1)), turns = static_cast<int>(k["turns"].as_int(3));
+    const bool one_by_one = cls.find("Foretell") != std::string::npos;   // as the game does
+    std::vector<UObject*> units;
+    if (unit == "E*") units = game::enemies();
+    else if (unit == "H*") units = game::players();
+    else units = {unit_by_key(unit)};
+    game::find_status_classes();
+    for (UObject* u : units) {
+        if (!u || game::is_dead_fast(u)) continue;
+        UObject* st = game::stats(u);
+        std::string err;
+        bool ok = true;
+        for (int i = 0; ok && i < (one_by_one ? stacks : 1); ++i) {
+            UObject* made = nullptr;
+            ok = game::add_buff(st, cls, one_by_one ? 1 : stacks, turns, false, err, source, &made, true);
+            if (ok && source && made) game::set_buff_source(made, source);
+        }
+        int now = 0;
+        for (const auto& b : game::buffs(st)) if (b.cls == cls) now += std::max(1, b.stacks);
+        log().write("tr_status", JsonObj().add("do", "add").add("unit", game::char_class(u)).add("buff", cls).add("stacks", stacks).add("turns", turns).add("source", k["source"].as_string(""))
+                                     .add("now", now).add("ok", ok).add("err", err), g.turn);
+    }
+}
+
+// "prep": see Scenario.
+void apply_prep(UObject* actor, bool counter)
+{
+    if (!g.sc.prep.is_object() || counter) return;
+    game::ModCall mod;
+    if (!game::is_player(actor)) {
+        ++g.then_turns;
+        if (g.then["stance"].is_number()) prep_stance(static_cast<int>(g.then["stance"].as_int()));
+        prep_health(g.then["hp"]);
+        return;
+    }
+    const std::string hero = game::hardcoded_name(actor);
+    const int n = g.hero_turns[hero]++;
+    const json::Value& e = g.sc.prep[hero][static_cast<size_t>(n)];
+    log().write("tr_prep", JsonObj().add("hero", hero).add("n", n + 1).add("has", e.is_object()), g.turn);
+    if (!e.is_object()) return;
+    g.may_break = e["break"].is_number() ? static_cast<int>(e["break"].as_int()) : -1;
+    if (e["raise"].as_bool(false)) for (UObject* h : game::players()) if (game::is_dead_fast(h)) raise_hero(h, actor);
+    for (size_t i = 0; i < e["clear"].size(); ++i) {
+        const std::string cls = "BP_BattleBuff_" + e["clear"][i].as_string("") + "_C";
+        for (UObject* u : game::enemies())
+            for (int round = 0; round < 40; ++round) {   // the list is read anew each time: one that goes may take others with it
+                UObject* one = nullptr;
+                for (const auto& b : game::buffs(game::stats(u))) if (b.cls == cls) { one = b.instance; break; }
+                if (!one || !game::remove_buff(game::stats(u), one)) break;
+            }
+    }
+    for (size_t i = 0; i < e["statuses"].size(); ++i) prep_status(e["statuses"][i]);
+    if (e["stance"].is_number()) prep_stance(static_cast<int>(e["stance"].as_int()));
+    if (e["parries"].is_number()) hero_skills::test_set_parries(static_cast<int>(e["parries"].as_int()));
+    for (size_t i = 0; i < e["cards"].size(); ++i) {
+        std::string info;
+        const bool ok = game::add_card(hero_part(actor, "UniqueMechanic_Foretell"), e["cards"][i].as_string("Sun"), info);
+        log().write("tr_card", JsonObj().add("card", e["cards"][i].as_string("Sun")).add("ok", ok).add("info", info), g.turn);
+    }
+    if (e["break"].is_number())
+        if (UObject* u = game::find_unit(false, g.may_break); u && !game::is_dead_fast(u))
+            ue::set_int(game::stats(u), STR("StunBreakBarCurrent"), ue::get_int(game::stats(u), STR("StunBreakBarMax")));
+    if (e["kill"].is_number())
+        if (UObject* u = game::find_unit(false, static_cast<int>(e["kill"].as_int())); u && !game::is_dead_fast(u)) {
+            g.may_die.insert(game::spot(u));
+            ue::set_double(game::stats(u), STR("CurrentHP"), 1);
+        }
+    if (const std::string down = e["down"].as_string(""); !down.empty())
+        for (UObject* h : game::players())
+            if (game::hardcoded_name(h) == down && !game::is_dead_fast(h)) {
+                const bool ok = game::kill_unit(h);
+                log().write("tr_down", JsonObj().add("hero", down).add("ok", ok).add("dead", game::is_dead(h)), g.turn);
+            }
+    prep_health(e["hp"]);
+    if (e["then"].is_object()) { g.then = e["then"]; g.then_turns = 0; }
+}
+
+bool prep_done()
+{
+    if (!g.sc.done.is_object() || g.sc.done.size() == 0) return false;
+    for (const auto& [hero, n] : g.sc.done.obj) if (g.hero_turns[hero] <= n.as_int(0)) return false;
+    return true;
 }
 
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
@@ -1286,7 +1449,9 @@ void subscribe()
                 log().write("tr_hero_place", JsonObj().add("hero", game::hardcoded_name(h)).add("spot", game::spot(h)).add("x", p[0]).add("y", p[1]).add("z", p[2]), g.turn);
             }
         apply_sustain(ch);
+        apply_prep(ch, counter);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
+        if (prep_done()) { finish(true, "everything planned was played"); return; }
         if (g.turn > g.sc.max_turns) { fail("max_turns exceeded"); return; }
         if (g.sc.pause_at_turn > 0 && g.turn == g.sc.pause_at_turn && g.pause_until < 0) {
             ue::Call c(game::controller(), STR("OpenPauseMenu"));
@@ -1309,11 +1474,12 @@ void subscribe()
         // recherchée chaque seconde dans tous les objets du jeu : plantage dans cette recherche au tour 14.
         bus.post_first(fn(game::path::Stats, L"InitBattleGear"), [](HookCtx& ctx, RC::Unreal::UFunction*) { give_pictos(ue::component_owner(ctx.Context), "gear"); });
     }
-    if (!g.sc.target_hero.empty())   // after the mod's own draw (same function), so that the draws stay the same on both sides
+    if (!g.sc.target_hero.empty() || g.sc.prep.is_object())   // after the mod's own draw (same function), so that the draws stay the same on both sides
         bus.post(fn(game::path::Targeting, L"GetRandomAliveHero"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
+            const std::string planned = g.then["target"].as_string("");
             const bool low = g.sc.target_hero == "low";
-            if (g.phase != Phase::Battle || (!low && g.enemy_turns % 2 == 0) || !ue::read_out_object(ctx, f, STR("Output"))) return;
-            const std::string want = low ? g.low_hero : g.sc.target_hero;
+            if (g.phase != Phase::Battle || (planned.empty() && (g.sc.target_hero.empty() || (!low && g.enemy_turns % 2 == 0))) || !ue::read_out_object(ctx, f, STR("Output"))) return;
+            const std::string want = !planned.empty() ? planned : low ? g.low_hero : g.sc.target_hero;
             for (UObject* h : game::players())
                 if (game::hardcoded_name(h) == want && !game::is_dead(h)) {
                     ue::write_out_object(ctx, f, STR("Output"), h);
@@ -2021,6 +2187,11 @@ void tick(float dt)
                     if (!ok) { fail("learn " + skill + ": " + info); return; }
                 }
                 hero_skills::test_sure_crits(g.sc.sure_crits);
+                for (const auto& [item, n] : g.sc.items) {
+                    std::string why;
+                    const bool ok = game::economy_apply("item:" + item, n, why);
+                    log().write("tr_item", JsonObj().add("item", item).add("count", n).add("ok", ok).add("err", why));
+                }
                 if (!g.sc.learn.empty()) ui::skill_texts::log_all();
                 // Same party outside the fight as in it, like a real game: the split between the players goes by it.
                 std::vector<std::string> names;
