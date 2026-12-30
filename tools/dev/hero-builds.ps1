@@ -53,7 +53,7 @@ function Get-Files($root) {
 }
 
 function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 8)) }   # no BOM
-function Soft($until, $n = 1, $timeout = 40) { @{ do = "wait"; until = $until; is = ">=$n"; timeout = $timeout; soft = $true } }
+function Soft($until, $n = 1, $timeout = 15) { @{ do = "wait"; until = $until; is = ">=$n"; timeout = $timeout; soft = $true } }
 function Do-Build($op, $hero, $other = "") { @{ do = "build"; op = $op; character = $hero; other = $other } }
 # What the log of one side says.
 function Show-Bag($log) {

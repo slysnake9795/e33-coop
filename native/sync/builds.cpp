@@ -338,7 +338,13 @@ void check_builds()
     std::vector<std::string> met;   // second player: a hero of the host's seen for the first time
     std::erase_if(foreign, [&](const std::string& n) { return !s.baseline.count(n) && (met.push_back(n), true); });
     accept_all(met, cur);
-    if (!foreign.empty() && by_hand) {
+    // Both heroes with the same item: the game's own functions allow it (build 116 test), so the other hero shows no change then.
+    bool twice = false;
+    for (auto& n : mine)
+        for (auto& [place, item] : cur.at(n).worn)
+            for (auto& [other, b] : cur)
+                if (s.net.owner_of(other) != s.me) for (auto& [p, i] : b.worn) twice = twice || i == item;
+    if ((!foreign.empty() || twice) && by_hand) {
         // The other player's hero, changed in a menu here: undone at once, on both sides alike. Up to build 112 the second player kept such a change
         // on that PC alone.
         std::map<std::string, game::Worn> keep, guests;

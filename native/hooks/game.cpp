@@ -2019,7 +2019,29 @@ bool learn_skill(const std::string& hero, const std::string& asset, std::string&
 // Part of the build? HP and MP change outside the menus, experience and level come from the fights (see below).
 static bool build_leaf(const std::string& path)
 {
-    return path.find("CurrentHP") == std::string::npos && path.find("CurrentMP") == std::string::npos && path != ".CurrentExperience" && path != ".CurrentLevel";
+    return path.find("CurrentHP") == std::string::npos && path.find("CurrentMP") == std::string::npos && path != ".CurrentExperience" && path != ".CurrentLevel"
+        && path.rfind(".CharacterActions#", 0) != 0 && path.rfind(".CharacterActions{", 0) != 0;   // the same for every hero, nobody chooses them; LoadCharacterState drops them
+}
+
+// LoadCharacterState leaves the hero's basic actions (Attack, Defend, Items, Flee...) empty (build 116 test). They come back from the state.
+static void keep_actions(UObject* cd, const std::string& name, FProperty* state_prop, void* state)
+{
+    auto* sp = CastField<FStructProperty>(state_prop);
+    auto* from = sp ? CastField<FMapProperty>(ue::struct_member(sp->GetStruct(), STR("CharacterActions"))) : nullptr;
+    auto* to = CastField<FMapProperty>(ue::prop(cd, STR("CharacterActions")));
+    if (!from || !state) return;
+    auto* sent = from->ContainerPtrToValuePtr<FScriptMap>(state);
+    if (sent->Num() == 0) return;
+    const char* what = "no such field on the hero";
+    if (to) {
+        auto* here = to->ContainerPtrToValuePtr<FScriptMap>(cd);
+        if (here->Num() > 0) return;
+        const bool same = to->GetSize() == from->GetSize() && to->GetKeyProp()->GetSize() == 8 && from->GetKeyProp()->GetSize() == 8
+                       && to->GetValueProp()->GetSize() == from->GetValueProp()->GetSize() && to->GetValueProp()->GetSize() <= 4;
+        if (same) to->CopyCompleteValue(here, sent);
+        what = !same ? "another kind of field" : here->Num() == sent->Num() ? "back" : "not taken";
+    }
+    log().write("coop_build_actions", JsonObj().add("name", name).add("sent", static_cast<int64_t>(sent->Num())).add("result", what));
 }
 
 // What a hero wears, from a saved state: place -> item (EquippedItemsPerSlot). An empty place is left out.
@@ -2157,8 +2179,8 @@ bool slot_call(UObject* cd, const wchar_t* fn, const std::pair<int, int>& place,
     std::memcpy(raw + 4, &index, 4);
     bool placed = false;
     for (const auto& p : fn_params(cd, ue::to_utf8(fn))) {
-        if (p.out) continue;
-        if (p.kind == 's' && p.prop->GetSize() == 8) { c.set_raw(p.name.c_str(), raw); placed = true; }
+        // The place counts as "out" in ReplaceItemInstanceInSlot (passed by reference), and is needed all the same (build 116 test).
+        if (p.kind == 's' && !placed && p.prop->GetSize() == 8) { c.set_raw(p.name.c_str(), raw); placed = true; }
         else if (p.kind == 'o' && item) c.set_object(p.name.c_str(), item);
     }
     return placed && c.invoke();
@@ -2286,6 +2308,7 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
                                                       .add("level_load", level_after).add("xp_load", xp_after));
             }
         }
+        keep_actions(cd, name, p, v);
         dress_all(cd, name, worn_in(p, dst), before);
         reflect::Leaves sent, now;
         uint64_t now_hash = 0;
@@ -2425,8 +2448,11 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
             if (!sk) continue;
             ue::Call c(graph, STR("UnequipSkill"));
             const bool ok = c && c.set_object(STR("SkillID"), sk).invoke();
-            info = ue::short_name(sk) + ", places " + std::to_string(on.size()) + " -> " + std::to_string(ue::get_object_array(graph, STR("EquippedSkills")).size());
-            return ok;
+            const uint64_t was = h;
+            character_build(hero, h);
+            info = ue::short_name(sk) + ", places " + std::to_string(on.size()) + " -> " + std::to_string(ue::get_object_array(graph, STR("EquippedSkills")).size())
+                 + (h != was ? "" : ", but the hero's saved state is the same: " + function_signature(graph, "UnequipSkill"));
+            return ok && h != was;
         }
         info = "no skill equipped";
         return false;
@@ -2471,19 +2497,26 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
     if (op == "stock") {   // eight pictos and four weapons of this hero more in the bag
         std::set<std::string> have;
         for (auto& [n, o] : item_instances()) have.insert(lower(n));
+        const size_t before = have.size();
         int pictos = 0, weapons = 0;
-        for (auto& [n, k] : kinds) {
+        // Pictos of the first act first, the tables also hold unfinished ones.
+        std::vector<std::pair<std::string, int>> order;
+        for (const char* n : {"rewardingmark", "healingmark", "energybreak", "cleansingtint", "teamwork", "sosshell", "bootyhunter", "manofparry"})
+            if (kind(n) == picto) order.emplace_back(n, picto);
+        for (auto& [n, k] : kinds) if (n.find("placeholder") == std::string::npos && n.rfind("absorb", 0) != 0) order.emplace_back(n, k);
+        for (auto& [n, k] : order) {
             const bool fits = k == weapon && n.size() > 2 && n.substr(n.size() - 2) == (hero == "Lune" ? "im" : "am");
             if (have.count(n) || n == "none" || !((k == picto && pictos < 8) || (fits && weapons < 4))) continue;
             std::string err;
             const bool ok = economy_apply("item:" + n, 1, err);
+            have.insert(n);
             (k == picto ? pictos : weapons) += ok;
             info += (info.empty() ? "" : ",") + n + (ok ? "" : "(no)");
         }
         std::set<std::string> now;
         for (auto& [n, o] : item_instances()) now.insert(lower(n));
-        info += "; items that can be worn " + std::to_string(have.size()) + " -> " + std::to_string(now.size());
-        return pictos > 2 && now.size() > have.size();
+        info += "; items that can be worn " + std::to_string(before) + " -> " + std::to_string(now.size());
+        return pictos > 2 && now.size() > before;
     }
     if (op == "report") {   // what a person can change on this hero right now
         reflect::Leaves leaves;
