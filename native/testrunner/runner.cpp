@@ -1470,11 +1470,11 @@ void subscribe()
         if (g.phase != Phase::Battle && !waiting) return;
         if (g.phase == Phase::Explore) {   // combat d'exploration (lancé ici ou par un autre joueur) : on le joue puis on reprend
             const bool caught = g.step < g.sc.explore.size() && g.sc.explore[g.step]["op"].as_string("") == "fight";   // last step: only how it starts counts
-            // {"do":"battle","encounter":"..."}: only that one can be played (a recorded host). A person who walked into another enemy: how it starts is enough.
+            // "encounter":"...": only that fight can be played, and once (a recorded host). A person who walked into another enemy: how it starts is enough.
             const std::string only = g.step < g.sc.explore.size() ? g.sc.explore[g.step]["encounter"].as_string("") : "";
             std::string enc, gid;
             int engage = 0;
-            const bool other = !only.empty() && g.sc.explore[g.step]["do"].as_string("") == "battle" && game::battle_params(enc, gid, engage) && enc != only;
+            const bool other = !only.empty() && game::battle_params(enc, gid, engage) && (enc != only || g.battles > 0);
             if (other) log().write("tr_other_fight", JsonObj().add("here", enc).add("recorded", only));
             if (g.sc.end_on_battle || caught || other) { finish(true, "battle started"); return; }
             g.battle_from_explore = true;
@@ -1805,6 +1805,33 @@ void next_step(const char* why)
     g.step_started = false;
 }
 
+// {"do":"wait","until":..,"exit_key":true}: a person plays. F9 puts their hero in front of the closest way out of the area, to walk the last steps.
+void to_exit_on_key(bool first)
+{
+    static bool was = false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const bool down = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F9) & 0x8000), pressed = down && !was;
+    was = down;
+    UObject* pawn = game::explore_pawn();
+    if ((!first && !pressed) || !pawn || game::in_battle() || game::map_change_in_progress()) return;
+    double me[3]{}, best = 1e18;
+    game::location(pawn, me);
+    const auto pts = game::teleport_points();
+    const game::TeleportPoint* pick = nullptr;
+    for (const auto& t : pts) {
+        const double d = std::hypot(t.box[0] - me[0], t.box[1] - me[1]);
+        log().write("tr_way_out", JsonObj().add("name", t.name).add("row", t.row).add("x", std::round(t.box[0])).add("y", std::round(t.box[1])).add("z", std::round(t.box[2])).add("off", std::round(d)));
+        if (d < best) { best = d; pick = &t; }
+    }
+    if (!pressed || !pick || best < 700) return;
+    const double ux = (me[0] - pick->box[0]) / best, uy = (me[1] - pick->box[1]) / best;
+    const double pos[3] = {pick->box[0] + ux * 700, pick->box[1] + uy * 700, pick->box[2] + 50};
+    const bool ok = game::teleport_pawn(pawn, pos, std::atan2(-uy, -ux) * 180.0 / 3.14159265358979);
+    ++g.metrics["exit_keys"];
+    log().write("tr_exit_key", JsonObj().add("ok", ok).add("point", pick->name).add("off", std::round(best)));
+}
+
 bool world_stable(double need)
 {
     const bool ok = game::controller() && !game::map_change_in_progress() && game::explore_pawn() && !game::in_battle();
@@ -1850,7 +1877,8 @@ void run_explore_step(float dt)
     std::string err;
     if (what == "wait") {
         if (st["until"].is_string()) {
-            if (satisfies(metric(st["until"].as_string()), expect_string(st["is"]))) next_step("condition");
+            if (satisfies(metric(st["until"].as_string()), expect_string(st["is"]))) { next_step("condition"); return; }
+            if (st["exit_key"].as_bool(false)) to_exit_on_key(first);
         } else if (g.step_t >= st["s"].as_number(1)) next_step("time");
     } else if (what == "wait_world") {
         if (world_stable(st["s"].as_number(3))) next_step("world ready");

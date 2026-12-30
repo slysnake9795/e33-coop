@@ -7,7 +7,9 @@
 //    leader. Once it is over the lead goes back to where it was.
 //  - Ropes, climbing holds and grapple points are each player's own: not replayed for the other hero.
 //  - Enemies hunt in both games (-e33freefights=0 turns it off), each the hero of the player who sits there. Who is caught asks the host for that fight, and it starts for both.
-// Still with the leader alone (F8 takes the lead): the ways out of an area. Enemies don't walk the same way on both PCs.
+//  - With -e33freeexits=1 (off until it has been tested) the ways out of an area work for both. Who walks into one takes the lead, and the other
+//    game loads the same area. Not on the world map, where the leader alone moves, and not while the other player is in a scene or a talk.
+// Enemies don't walk the same way on both PCs.
 #include "explore_internal.hpp"
 
 namespace e33::explore::detail::own {
@@ -28,6 +30,7 @@ struct {
     double seen_at = 0;
     double brought_at = -100;
     bool walking = false;
+    double walked_out_at = -100;         // this player's hero went into a way out of the area
 } w;
 
 bool on_world_map()
@@ -110,11 +113,26 @@ bool claim(const char* why)
     return true;
 }
 
-// A change of area that this player began, while the other one had the lead for a moment. Not the one that takes this player along.
+static bool exits_on()
+{
+    static const std::wstring a = cmdline::arg(L"e33freeexits");
+    static const bool v = free_on() && a == L"1";
+    return v;
+}
+
+// Do the ways out of this area work for this player? Off, the hero walks through them (explore_maps.cpp).
+bool may_leave() { return settled_leader() == s.me || (exits_on() && both_on_foot() && !others_in_narrative() && !scene_on_here()); }
+
+void walked_out() { w.walked_out_at = s.now; }
+
+// A change of area that this player began: into a way out on their own feet, or while the other one had the lead for a moment. Not the one that takes
+// this player along, and not one that a scene brings: the leader's game does that one, for both.
 bool claim_area(const std::string& level)
 {
     if (is_pilot()) return true;
-    if (!free_on() || settled_leader() != s.me || level == s.expect_level || (s.last_pilot && s.last_pilot->level == level)) return false;
+    const bool out = exits_on() && s.now - w.walked_out_at < 3.0 && s.now >= w.walked_out_at;
+    if (free_on()) log().write("free_area", JsonObj().add("level", level).add("walked_out", out).add("settled", static_cast<int>(settled_leader())).add("expected", s.expect_level));
+    if (!free_on() || (settled_leader() != s.me && !out) || level == s.expect_level || (s.last_pilot && s.last_pilot->level == level)) return false;
     return claim("area");
 }
 

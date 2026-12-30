@@ -5,8 +5,8 @@
 #           leader's way a moment later and goes in circles when he stands still. Walk, sprint, a fight, the camp and back. Everything is recorded.
 #   joined: the game joins that recording as Lune's player. It must play Lune, walk where she wants (-e33freewalk=1: the real W key, a
 #           walk, standing still, the lead for a moment, brought over when far away), and see Gustave where the leader is.
-# -Hands with -From: only her side, and a person plays her. The recording's Gustave walks, then stands and waits; the recorded fight begins when an
-#   enemy catches her (fakepeer --fight-on-request 1) and plays by itself, then the game closes. Closing it earlier is fine.
+# -Hands with -From: only her side, and a person plays her: items, a fight (the recorded one begins when hers does and plays by itself, once), and the
+#   way out of the area (F9 puts her in front of it). A stand-in Gustave walks behind her. The game closes after she left the area, or earlier by hand.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
 # end, also after an error or Ctrl+C (same way as walk-test.ps1). Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
 param(
@@ -118,8 +118,9 @@ try {
             if ($Hands) {
                 $sc.timeout_s = $TimeoutSec + 60
                 $fight = Select-String -Path $rec -Pattern '"type":"BattleStart".*?"encounter":"([^"]+)"' | Select-Object -First 1 | ForEach-Object { $_.Matches[0].Groups[1].Value }
-                $steps = @($wait, @{ do = "battle"; timeout = $TimeoutSec - 60; encounter = "$fight" }, @{ do = "wait"; s = 6 })
-                $peerArgs += @("--fight-on-request", "1")
+                $sc.launch_args += "-e33freeexits=1"
+                $steps = @($wait, @{ do = "wait"; until = "map_changes_published"; is = ">=1"; timeout = $TimeoutSec - 60; encounter = "$fight"; exit_key = $true }, @{ do = "wait"; s = 2 }, $wait, @{ do = "wait"; s = 6 })   # F9: to the closest way out
+                $peerArgs += @("--fight-on-request", "1", "--walk-along", "1")
             }
         }
         $sc.explore = $steps
@@ -145,7 +146,7 @@ try {
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
             if ($log -and -not $ready) {
                 try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"tr_step"' -Quiet } catch { }
-                if ($ready) { Write-Host "   $(if ($Hands) { 'You are Lune now: click into the game and walk. It closes by itself after the fight.' } else { 'Running. The game closes by itself at the end.' })" }
+                if ($ready) { Write-Host "   $(if ($Hands) { 'You are Lune now: click into the game and walk. F9 puts you in front of the way out. It closes by itself after you left the area.' } else { 'Running. The game closes by itself at the end.' })" }
             }
             # The stand-in only comes once the walk alone is done.
             if ($leader -and $ready -and -not $peer) {
@@ -168,7 +169,7 @@ try {
         if ($Hands) {
             $peerLog = Join-Path $dir "fakepeer.jsonl"
             $asked = @(& $ev '"ev":"coop_battle_request"')
-            Write-Host "   $(if ($asked) { 'OK ' } else { 'BAD' }) an enemy caught Lune while Gustave led, and her game asked yours for the fight: $(if ($asked) { $asked[0].data.enemy } else { 'no' })"
+            Write-Host "   $(if ($asked) { 'OK ' } else { 'BAD' }) Lune got into a fight while Gustave led, and her game asked yours for it: $(if ($asked) { "$($asked[0].data.enemy), $(@{ '0' = 'normal start'; '1' = 'she struck first'; '2' = 'the enemy struck first' }["$($asked[0].data.engage)"])" } else { 'no' })"
             $got = @(& $ev '"ev":"coop_battle_notice_received"')
             Write-Host "   $(if ($got) { 'OK ' } else { 'BAD' }) the answer came: $(if ($got) { $got[0].data.enemy } else { 'no' })"
             $odd = @(& $ev '"ev":"tr_other_fight"')
@@ -177,6 +178,9 @@ try {
             $items = @(& $ev '"ev":"coop_interaction"' | Where-Object { $_.data.actor -like "*Chest*" })
             $sent = if (-not (Test-Path $peerLog)) { "no log" } else { @(Select-String -Path $peerLog -Pattern '"ev":"recv".*"type":"WorldInteract".*Chest').Count }
             Write-Host "       items picked up: $($items.Count), told to your game: $sent"
+            $out = @(& $ev '"ev":"coop_map_change"'); $along = @(Select-String -Path $peerLog -Pattern '"ev":"recv".*"type":"MapChange"' -ErrorAction SilentlyContinue).Count
+            $arrived = @(& $ev '"ev":"coop_map_load_end"' | Where-Object { $out -and $_.ts -gt $out[0].ts })
+            Write-Host "   $(if ($out -and $along -and $arrived) { 'OK ' } else { 'BAD' }) she left the area: $(if ($out) { "to $($out[0].data.level), told to your game: $along, arrived: $([bool]$arrived)" } else { 'no' })"
             Write-Host "       things she touched that did nothing: $(@(& $ev '"ev":"coop_follower_interaction"').Count)"
         }
         $taken = @(& $ev '"ev":"own_taken"')

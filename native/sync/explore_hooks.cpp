@@ -221,6 +221,12 @@ void subscribe()
         bump("intros_finished");
         log().write("coop_intro_finished", JsonObj().add("after_s", s.now - s.intro_since));
     });
+    // A hero walked into a way out of the area: the game calls ChangeMap right after.
+    bus.pre(L"/Game/LevelTools/BP_jRPG_MapTeleportPoint.BP_jRPG_MapTeleportPoint_C:ProcessChangeMap", [](HookCtx& ctx, UFunction*) {
+        if (s.replaying || !s.active || s.ended) return;
+        own::walked_out();
+        log().write("coop_way_out", JsonObj().add("point", ue::short_name(ctx.Context)).add("pilot", is_pilot()));
+    });
     bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_GI_Custom.BP_jRPG_GI_Custom_C:ChangeMap", [](HookCtx&, UFunction*) {
         if (s.replaying || !s.active || s.ended || !sharing() || (!is_pilot() && !own::free_on())) return;   // pas pendant le chargement de l'instantané
         std::string level, tag;

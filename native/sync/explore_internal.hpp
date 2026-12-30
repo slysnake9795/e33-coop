@@ -460,6 +460,8 @@ bool free_on();
 bool walks_free();                                  // not leading, and nothing steers this player's hero
 bool claim(const char* why);                        // this player starts something: takes the lead for it. true: leads
 bool claim_area(const std::string& level);
+bool may_leave();                                   // the ways out of this area work for this player
+void walked_out();                                  // this player's hero just went into one
 bool grants(uint8_t player);                        // host: that player may take the lead now
 bool personal(const std::string& actor);            // ropes, holds, grapple points: not replayed for the other hero
 bool come_for_scene();                              // true: just brought to the leader, wait a moment

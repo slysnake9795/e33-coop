@@ -92,6 +92,7 @@ struct Args {
     std::string snapshot;      // hôte : instantané à envoyer quand l'enregistrement contient un SaveOffer (D12)
     std::string save_out;      // client : où écrire l'instantané reçu
     bool fight_on_request = false;   // host: a person plays the live client. The recorded fight that the client asked for waits until the live one asks
+    bool walk_along = false;   // with fight_on_request: the leader walks the live client's own way some steps behind, also into another area
     bool paced = false;        // hôte : respecter le rythme enregistré (exploration)
     std::string end_mode = "linger";   // hôte, enregistrement fini : "linger" (rester jusqu'au départ du client), "bye", "vanish"
     double end_after = 5;      // délai avant "bye" / "vanish" (s)
@@ -1120,6 +1121,14 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
         if (asked_line == lines.size() || ask_line > asked_line) { log.write("error", JsonObj().add("what", "--fight-on-request: the recording has no fight that the client asked for")); return 1; }
     }
     bool holding = a.fight_on_request;
+    // --walk-along: the recorded walk is left out, and after the recorded fight (its rewards) nothing more is replayed: the person goes on alone with a
+    // leader who walks behind, for as long as the live client stays.
+    size_t last_line = lines.size();
+    if (a.walk_along)
+        for (size_t i = lines.size(); i-- > asked_line;) if (std::holds_alternative<proto::BattleRewards>(lines[i].msg)) last_line = i;
+    auto alone = [&] { return a.walk_along && cursor > last_line; };
+    std::deque<std::pair<double, proto::PilotState>> way;   // where the live client's hero was
+    double along_at = 0;
     uint32_t state_seq = 0;
     double state_t0 = 0, state_at = 0;
     std::optional<proto::PilotState> stood;
@@ -1203,10 +1212,14 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     cursor = lines.size();
                     continue;
                 }
-                if (holding) {
+                if (holding || alone()) {
                     if (auto* pr = std::get_if<proto::PilotRequest>(&m)) {
                         link->send(proto::PilotChange{pr->player});
                         log.write("lead", JsonObj().add("player", static_cast<int>(pr->player)));
+                        continue;
+                    }
+                    if (auto* bs = std::get_if<proto::BattleStart>(&m); bs && bs->battle_id == 0 && !holding) {
+                        log.write("fight_requested_again", JsonObj().add("enemy", bs->world_enemy));   // only one is recorded
                         continue;
                     }
                     if (auto* bs = std::get_if<proto::BattleStart>(&m); bs && bs->battle_id == 0) {
@@ -1222,6 +1235,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
                 if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero (-e33ownheroes=1): nothing waits for that
+                    if (a.walk_along) way.emplace_back(now_s(), *ps);
                     if (++own_states % 100 == 1) log.write("client_position", JsonObj().add("n", own_states).add("hero", ps->chr).add("level", ps->level).add("x", std::round(ps->x)).add("y", std::round(ps->y)));
                     continue;
                 }
@@ -1229,8 +1243,13 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
             }
             // Avancer dans l'enregistrement : envoyer les h2c ; pour un c2h, attendre un message client du même type.
             while (cursor < lines.size()) {
-                if (holding && cursor >= ask_line) break;
+                if ((holding && cursor >= ask_line) || alone()) break;
                 const auto& l = lines[cursor];
+                if (a.walk_along && l.dir == "h2c" && std::holds_alternative<proto::PilotState>(l.msg)) {
+                    if (!stood) stood = std::get<proto::PilotState>(l.msg);
+                    ++cursor;
+                    continue;
+                }
                 if (a.stop_after_turn > 0) {
                     const auto* ts = std::get_if<proto::TurnStart>(&l.msg);
                     if (ts && ts->turn > static_cast<uint32_t>(a.stop_after_turn)) { log.write("replay_stopped", JsonObj().add("turn", ts->turn)); cursor = lines.size(); break; }
@@ -1382,7 +1401,28 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
             }
-            if (holding && cursor >= ask_line && stood && now_s() - state_at > 0.1) {
+            if (a.walk_along && (holding || alone()) && stood && !way.empty() && now_s() - way.back().first < 0.3 && now_s() - along_at > 0.05) {
+                along_at = now_s();
+                const proto::PilotState her = way.back().second;
+                proto::PilotState st = *stood;
+                st.vx = st.vy = st.vz = 0;
+                auto take = [&](const proto::PilotState& p) {
+                    st = p;
+                    st.pilot = stood->pilot; st.chr = stood->chr; st.pawn = stood->pawn;
+                };
+                if (st.level != her.level) { take(her); way.erase(way.begin(), way.end() - 1); log.write("came_along", JsonObj().add("level", her.level)); }
+                while (way.size() > 1 && now_s() - way.front().first > 1.2 && std::hypot(way.front().second.x - her.x, way.front().second.y - her.y) > 200) {
+                    take(way.front().second);
+                    way.pop_front();
+                }
+                while (way.size() > 2 && now_s() - way.front().first > 1.2) {   // she stands or turned back: the old way is of no use any more
+                    if (std::hypot(way.front().second.x - her.x, way.front().second.y - her.y) > 200) break;
+                    way.pop_front();
+                }
+                send_state(st);
+            }
+            if (a.walk_along && client_left && finished_at < 0) finished_at = now_s();
+            if (!a.walk_along && holding && cursor >= ask_line && stood && now_s() - state_at > 0.1) {
                 proto::PilotState st = *stood;
                 st.vx = st.vy = st.vz = 0;
                 send_state(st);
@@ -1504,6 +1544,7 @@ int main(int argc, char** argv)
         else if (k == "--snapshot") a.snapshot = v;
         else if (k == "--save-out") a.save_out = v;
         else if (k == "--paced") a.paced = v == "1";
+        else if (k == "--walk-along") a.walk_along = v == "1";
         else if (k == "--fight-on-request") a.fight_on_request = v == "1";
         else if (k == "--end") a.end_mode = v;
         else if (k == "--end-after") a.end_after = std::atof(v.c_str());
