@@ -162,7 +162,9 @@ void free_tick()
     const auto& p = *s.last_pilot;
     const bool stands = s.now - s.last_pilot_at < 1 && (p.move == 1 || p.move == proto::kMoveUnknown) && !(p.flags & proto::kPilotAttached);
     s.follow_error = off;
-    if (off <= kTooFar || !stands || scene_on_here()) { w.far_since = -1; return; }
+    // The lead that the other player has only for a moment (an item far away, a shot) pulls nobody over (build 112 test: Gustave was brought 69 m to an
+    // item that Lune had picked up).
+    if (off <= kTooFar || !stands || scene_on_here() || settled_leader() == s.me) { w.far_since = -1; return; }
     if (w.far_since < 0) w.far_since = s.now;
     else if (s.now - w.far_since > 1) bring("too far", off);
 }
