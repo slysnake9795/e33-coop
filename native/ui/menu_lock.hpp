@@ -3,7 +3,8 @@
 //  - Q / E go on to one's next own hero, or do nothing. The other's portrait is pale and switched off.
 //  - The hero cards of the team page are pale; choosing one of the other player's does nothing. Not switched off: the host changes the team there.
 //  - A picto that the other player's hero wears is pale and can't be taken.
-// In the hero menus and in the Curator's weapon upgrades in the camp.
+//  - Any other page where something is spent on hero cards (the Curator's Lumina page): the other's cards are pale, switched off, and a click isn't answered.
+// In the hero menus and at the Curator in the camp.
 // Heroes are given out in the mod's own menu only (hero_menu.hpp).
 #pragma once
 

@@ -22,6 +22,7 @@
 #include "../hooks/ue.hpp"
 #include "../sync/builds.hpp"
 #include "../sync/coop.hpp"
+#include "../sync/explore.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
 
@@ -49,6 +50,7 @@ constexpr const char* kTeamCard = "WBP_TeamCard_CharacterStatus_C";
 constexpr const char* kWeaponPage = "WBP_Panel_Weapon_C";
 constexpr const char* kPictoPage = "WBP_Panel_Pictos_C";
 constexpr const char* kPictoRow = "WBP_Panel_PictosElement_C";
+constexpr const char* kCost = "WBP_ResourceQuantity_C";   // "1/1" of something, on what can be bought or upgraded
 constexpr const wchar_t* kSelect = L"SetSelectedCharacter";
 constexpr const wchar_t* kLoadPage = L"BPI_LoadCharacter";
 
@@ -85,9 +87,11 @@ Gate g_gates[] = {
 
 struct Kind {
     std::string name;
-    bool user = false, entries = false, list = false;
+    bool user = false, entries = false, list = false, text = false, button = false;
     std::vector<FProperty*> objects;   // its own fields that may hold a hero
+    std::vector<FProperty*> names;     // and those that may hold a hero's name
 };
+struct Text { UObject* w = nullptr; UObject* parent = nullptr; };   // a text, and the user widget that it is in
 struct Seen { UObject* w = nullptr; const Kind* kind = nullptr; UObject* parent = nullptr; std::string hero; };
 
 std::map<std::string, int> g_counts;
@@ -96,13 +100,17 @@ int g_scans = 0, g_tries = 0;
 bool g_open = false;
 bool g_watch = false;                 // a hero page was open at the last look
 std::map<UClass*, Kind> g_kinds;      // forgotten each time the menus open: the game may have dropped a class in between
-std::set<UObject*> g_pale;            // made pale by the mod; only used again for widgets met in the current look
+std::set<UObject*> g_pale;            // made pale by the mod, also in menus closed since: the game shows the same ones again. Only used for widgets met in the current look
 std::string g_logged;                 // the last state written to the log
 std::set<std::string> g_mapped, g_told_signatures;
 std::map<std::string, UClass*> g_prepared;   // class name -> the class whose functions are taken care of
 std::set<std::wstring> g_hooked;
 std::map<std::string, UObject*> g_data;      // hero -> its data in the game, asked again before each use
 std::map<UObject*, std::string> g_worn;       // picto in the list -> the hero who wears it, from the last look; only compared, never used
+// Pages with a big card per hero that something is spent on (the Curator's Lumina page). The mod doesn't know their names, it goes by what is on them.
+std::map<UObject*, std::string> g_card;       // each part of such a card -> its hero, from the last look; only compared, never used
+std::map<UFunction*, UnrealScriptFunction> g_clicks;   // the cards' answers to a click -> the game's own function
+std::map<UObject*, int> g_other_pages;        // pages without a row of portraits: how often they were looked at (negative: they have such cards)
 std::string g_own;                    // one's own hero shown last
 double g_told = -10;
 double g_called = -10;                // a hero was shown somewhere: worth a look, even if the game says that no menu is open
@@ -130,13 +138,16 @@ const Kind& kind_of(UObject* w)
     k.user = ue::is_a(w, L"UserWidget");
     k.entries = ue::is_a(w, L"DynamicEntryBoxBase");
     k.list = ue::is_a(w, L"ListViewBase");
+    k.text = ue::is_a(w, L"TextBlock");
+    k.button = ue::is_a(w, L"CommonButtonBase") || ue::is_a(w, L"Button");
     for (UStruct* s = cls; blueprint_class(s); s = s->GetSuperStruct()) {
         for (FProperty* p : TFieldRange<FProperty>(s, EFieldIterationFlags::None)) {
-            if (!p || !CastField<FObjectProperty>(p)) continue;
+            const bool name = p && CastField<FNameProperty>(p);
+            if (!p || (!name && !CastField<FObjectProperty>(p))) continue;
             const std::string n = ue::to_utf8(p->GetName());
             // The hero shown before, or the one under the mouse, isn't the one that the widget stands for.
             if (n.find("Last") != std::string::npos || n.find("Preview") != std::string::npos || n.find("Hovered") != std::string::npos) continue;
-            k.objects.push_back(p);
+            (name ? k.names : k.objects).push_back(p);
         }
     }
     return g_kinds.emplace(cls, std::move(k)).first->second;
@@ -158,6 +169,27 @@ std::string hero_of(UObject* o)
 {
     if (!o) return {};
     for (FProperty* p : kind_of(o).objects) if (std::string h = hero_named(*p->ContainerPtrToValuePtr<UObject*>(o)); !h.empty()) return h;
+    return {};
+}
+
+// The hero that a text names, empty if it is any other text.
+std::string hero_in_text(UObject* tb)
+{
+    static UObject* const library = ue::find_object(L"/Script/Engine.Default__KismetTextLibrary");   // part of the engine, never dropped
+    ue::Call get(tb, L"GetText");
+    ue::Call conv(library, L"Conv_TextToString");
+    FProperty* ft = get.param_property(L"ReturnValue");
+    if (!get || !conv || !ft || get.param_size(L"ReturnValue") != conv.param_size(L"InText") || !get.invoke()) return {};
+    conv.set_raw(L"InText", get.param_ptr(L"ReturnValue"));
+    std::string out;
+    if (conv.invoke()) {
+        auto* str = static_cast<FScriptArray*>(conv.param_ptr(L"ReturnValue"));   // an FString: its characters in an array
+        if (str && str->GetData() && str->Num() > 1 && str->Num() < 40) out = ue::to_utf8(std::wstring(static_cast<const wchar_t*>(str->GetData())));
+        if (FProperty* p = conv.param_property(L"ReturnValue")) p->DestroyValue(conv.param_ptr(L"ReturnValue"));
+    }
+    ft->DestroyValue(get.param_ptr(L"ReturnValue"));
+    const auto low = [](std::string t) { for (char& c : t) if (c >= 'A' && c <= 'Z') c += 32; return t; };
+    if (!out.empty()) for (auto& [name, d] : g_data) if (low(out) == low(coop::hero_label(name))) return name;
     return {};
 }
 
@@ -287,6 +319,55 @@ void gate(UObject* context, FFrame& stack, void* result)
     else g_gates[I].orig(context, stack, result);
 }
 
+// A click on a card of g_card, or what its page does with one.
+void card_gate(UObject* context, FFrame& stack, void* result)
+{
+    UFunction* f = stack.Node();
+    const auto it = g_clicks.find(f);
+    if (it == g_clicks.end()) return;   // can't be: only these functions lead here
+    if (!g_card.count(context)) { it->second(context, stack, result); return; }   // the same kind of button somewhere else in the game
+    const std::string name = ue::to_utf8(f->GetName());
+    std::string hero;
+    try {
+        if (lock_on()) {
+            ask_heroes();
+            const auto known = [&](UObject* o) { const auto c = g_card.find(o); return c == g_card.end() ? hero_named(o) : c->second; };
+            hero = known(context);
+            for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::None))
+                if (hero.empty() && p && p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm) && CastField<FObjectProperty>(p) && stack.Locals()) hero = known(*p->ContainerPtrToValuePtr<UObject*>(stack.Locals()));
+        }
+    } catch (...) { hero.clear(); }
+    if (other(hero)) {
+        ++g_counts["blocked"];
+        tell(hero);
+        log().write("menu_lock_blocked", JsonObj().add("hero", hero).add("class", class_name(context)).add("card", true));
+        return;
+    }
+    if (name.find("Progress") != std::string::npos) { it->second(context, stack, result); return; }   // each frame while a key is held
+    log().write("menu_lock_card_click", JsonObj().add("class", class_name(context)).add("function", name).add("hero", hero));
+    builds::on_upgrade_pre();    // what was spent goes to the other player at once, as for a weapon
+    it->second(context, stack, result);
+    builds::on_upgrade_post();
+}
+
+// The class's own answers to its buttons.
+void gate_clicks(UClass* cls)
+{
+    std::string got;
+    for (UStruct* c = cls; blueprint_class(c); c = c->GetSuperStruct()) {
+        for (UFunction* f : TFieldRange<UFunction>(c, EFieldIterationFlags::None)) {
+            const std::string n = f ? ue::to_utf8(f->GetName()) : std::string();
+            if (n.rfind("BndEvt__", 0) != 0 || (n.find("Clicked") == std::string::npos && n.find("Progress") == std::string::npos && n.find("Selected") == std::string::npos && n.find("Pressed") == std::string::npos)) continue;
+            if (!f->GetFuncPtr() || f->GetFuncPtr() == &card_gate) continue;
+            if (std::any_of(std::begin(g_gates), std::end(g_gates), [&](const Gate& g) { return n == ue::to_utf8(g.function); })) continue;
+            g_clicks[f] = f->GetFuncPtr();
+            f->SetFuncPtr(&card_gate);
+            got += (got.empty() ? "" : "; ") + n;
+        }
+    }
+    if (!got.empty()) log().write("menu_lock_clicks", JsonObj().add("class", ue::short_name(cls)).add("functions", got));
+}
+
 UFunction* own_function(UClass* cls, const wchar_t* name)
 {
     for (UFunction* f : TFieldRange<UFunction>(cls, EFieldIterationFlags::None)) if (f && f->GetName() == name) return f;
@@ -354,19 +435,20 @@ void scan()
     log().write("menu_lock_scan", JsonObj().add("missing", static_cast<int64_t>(missing.size())).add("found", static_cast<int64_t>(found.size())).add("ms", ms));
 }
 
-void walk(UObject* w, UObject* parent, std::set<UObject*>& done, std::vector<Seen>& out, int depth)
+void walk(UObject* w, UObject* parent, std::set<UObject*>& done, std::vector<Seen>& out, int depth, std::vector<Text>* texts = nullptr)
 {
     if (!w || depth > 60 || out.size() > 6000 || !done.insert(w).second) return;
     const Kind& k = kind_of(w);
     if (k.user) {
         if (wanted_class(k.name)) prepare(w->GetClassPrivate());
         out.push_back({w, &k, parent, hero_of(w)});
-        walk(ue::get_object(ue::get_object(w, L"WidgetTree"), L"RootWidget"), w, done, out, depth + 1);
-    }
-    for (UObject* slot : ue::get_object_array(w, L"Slots")) walk(ue::get_object(slot, L"Content"), w, done, out, depth + 1);
+        walk(ue::get_object(ue::get_object(w, L"WidgetTree"), L"RootWidget"), w, done, out, depth + 1, texts);
+    } else if (texts && k.text) texts->push_back({w, parent});
+    UObject* in = k.user ? w : parent;
+    for (UObject* slot : ue::get_object_array(w, L"Slots")) walk(ue::get_object(slot, L"Content"), in, done, out, depth + 1, texts);
     if (k.entries || k.list) {
         ue::Call c(w, k.entries ? L"GetAllEntries" : L"GetDisplayedEntryWidgets");
-        if (c && c.invoke()) for (UObject* e : c.out_object_array(L"ReturnValue")) walk(e, w, done, out, depth + 1);
+        if (c && c.invoke()) for (UObject* e : c.out_object_array(L"ReturnValue")) walk(e, in, done, out, depth + 1, texts);
     }
 }
 
@@ -409,12 +491,154 @@ void write_map(const std::vector<Seen>& seen)
     }
 }
 
+bool at_curator() { return game::in_dialogue() && explore::last_touched().find("Curator") != std::string::npos; }
+
+// The hero cards of a page that isn't one of the known hero menus: hero -> card. Only on a page where something is spent on them (it shows what it
+// costs, or is the Curator's): the choice of who fights a merchant, or whom to talk to in the camp, stays open.
+std::multimap<std::string, UObject*> find_cards(UObject* page, std::vector<Seen>& seen)
+{
+    std::multimap<std::string, UObject*> cards;
+    const std::string cls = class_name(page);
+    const bool curator = at_curator();
+    for (UObject* o = page; o; o = o->GetOuterPrivate()) if (const std::string c = class_name(o); c == kGameMenu || c == kTeamPage) return cards;   // the host changes the team there
+    std::set<UObject*> done;
+    std::vector<Text> texts;
+    seen.clear();
+    walk(page, nullptr, done, seen, 0, &texts);
+    std::map<UObject*, const Seen*> by;
+    bool cost = false;
+    for (auto& s : seen) {
+        by[s.w] = &s;
+        cost = cost || s.kind->name == kCost;
+        if (s.kind->name == kSelector) return cards;
+    }
+    std::map<UObject*, std::set<std::string>> heroes;
+    std::set<UObject*> buttons;
+    std::string how;
+    const auto mark = [&](UObject* w, const std::string& hero) { for (int i = 0; w && i < 60; ++i) { heroes[w].insert(hero); auto it = by.find(w); w = it == by.end() ? nullptr : it->second->parent; } };
+    const auto collect = [&] {
+        for (auto& [w, h] : heroes) {
+            const auto it = by.find(w);
+            if (h.size() != 1 || w == page || it == by.end() || !buttons.count(w)) continue;
+            UObject* up = it->second->parent;
+            if (up && up != page && heroes[up].size() == 1) continue;   // the largest part that is about this hero alone
+            cards.emplace(*h.begin(), w);
+        }
+        return !cards.empty() && cards.begin()->first != cards.rbegin()->first;   // two heroes at least
+    };
+    for (auto& s : seen) {
+        if (!s.kind->button) continue;
+        UObject* w = s.w;
+        for (int i = 0; w && i < 60; ++i) { buttons.insert(w); auto it = by.find(w); w = it == by.end() ? nullptr : it->second->parent; }
+    }
+    for (auto& s : seen) if (!s.hero.empty()) { mark(s.w, s.hero); how = "data"; }
+    if (!collect()) {
+        cards.clear(); heroes.clear();
+        for (auto& s : seen) for (FProperty* p : s.kind->names)
+            if (const std::string n = ue::to_utf8(p->ContainerPtrToValuePtr<FName>(s.w)->ToString()); g_data.count(n)) { mark(s.w, n); how = "name"; }
+        if (!collect()) {
+            cards.clear(); heroes.clear();
+            if (cost || curator) for (auto& t : texts) if (const std::string h = hero_in_text(t.w); !h.empty()) { mark(t.parent, h); how = "text"; }
+            if (!collect()) cards.clear();
+        }
+    }
+    const bool ok = !cards.empty() && (cost || curator) && cls.find("Merchant") == std::string::npos;
+    std::string list;
+    for (auto& [h, w] : cards) list += (list.empty() ? "" : ",") + h + "=" + class_name(w);
+    if (g_told_signatures.insert(cls + "|" + list + (ok ? "+" : "-")).second) {
+        log().write("menu_lock_page", JsonObj().add("class", cls).add("cards", list).add("found_by", how).add("cost", cost).add("curator", curator).add("locked", ok).add("widgets", static_cast<int64_t>(seen.size())).add("texts", static_cast<int64_t>(texts.size())));
+        if (map_wanted()) write_map(seen);
+    }
+    if (!ok) cards.clear();
+    return cards;
+}
+
+bool focused(UObject* w) { return call_bool(w, L"HasKeyboardFocus") || call_bool(w, L"HasFocusedDescendants"); }
+
+void show_card(UObject* card, bool own)
+{
+    set_enabled(card, own);
+    call_floats(card, L"SetRenderOpacity", L"InOpacity", {own ? 1.f : kPale});
+}
+
+// Closes the cards of the other player's heroes. True: one of the open pages has such cards.
+bool look_at_cards(std::vector<UObject*> pages)
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    if (at_curator()) {   // the page may not be of the kind that open_pages() knows
+        static UObject* const tree = ue::find_object(L"/Script/UMG.WidgetTree");
+        std::vector<UObject*> all;
+        UObjectGlobals::FindAllOf(STR("UserWidget"), all);
+        for (UObject* w : all) {
+            if (!w || !w->GetOuterPrivate() || w->GetOuterPrivate()->GetClassPrivate() == tree || std::find(pages.begin(), pages.end(), w) != pages.end()) continue;
+            if (call_bool(w, L"IsInViewport")) pages.push_back(w);
+        }
+    }
+    for (auto it = g_other_pages.begin(); it != g_other_pages.end();) it = std::find(pages.begin(), pages.end(), it->first) == pages.end() ? g_other_pages.erase(it) : std::next(it);
+    bool any = false;
+    std::string greyed, names;
+    std::map<UObject*, std::string> parts;
+    for (UObject* page : pages) {
+        if (!page || !blueprint_class(page->GetClassPrivate())) continue;
+        int& looks = g_other_pages[page];
+        if (looks >= 12 && !at_curator()) continue;   // it has none; a page may fill itself only a moment after it opened
+        std::vector<Seen> seen;
+        const auto cards = find_cards(page, seen);
+        if (cards.empty()) { looks = looks < 0 ? 0 : looks + 1; continue; }
+        looks = -1;
+        any = true;
+        names += (names.empty() ? "" : ",") + class_name(page);
+        std::map<UObject*, UObject*> up;
+        for (auto& s : seen) up[s.w] = s.parent;
+        for (auto& s : seen) {
+            UObject* w = s.w;
+            for (int i = 0; w && i < 60; ++i) {
+                for (auto& [h, c] : cards) if (c == w) parts[s.w] = h;
+                w = up.count(w) ? up[w] : nullptr;
+            }
+            if (parts.count(s.w)) gate_clicks(s.w->GetClassPrivate());
+        }
+        gate_clicks(page->GetClassPrivate());
+        parts.emplace(page, std::string());   // its own answers name the hero, or the card
+        UObject* own = nullptr;
+        std::string own_name;
+        bool on_theirs = false;
+        for (auto& [h, c] : cards) {
+            if (!other(h)) { if (!own) { own = c; own_name = h; } if (g_pale.erase(c)) show_card(c, true); continue; }
+            on_theirs = on_theirs || focused(c);
+            if (g_pale.insert(c).second) ++g_counts["greyed"];
+            show_card(c, false);
+            greyed += (greyed.empty() ? "" : ",") + class_name(c) + ":" + h;
+        }
+        static int tries = 0;
+        if (!on_theirs) tries = 0;
+        if (on_theirs && own && ++tries <= 3) {   // the page begins on its first card: on to one's own
+            for (auto& s : seen) if (s.kind->button && parts.count(s.w) && parts[s.w] == own_name && call_bool(s.w, L"IsVisible")) { own = s.w; break; }
+            ue::Call c(own, L"SetFocus");
+            if (c) c.invoke();
+            log().write("menu_lock_focus", JsonObj().add("to", class_name(own)));
+        }
+    }
+    if (!any) parts.clear();
+    g_card = std::move(parts);
+    if (!any) return false;
+    const std::string state = names + "|" + greyed;
+    if (state == g_logged) return true;
+    g_logged = state;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    log().write("menu_lock", JsonObj().add("pages", names).add("shows", "").add("greyed", greyed).add("cards", true).add("ms", ms));
+    return true;
+}
+
 bool look()
 {
     const auto t0 = std::chrono::steady_clock::now();
     ask_heroes();
     const auto pages = open_pages();
-    if (std::none_of(pages.begin(), pages.end(), [](UObject* p) { return class_name(p) == kGameMenu || class_name(p) == kWeaponPage || in_hero_menu(p); })) return false;
+    const bool curator = at_curator();
+    if (curator && look_at_cards(pages)) return true;   // his weapon page may still count as open behind it
+    if (std::none_of(pages.begin(), pages.end(), [](UObject* p) { return class_name(p) == kGameMenu || class_name(p) == kWeaponPage || in_hero_menu(p); })) return !curator && look_at_cards(pages);
+    g_card.clear();
     std::set<UObject*> done;
     std::vector<Seen> seen;
     std::string page_names;
@@ -494,11 +718,11 @@ void tick(double dt)
     g_next = g_now + kLook;
     const bool on = lock_on();
     if (on) scan();
-    if (!on || (!builds::menu_open() && !g_watch && g_now - g_called > 2.0)) {
-        if (g_open) { g_open = g_watch = false; g_pale.clear(); g_kinds.clear(); g_data.clear(); g_worn.clear(); g_logged.clear(); }
+    if (!on || (!builds::menu_open() && !game::in_dialogue() && !g_watch && g_now - g_called > 2.0)) {
+        if (g_open) { g_open = g_watch = false; g_kinds.clear(); g_data.clear(); g_worn.clear(); g_card.clear(); g_other_pages.clear(); g_logged.clear(); }
         return;
     }
-    if (!g_open) { g_open = true; g_tries = 0; g_kinds.clear(); g_pale.clear(); }
+    if (!g_open) { g_open = true; g_tries = 0; g_kinds.clear(); }
     g_watch = look();
 }
 

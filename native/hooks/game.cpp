@@ -2478,6 +2478,8 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
             break;
         }
         std::string err;
+        if (economy_apply("item:Consumable_LuminaPoint", 5, err)) info += ",Consumable_LuminaPoint";
+        else info += "; Colour of Lumina: " + err;
         if (!economy_apply("gold", 20000, err)) info += "; gold: " + err;
         if (!given) info += "; no materials found, tables looked at: " + std::to_string(tables.size());
         return given > 0;

@@ -741,7 +741,11 @@ learned on that hero stayed learned on that PC (`LoadCharacterState` doesn't tak
    run, so no page begins to show the other. Q / E skip that hero, a card of that hero on the team page and a picto that hero wears aren't answered. The
    undo of D40 stays underneath. (Build 119 sent the page back after it had opened: it flashed, and as the page was still changing, the portrait row went
    back while the picto or weapon page stayed on the other hero.) The Curator's weapon upgrades in the camp are locked the same way (Dan's choice): each
-   player upgrades the weapons of their own heroes, though weapon levels and materials are still shared.
+   player upgrades the weapons of their own heroes, though weapon levels and materials are still shared. His Lumina page too (Dan's choice after build
+   123): points only for one's own heroes, the tints on it stay open to both. The names of that page aren't known, so the mod looks for a page that
+   shows what something costs, or any page of the Curator's, with a card with a button per hero; those of the other player's are pale, switched off, and
+   their clicks aren't answered. Other pages with a choice of heroes (who fights a merchant, whom to talk to) stay open. `menu_lock_page` lists every
+   page with hero cards that was seen, locked or not.
 2. Heroes are given out in one place, the mod's own menu (`native/ui/hero_menu.cpp`, **F5**, outside fights, with the game's menus closed): arrow keys for the
    host, the other player can only look. F6 is gone, and the Coop panel in the pause menu only shows who has whom. So the hero rows used by the
    scenarios `p6_panel*` no longer exist: their row numbers now start at the options.

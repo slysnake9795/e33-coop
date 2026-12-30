@@ -483,6 +483,7 @@ void request_pilot()
 }
 
 bool narrative_active() { return s.local_narr; }
+std::string last_touched() { return sc.touched; }
 
 bool choice_pending() { return s.choice_pending; }
 

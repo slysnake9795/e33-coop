@@ -8,7 +8,7 @@
 #           is undone; the team changed here goes back. Then two beeps: a person opens the menus and tries it on Lune and on Gustave. F9 ends it.
 # With -Menus, shorter, and a person plays both launches: F5 (who plays which hero) as the host and as the second player, and the other player's hero,
 # which has to be grey and closed in the game's own menus. Nothing else is tried. The mod also writes down what the hero menus are made of.
-# With -Curator, the same two launches in the camp, beside the Curator: his weapon upgrades, closed for the other player's hero. With all four heroes, Lune
+# With -Curator, the same two launches in the camp, beside the Curator: his weapon upgrades and his Lumina page, closed for the other player's hero. With all four heroes, Lune
 # is the second player's: he wasn't in the camp with only Gustave and Lune in the team (build 121), and was there with Maelle and Sciel (build 116).
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the end, also
 # after an error or Ctrl+C. Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
@@ -174,12 +174,25 @@ function Show-Menus($log, $leader) {
     # The game's own menus. While the host has Lune, she is the host's own hero and doesn't count.
     $theirs = { param($e) $last = $given | Where-Object { $_.data.character -match "^$other$" -and $_.ts -lt $e.ts } | Select-Object -Last 1; -not $last -or $last.data.player -ne $(if ($leader) { 0 } else { 1 }) }
     if ($Curator) {
-        $at = @(& $ev '"ev":"tr_to_flag"') | Select-Object -Last 1
-        if (-not $at.data.ok) { Write-Host "   TEST the hero was not put beside the Curator, who stands about 25 m further, ahead and to the right ($($at.data.why))" }
-        $up = @(& $hands '"ev":"coop_economy_delta",.*"why":"upgrade"')
-        Write-Host "       weapons upgraded: $($up.Count)$(if ($up) { ' (' + (($up | ForEach-Object { $_.data.parts }) -join '; ') + ')' })"
+        $talks = @(& $hands '"ev":"coop_interaction",.*Curator').Count
+        if (-not $talks) { Write-Host "   TEST nobody talked to the Curator" }
+        $cards = @(& $hands '"ev":"menu_lock",.*"cards":true')
+        $pages = @(& $hands '"ev":"menu_lock_page"')
+        if ($cards) {
+            $grey = @($cards | Where-Object { $_.data.greyed -match ":$other" })
+            & $say $grey.Count "Lumina page: $name was grey ($((($grey | ForEach-Object { $_.data.greyed }) | Sort-Object -Unique) -join '; '))"
+        } else { & $say $false "the mod did not recognize the Lumina page$(if ($pages) { ', it saw: ' + (($pages | ForEach-Object { "$($_.data.class) [$($_.data.cards)]" } | Sort-Object -Unique) -join '; ') }), or it was not opened" }
+        Write-Host "       clicks on ${name}'s card there refused: $(@(& $hands '"ev":"menu_lock_blocked",.*"card":true').Count) times (0 is fine, a grey card may not take the click at all)"
+        $spent = @(& $hands '"ev":"coop_economy_delta"')
+        Write-Host "       spent and sent to the other player: $(if ($spent) { ($spent | ForEach-Object { $_.data.parts }) -join '; ' } else { 'nothing' })"
+        $lum = @(& $hands '"ev":"tr_build_seen"' | Where-Object { @($_.data.now_before | Where-Object { $_.path -match 'LuminaFrom' }).Count })
+        Write-Host "       Lumina points given to: $(if ($lum) { (($lum | ForEach-Object { $_.data.hero }) | Sort-Object -Unique) -join ', ' } else { 'nobody' })"
+        $theirLum = @($lum | Where-Object { $_.data.hero -match "^$other$" })
+        & $say (-not $theirLum.Count) "no Lumina point went to ${name}: $(-not $theirLum.Count)"
+        $sent = @(& $hands '"ev":"coop_build_offer"')
+        Write-Host "       own heroes sent to the other player: $(if ($sent) { (($sent | ForEach-Object { $_.data.names }) | Sort-Object -Unique) -join '; ' } else { 'none' })"
     }
-    $lock = @(& $hands '"ev":"menu_lock",' | Where-Object { & $theirs $_ })
+    $lock = @(& $hands '"ev":"menu_lock",' | Where-Object { -not $_.data.cards -and (& $theirs $_) })
     if (-not $lock) { Write-Host "       no menu of the game was opened, so the grey hero is not tested"; Show-Rest $ev; return }
     $grey = @($lock | Where-Object { $_.data.greyed -match ":$other" })
     & $say $grey.Count "$name was grey in: $((($grey | ForEach-Object { $_.data.pages }) | Sort-Object -Unique) -join '; ')"
@@ -226,7 +239,7 @@ $hands = @{ do = "wait_key"; exit_key = $true; watch = @(if ($Curator) { "Lune",
 if ($Menus) { $PictureEvery = 2 }
 $place = @(@{ do = "to_flag" })
 if ($Curator) { $place = @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, @{ do = "teleport"; pos = @(-3981, 272, 200); yaw = 143 }, @{ do = "wait"; s = 3 },
-    @{ do = "teleport"; pos = @(-4507, 348, 200); yaw = 143 }, @{ do = "wait"; s = 4 }, @{ do = "to_flag"; actor = "BP_Character_Camp_Curator_C" } }   # he is only loaded once a hero is near: up to him in two steps, over ground that was walked in a test
+    @{ do = "teleport"; pos = @(-4507, 348, 200); yaw = 143 }, @{ do = "wait"; s = 3 }, @{ do = "teleport"; pos = @(-5950, 1490, 200); yaw = 122 } }   # he is only loaded once a hero is near: up to him in steps, over ground that was walked in a test; the last one is where a talk with him was started
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
@@ -332,7 +345,7 @@ try {
                 if ($yours) {
                     try { [Console]::Beep(900, 300); [Console]::Beep(1200, 500) } catch { }
                     if (-not $leader) { Show-Bag $log.FullName }
-                    if ($Curator) { Write-Host "   YOUR TURN, as $(if ($leader) { 'the host (Gustave)' } else { 'Lune' }). Talk to the Curator, open the weapon upgrades, press Q and E, click a hero that is not yours, upgrade a weapon of your own. Leave, then press F9." }
+                    if ($Curator) { Write-Host "   YOUR TURN, as $(if ($leader) { 'the host (Gustave)' } else { 'Lune' }). Talk to the Curator, open Upgrade Lumina. Click $(if ($leader) { 'Lune, who should be grey' } else { 'Gustave, Maelle and Sciel, who should be grey' }). Give a point to your own hero, upgrade one tint, leave. Then his weapon page, press Q and E. Leave, then press F9." }
                     elseif ($Menus -and $leader) { Write-Host "   YOUR TURN, as the host (Gustave). F5: give Lune to yourself and back. Then try to open Lune in the game's menus. Close them, then press F9." }
                     elseif ($Menus) { Write-Host "   YOUR TURN, as Lune. F5: you can only look. Then change something on Lune, and try to open Gustave. Close the menus, then press F9." }
                     else { Write-Host "   YOUR TURN, as Lune: change her points, skills, pictos and weapon, then try the same on Gustave. Close the menus, then press F9." }
