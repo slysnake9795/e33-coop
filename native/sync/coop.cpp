@@ -466,6 +466,7 @@ bool handle_battle_common(Peer& p, proto::Message& m)
         if (cr->battle_id != b.id) return true;
         if (s.role == Role::Host && owner_of_spot(cr->spot) != p.player_id) return true;
         b.combos[{cr->turn, cr->spot, cr->seq}] = *cr;
+        combo_arrived(*cr);
         if (s.role == Role::Host) publish(*cr, &p);
         return true;
     }

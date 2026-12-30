@@ -4,6 +4,39 @@
 
 namespace e33::coop::detail {
 
+namespace {
+
+// The owner's result for an open window of a hero played elsewhere: its press is replayed at the same moment of the window.
+void plan_combo(UObject* timeline, Window& w, const proto::ComboResult& plan, bool received, int64_t waited_ms)
+{
+    auto& b = s.battle;
+    const bool late = w.pending;
+    w.plan = plan;
+    w.pending = false;
+    int64_t late_ms = 0;
+    if (w.plan.success && w.plan.press <= 1000) {
+        const auto at = w.start + std::chrono::microseconds(static_cast<int64_t>(w.duration * w.plan.press * 1000.0));
+        b.presses.push_back({timeline, at});
+        if (late) late_ms = std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - at).count());
+    }
+    if (late) late_ms = std::max(late_ms, waited_ms);
+    if (late_ms > 0 && s.replay_lag_s < 1.0) {
+        s.replay_lag_s = std::min(1.0, s.replay_lag_s + late_ms / 1000.0 + 0.1);
+        bump("replay_lag_raised");
+    }
+    log().write("coop_combo_plan", JsonObj().add("spot", w.spot).add("seq", static_cast<int>(w.seq)).add("success", w.plan.success).add("perfect", w.plan.perfect)
+                                       .add("press", static_cast<int>(w.plan.press)).add("received", received).add("waited_ms", waited_ms)
+                                       .add("during_window", late).add("late_ms", late_ms).add("lag_s", s.replay_lag_s), w.turn);
+}
+
+} // namespace
+
+void combo_arrived(const proto::ComboResult& r)
+{
+    for (auto& [timeline, w] : s.battle.windows)
+        if (w.pending && w.turn == r.turn && w.spot == r.spot && w.seq == r.seq) plan_combo(timeline, w, r, true, 0);
+}
+
 void subscribe()
 {
     using game::path::fn;
@@ -319,6 +352,7 @@ void subscribe()
         w.start = SteadyClock::now();
         w.duration = ue::get_double(ctx.Context, STR("CurrentWindowEndRealTime")) - ue::get_double(ctx.Context, STR("CurrentWindowStartRealTime"));
         w.local = controls(w.spot);
+        w.turn = b.turn;
         if (!w.local) {
             const TurnSpotSeq key{b.turn, w.spot, w.seq};
             const ULONGLONG t0 = GetTickCount64();
@@ -327,20 +361,17 @@ void subscribe()
             // tour bloqué : le propriétaire ne l'a pas jouée), propriétaire qui ne répond plus, combat fini chez l'hôte.
             const bool forced = b.forced.count({b.turn, w.spot}) > 0;
             const bool skip = forced || (s.role == Role::Host && b.unresponsive.count(owner) > 0);
-            const bool got = b.combos.count(key) > 0 ||
-                             (!skip && wait_for("combo", [&] { return b.combos.count(key) > 0 || owner_of_spot(w.spot) != owner || (s.role == Role::Client && b.host_end >= 0); },
-                                                kComboTimeout) &&
-                              b.combos.count(key) > 0);
-            const auto waited_ms = static_cast<int64_t>(GetTickCount64() - t0);
-            if (got) w.plan = b.combos[key];
-            else {
-                bump(skip ? "combo_waits_skipped" : (s.role == Role::Client && b.host_end >= 0) ? "combo_waits_battle_over" : "combo_timeouts");
-                w.plan = proto::ComboResult{b.id, b.turn, static_cast<uint8_t>(w.spot), w.seq, false, false, proto::kNoPress};
+            const proto::ComboResult none{b.id, b.turn, static_cast<uint8_t>(w.spot), w.seq, false, false, proto::kNoPress};
+            const bool over = owner_of_spot(w.spot) != owner || (s.role == Role::Client && b.host_end >= 0);
+            if (b.combos.count(key)) plan_combo(ctx.Context, w, b.combos[key], true, 0);
+            else if (skip || over) {
+                bump(skip ? "combo_waits_skipped" : "combo_waits_battle_over");
+                plan_combo(ctx.Context, w, none, false, 0);
+            } else {   // the owner is still in this window or its result is on its way: no wait here, only at the window's end
+                w.plan = none;
+                w.pending = true;
+                bump("combos_pending");
             }
-            if (w.plan.success && w.plan.press <= 1000)
-                b.presses.push_back({ctx.Context, w.start + std::chrono::microseconds(static_cast<int64_t>(w.duration * w.plan.press * 1000.0))});
-            log().write("coop_combo_plan", JsonObj().add("spot", w.spot).add("seq", static_cast<int>(w.seq)).add("success", w.plan.success).add("perfect", w.plan.perfect)
-                                               .add("press", static_cast<int>(w.plan.press)).add("received", got).add("waited_ms", waited_ms), b.turn);
         }
         b.windows[ctx.Context] = w;
     });
@@ -392,6 +423,22 @@ void subscribe()
     bus.pre(fn(game::path::Timeline, L"OnSkillComboWindowEndReached"), [](HookCtx& ctx, UFunction*) {
         auto it = s.battle.windows.find(ctx.Context);
         if (it == s.battle.windows.end() || it->second.local) return;
+        if (it->second.pending) {   // still no result: now the image has to wait for it
+            auto& b = s.battle;
+            const TurnSpotSeq key{it->second.turn, it->second.spot, it->second.seq};
+            const uint8_t owner = owner_of_spot(it->second.spot);
+            const ULONGLONG t0 = GetTickCount64();
+            // Planned by combo_arrived() while waiting if it comes.
+            wait_for("combo", [&] { return b.combos.count(key) > 0 || owner_of_spot(std::get<1>(key)) != owner || (s.role == Role::Client && b.host_end >= 0); }, kComboTimeout);
+            it = s.battle.windows.find(ctx.Context);   // the wait lets messages in
+            if (it == s.battle.windows.end()) return;
+            const auto waited_ms = static_cast<int64_t>(GetTickCount64() - t0);
+            if (it->second.pending) {
+                const bool got = b.combos.count(key) > 0;
+                if (!got) bump((s.role == Role::Client && b.host_end >= 0) ? "combo_waits_battle_over" : "combo_timeouts");
+                plan_combo(ctx.Context, it->second, got ? b.combos[key] : it->second.plan, got, waited_ms);
+            }
+        }
         Window& w = it->second;
         if (w.plan.success && w.plan.press <= 1000 && !w.pressed) {
             // Appui pas encore rejoué (image trop tardive) : maintenant, avant que la fenêtre ne se ferme.

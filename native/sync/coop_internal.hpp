@@ -108,6 +108,8 @@ struct Window {                                            // fenêtre de QTE of
     bool published = false;
     proto::ComboResult plan;                               // héros d'un autre joueur : résultat de son propriétaire
     bool pressed = false;
+    uint32_t turn = 0;
+    bool pending = false;                                  // the owner's result isn't here yet: planned when it arrives (combo_arrived)
 };
 
 struct Press { UObject* timeline = nullptr; SteadyClock::time_point at; };
@@ -317,7 +319,9 @@ struct State {
     double world_ready_s = 0;
     double next_trigger_try = 0;
     double action_delay_s = 1.5;                           // délai minimal (depuis le début du tour) avant d'exécuter l'action d'un héros d'un autre joueur
-    double replay_lag_s = 1.0;                             // décalage minimal derrière son propriétaire (-e33replaylag) : ses QTE sont connus à temps
+    // How far behind its owner a hero is replayed (-e33replaylag). It was 1.0, so that each QTE result was here before its window opened. Now a result may
+    // come while the window is open, so this only has to cover the network's ups and downs. It grows, up to 1.0, each time a result comes too late.
+    double replay_lag_s = 0.5;
     std::optional<uint64_t> fixed_seed;                    // hôte : -e33seed=N
     std::vector<std::string> draw_filter;                  // diagnostic : -e33draws=none | sous-chaînes
     bool setup_draws = true;                               // -e33setupdraws=0 : ancien comportement (mise en place laissée au jeu)
@@ -576,6 +580,7 @@ void defeat_hide(UObject* modal);
 void defeat_apply(int k, UObject* screen, UObject* modal);
 void defeat_tick();
 void subscribe();
+void combo_arrived(const proto::ComboResult& r);   // a window that is already open here gets its press
 void neutral_steam(bool f7);
 void back_to_neutral(const char* why);
 bool key_pressed(int vk, bool& was_down);
