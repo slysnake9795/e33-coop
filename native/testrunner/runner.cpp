@@ -1713,7 +1713,7 @@ void subscribe()
 //                                         panneau Coop navigable par les fonctions du jeu (row -1 : menu du jeu) ;
 //                                         état lisible par "panel:focused_row", "panel:selected", "panel:menu_focus"…
 //   {"do":"mount","op":"diag|trace|interact|call|move|watch|wait_mount",…}   monture d'Esquie (mount.cpp)
-//   {"do":"follower","op":"dump|scout|watch|walk|release|home"}   the game's own followers (follower_test.hpp)
+//   {"do":"follower","op":"dump|scout|play|show|watch|walk|release|home"}   the game's own followers (follower_test.hpp)
 //   {"do":"request_pilot"} | {"do":"end"}
 // "check" (facultatif, sur toute étape) : {"<compteur>":"<attente>"} vérifié à la fin de l'étape.
 UObject* find_interactable(const std::string& prefix)

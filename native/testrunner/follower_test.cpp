@@ -47,9 +47,12 @@ struct S {
     P3 last{}, end{};
     bool have_last = false;
     int jumps = 0, jumps_hold = 0;
-    bool reached = false;
+    bool reached = false, sprint = false;
+    double top_speed = 0;
     std::vector<std::pair<std::string, UObject*>> known;   // followers in the level: looked up now and then, each look goes through every object of the game
     double known_at = 0;
+    size_t way = 0;                 // "show": the way being tried
+    double way_t = 0;
     std::map<std::string, int> score;   // method -> 0 failed, 1 arrived with jumps, 2 clean
 } s;
 
@@ -90,6 +93,13 @@ std::string pick_hero()
     return any;
 }
 
+// The body the player's pawn shows: tells which hero is being played.
+std::string looks_like(UObject* pawn)
+{
+    UObject* m = ue::get_object(pawn, STR("VisibleMesh"));
+    return m ? ue::short_name(m) : std::string("?");
+}
+
 void look_up()
 {
     s.known.clear();
@@ -110,7 +120,8 @@ void sample(const char* what)
                     .add("speed", std::round(std::hypot(ps.vel[0], ps.vel[1]))).add("hidden", ue::get_bool(f, STR("bHidden")))
                     .add("to_player", std::round(flat({ps.pos[0], ps.pos[1], ps.pos[2]}, mp))).str();
     }
-    log().write("fl_pos", JsonObj().add("what", what).add("stage", s.stage).add("px", std::round(mp[0])).add("py", std::round(mp[1])).add("pz", std::round(mp[2])).raw("followers", list + "]"));
+    log().write("fl_pos", JsonObj().add("what", what).add("stage", s.stage).add("px", std::round(mp[0])).add("py", std::round(mp[1])).add("pz", std::round(mp[2]))
+                               .add("looks_like", looks_like(me)).raw("followers", list + "]"));
 }
 
 // --- What they are made of --------------------------------------------------------------------
@@ -254,10 +265,10 @@ bool here() { return !s.path.empty() && s.level == game::current_level(); }
 
 // --- Steps ------------------------------------------------------------------------------------
 
-bool scout(bool first, float dt, std::string& err)
+bool scout(const json::Value& st, bool first, float dt, std::string& err)
 {
     static const double kTurns[] = {0, 45, -45, 90, -90, 135, -135, 180};
-    constexpr double kFar = 1200, kEnough = 900, kLeast = 400;
+    const double kFar = st["far"].as_number(1200), kEnough = kFar * 0.75, kLeast = 400;
     UObject* me = game::explore_pawn();
     P3 p{};
     if (!where(me, p)) return false;
@@ -293,7 +304,7 @@ bool scout(bool first, float dt, std::string& err)
     if (s.stall_t >= 1.0) { stalled = flat(p, s.stall_from) < 60; s.stall_t = 0; s.stall_from = p; }
     const double got = flat(s.start, s.trail.back());
     const bool scene = game::in_dialogue() || game::playing_cinematic();
-    if (got < kFar && !stalled && !fell && !scene && s.dir_t < 8) return false;
+    if (got < kFar && !stalled && !fell && !scene && s.dir_t < 4.5 + kFar / 350) return false;
     log().write("fl_scout", JsonObj().add("turn", kTurns[s.dir]).add("got", std::round(got)).add("stalled", stalled).add("fell", fell).add("scene", scene).add("s", s.dir_t));
     if (s.path.empty() || got > flat(s.path.front(), s.path.back())) s.path = s.trail;
     put_player_home();
@@ -321,7 +332,74 @@ void finish_walk(const char* why, double back_s)
     if (s.reached) { ++s.counts["reached"]; ++s.counts["reached_" + s.method]; }
     log().write("fl_walk", JsonObj().add("method", s.method).add("hero", s.hero).add("why", why).add("reached", s.reached).add("went_s", s.went_s).add("closest", std::round(s.closest))
                                 .add("path", std::round(flat(s.path.front(), s.path.back()))).add("travelled", std::round(s.travelled)).add("jumps", s.jumps)
-                                .add("jumps_waiting", s.jumps_hold).add("drift_waiting", std::round(s.drift)).add("back_s", back_s).add("to_player", std::round(flat(p, mp))).add("score", score));
+                                .add("jumps_waiting", s.jumps_hold).add("drift_waiting", std::round(s.drift)).add("back_s", back_s).add("to_player", std::round(flat(p, mp))).add("score", score).add("top_speed", std::round(s.top_speed)));
+}
+
+// --- Another hero in the player's place -------------------------------------------------------
+
+// The player becomes another hero, the way the game's own hero change does it (and the co-op follower, explore_follow.cpp).
+bool play(const json::Value& st, bool first, double t)
+{
+    UObject* me = game::explore_pawn();
+    if (first) {
+        const std::string hero = st["hero"].as_string("Lune");   // the party's name: Gustave is Frey here
+        const std::string before = looks_like(me);
+        ue::Call c(me, STR("LoadAndActivateCharacter"));
+        const bool ok = me && c && c.set_fname(STR("CharacterName"), ue::from_utf8(hero).c_str()).set_bool(STR("HasSwitchCharacter"), true).invoke();
+        log().write("fl_play", JsonObj().add("hero", hero).add("called", ok).add("before", before));
+    }
+    if (t < 3) return false;
+    log().write("fl_played", JsonObj().add("looks_like", looks_like(me)));
+    return true;
+}
+
+bool call(UObject* o, const wchar_t* fn)
+{
+    ue::Call c(o, fn);
+    return o && c && c.invoke();
+}
+
+// Is that hero's follower there to be seen? If not, the ways that could bring it, one after the other, until one does.
+bool show(const json::Value& st, bool first, float dt)
+{
+    static const char* kWays[] = {"itself", "refresh", "update", "spawn_all", "active", "appear", "class"};
+    constexpr double kEach = 3;
+    const std::string hero = st["hero"].as_string("Noah");
+    UObject* me = game::explore_pawn();
+    UObject* man = ue::get_object(me, STR("BP_AICompanion_CompanionManager"));
+    if (first) {
+        s.way = 0; s.way_t = 0;
+        ue::Call can(man, STR("CanSpawnCompanions"));
+        const bool asked = man && can && can.invoke();
+        log().write("fl_can_spawn", JsonObj().add("level", game::current_level()).add("manager", man != nullptr).add("asked", asked).add("can", asked && can.out_bool(STR("CanSpawn"))));
+    }
+    s.way_t += dt;
+    if (s.way_t < kEach) return false;
+    UObject* f = follower(hero);
+    const bool seen = f && !ue::get_bool(f, STR("bHidden"));
+    log().write("fl_show", JsonObj().add("hero", hero).add("way", kWays[s.way]).add("there", f != nullptr).add("seen", seen).add("looks_like", looks_like(me)));
+    if (seen) { ++s.counts["shown"]; return true; }
+    if (++s.way >= std::size(kWays)) { ++s.counts["not_shown"]; return true; }
+    s.way_t = 0;
+    const std::string way = kWays[s.way];
+    bool ok = false;
+    if (way == "refresh") ok = call(me, STR("ForceRefreshCharacterAndCompanions"));
+    else if (way == "update") ok = call(man, STR("SpawnAndUpdateCompanions"));
+    else if (way == "spawn_all") {
+        ue::Call on(man, STR("SetCompanionsEnabled"));
+        if (man && on) on.set_bool(STR("Enabled"), true).invoke();
+        ok = call(man, STR("SpawnAllCompanions"));
+    } else if (way == "active") {
+        ue::Call a(f, STR("SetCompanionActive"));
+        ok = f && a && a.set_bool(STR("IsActive"), true).invoke();
+    } else if (way == "appear") ok = f && game::set_pawn_visible(f, true) && call(f, STR("MakeCompanionAppear"));
+    else if (way == "class" && !f) {
+        UObject* cls = ue::find_class_by_short_name("BP_Pawn_AICompanion_" + hero + "_C");
+        ue::Call sp(man, STR("SpawnCompanionFromClass"));
+        ok = cls && man && sp && sp.set_object(STR("Companion Class"), cls).invoke();
+    }
+    log().write("fl_show_try", JsonObj().add("way", way).add("called", ok));
+    return false;
 }
 
 // She joins the path where she is: at the start, and after the game has moved her.
@@ -343,13 +421,18 @@ bool walk(const json::Value& st, bool first, double t, float dt, std::string& er
         if (s.hero.empty()) s.hero = pick_hero();
         s.pawn = s.hero.empty() ? nullptr : follower(s.hero);
         s.stage = 0; s.stage_t = s.went_s = s.travelled = s.drift = s.order_at = 0;
-        s.closest = 1e9; s.at = 0; s.have_last = false; s.jumps = s.jumps_hold = 0; s.reached = false;
+        s.top_speed = 0; s.closest = 1e9; s.at = 0; s.have_last = false; s.jumps = s.jumps_hold = 0; s.reached = false;
         s.check_at = t + 1;
         s.end = s.path.back();
         if (!s.pawn) { log().write("fl_walk", JsonObj().add("method", s.method).add("why", "no follower").add("reached", false)); ++s.counts["no_follower"]; return true; }
         P3 f{};
         if (where(s.pawn, f)) join_path(f);
         if (quiet_level()) mind(s.pawn, false, quiet_level());
+        s.sprint = st["sprint"].as_bool(false);
+        if (s.sprint) {   // the gait first, as for the player's own hero in co-op; the speed reached is in fl_pos
+            const bool set = game::set_pawn_desired_gait(s.pawn, 2), key = game::pawn_sprint_action(s.pawn, true);
+            log().write("fl_sprint", JsonObj().add("gait_set", set).add("action", key).add("gait", game::pawn_gait(s.pawn)).add("desired", game::pawn_gait(s.pawn, true)));
+        }
         look_at(s.start, s.end);
         log().write("fl_walk_start", JsonObj().add("method", s.method).add("hero", s.hero).add("from_player", std::round(flat(f, s.start))));
     }
@@ -381,6 +464,7 @@ bool walk(const json::Value& st, bool first, double t, float dt, std::string& er
     const double left = flat(p, s.end);
     if (s.stage == 0) {
         s.closest = std::min(s.closest, left);
+        if (game::PawnState ps; game::pawn_state(s.pawn, ps)) s.top_speed = std::max(s.top_speed, std::hypot(ps.vel[0], ps.vel[1]));
         if (left <= kReach) { s.reached = true; s.went_s = s.stage_t; }
         if (s.reached || s.stage_t > st["go_s"].as_number(14)) {
             if (!s.reached) s.went_s = s.stage_t;
@@ -403,6 +487,11 @@ bool walk(const json::Value& st, bool first, double t, float dt, std::string& er
             s.travelled += go;
         } else game::move_pawn(s.pawn, dx / d, dy / d, 1.0);
         return false;
+    }
+    if (s.stage == 1 && s.sprint) {
+        s.sprint = false;
+        game::pawn_sprint_action(s.pawn, false);
+        game::set_pawn_desired_gait(s.pawn, 1);
     }
     if (s.stage == 1) {   // left alone at the end: does the game pull her back?
         if (s.reached) s.drift = std::max(s.drift, left);
@@ -446,7 +535,9 @@ bool step(const json::Value& st, bool first, double t, float dt, std::string& er
         if (op != "dump" && !game::map_change_in_progress()) sample(op.c_str());
     }
     if (op == "dump") { dump(); return true; }
-    if (op == "scout") return scout(first, dt, err);
+    if (op == "scout") return scout(st, first, dt, err);
+    if (op == "play") return play(st, first, t);
+    if (op == "show") return show(st, first, dt);
     if (op == "watch") return t >= st["s"].as_number(4);
     if (op == "walk") return walk(st, first, t, dt, err);
     if (op == "release") {

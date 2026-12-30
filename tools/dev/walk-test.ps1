@@ -3,10 +3,13 @@
 # One launch, no second player, nothing to press. Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off.
 # The player walks out and back once. Then Lune walks that same way alone, steered in five different ways, and waits at the end each time.
 # After that: a fight while she is away, the walk again, a change of area and back, the walk again.
+# -AsLune: the player becomes Lune instead. Does Gustave's follower show up, can he be steered, also at a sprint, after a fight and an area change?
+# And can a follower be brought into the camp, where the game has none?
 # The save folder is copied when the game starts and compared at the end: anything that changed is put back.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
+    [switch]$AsLune,
     [int]$TimeoutSec = 1000,
     [int]$PictureEvery = 2,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
@@ -46,7 +49,7 @@ function Get-Files($root) {
 }
 
 $Saves = (Get-Item $Saves).FullName.TrimEnd('\', '/')
-$name = (Get-Date -Format "yyyyMMdd-HHmmss") + "-walk"
+$name = (Get-Date -Format "yyyyMMdd-HHmmss") + $(if ($AsLune) { "-aslune" } else { "-walk" })
 $batch = Join-Path $Work $name
 $safe = Join-Path $Work "$name-saves"   # not in the zip
 New-Item -ItemType Directory -Force $batch | Out-Null
@@ -57,14 +60,30 @@ try {
     Copy-Item $new $dll -Force
     $wait = @{ do = "wait_world"; s = 3; timeout = 120 }
     function Follower($op, $more = @{}) { $h = @{ do = "follower"; op = $op }; foreach ($k in $more.Keys) { $h[$k] = $more[$k] }; $h }
-    $steps = @($wait, (Follower "dump"), (Follower "watch" @{ s = 4 }), (Follower "scout"), (Follower "watch" @{ s = 3 }))
-    foreach ($m in "input", "quiet", "quiet2", "moveto", "place") { $steps += (Follower "walk" @{ method = $m }); $steps += (Follower "watch" @{ s = 2 }) }
-    # The fight, with her away.
-    $steps += (Follower "walk" @{ method = "best"; keep = $true; hold_s = 2 }), (Follower "enemies_on"), @{ do = "world_battle"; timeout = 300 }, $wait
-    $steps += (Follower "release"), (Follower "watch" @{ s = 6 }), (Follower "scout"), (Follower "walk" @{ method = "best" })
-    # Another area and back.
-    $steps += (Follower "enemies_on"), @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 5 })
-    $steps += @{ do = "change_map"; level = "Level_SpringMeadows_Main_V2" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 5 }), (Follower "scout"), (Follower "walk" @{ method = "best" })
+    $camp = @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait
+    $home2 = @{ do = "change_map"; level = "Level_SpringMeadows_Main_V2" }, @{ do = "wait"; s = 5 }, $wait
+    if ($AsLune) {
+        $gustave = (Follower "walk" @{ method = "quiet"; hero = "Noah"; go_s = 20 })
+        $steps = @($wait, (Follower "watch" @{ s = 2 }), (Follower "play" @{ hero = "Lune" }), (Follower "show" @{ hero = "Noah" }), (Follower "dump"), (Follower "watch" @{ s = 4 }))
+        $steps += (Follower "scout" @{ far = 2500 }), (Follower "watch" @{ s = 5 }), $gustave, (Follower "watch" @{ s = 2 }), (Follower "walk" @{ method = "quiet"; hero = "Noah"; sprint = $true; go_s = 20 }), (Follower "watch" @{ s = 2 })
+        # The fight, with him away.
+        $steps += (Follower "walk" @{ method = "quiet"; hero = "Noah"; keep = $true; hold_s = 2; go_s = 20 }), (Follower "enemies_on"), @{ do = "world_battle"; timeout = 300 }, $wait
+        $steps += (Follower "watch" @{ s = 6 }), (Follower "release"), (Follower "show" @{ hero = "Noah" }), (Follower "scout"), $gustave, (Follower "enemies_on")
+        # The camp, then back.
+        $steps += $camp; $steps += (Follower "watch" @{ s = 4 }), (Follower "show" @{ hero = "Noah" }), (Follower "watch" @{ s = 4 })
+        $steps += $home2; $steps += (Follower "watch" @{ s = 4 }), (Follower "show" @{ hero = "Noah" }), (Follower "scout"), $gustave
+        # Gustave again.
+        $steps += (Follower "play" @{ hero = "Frey" }), (Follower "show" @{ hero = "Lune" }), (Follower "walk" @{ method = "quiet"; hero = "Lune"; go_s = 20 })
+    } else {
+        $steps = @($wait, (Follower "dump"), (Follower "watch" @{ s = 4 }), (Follower "scout"), (Follower "watch" @{ s = 3 }))
+        foreach ($m in "input", "quiet", "quiet2", "moveto", "place") { $steps += (Follower "walk" @{ method = $m }); $steps += (Follower "watch" @{ s = 2 }) }
+        # The fight, with her away.
+        $steps += (Follower "walk" @{ method = "best"; keep = $true; hold_s = 2 }), (Follower "enemies_on"), @{ do = "world_battle"; timeout = 300 }, $wait
+        $steps += (Follower "release"), (Follower "watch" @{ s = 6 }), (Follower "scout"), (Follower "walk" @{ method = "best" })
+        # Another area and back.
+        $steps += (Follower "enemies_on"), @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 5 })
+        $steps += @{ do = "change_map"; level = "Level_SpringMeadows_Main_V2" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 5 }), (Follower "scout"), (Follower "walk" @{ method = "best" })
+    }
     $sc = [ordered]@{
         name = "walk_test"; save = "e33coop-test/REPEAT"
         actions = @(@{ type = "attack" }); defense = @("fail"); immortal_heroes = $true; enemy_hp = @(@{ turn = 1; pct = 5 })
@@ -103,9 +122,11 @@ try {
     foreach ($w in @(& $ev '"ev":"fl_walk",')) {
         $d = $w.data
         $text = if ($d.why -eq "no follower") { "no follower there" } elseif ($d.reached) { "arrived after $([Math]::Round($d.went_s, 1)) s" } else { "did not arrive, closest $($d.closest)" }
-        if ($null -ne $d.jumps) { $text += ", jumps $($d.jumps + $d.jumps_waiting), pulled away while waiting $($d.drift_waiting)"; if ($d.why -eq "done") { $text += ", $(if ($d.back_s -ge 0) { 'followed again after ' + [Math]::Round($d.back_s, 1) + ' s' } else { 'did not follow again' })" } }
+        if ($null -ne $d.jumps) { $text += ", top speed $($d.top_speed), jumps $($d.jumps + $d.jumps_waiting), pulled away while waiting $($d.drift_waiting)"; if ($d.why -eq "done") { $text += ", $(if ($d.back_s -ge 0) { 'followed again after ' + [Math]::Round($d.back_s, 1) + ' s' } else { 'did not follow again' })" } }
         Write-Host "$(if ($d.reached) { 'OK ' } else { '   ' }) way '$($d.method)': $text"
     }
+    foreach ($p in @(& $ev '"ev":"fl_played"')) { Write-Host "    the player now looks like: $($p.data.looks_like)" }
+    foreach ($w in @(& $ev '"ev":"fl_show",')) { $d = $w.data; Write-Host "$(if ($d.seen) { 'OK ' } else { '   ' }) follower $($d.hero), way '$($d.way)': $(if ($d.seen) { 'visible' } elseif ($d.there) { 'there but hidden' } else { 'not there' })" }
     $end = @(& $ev '"ev":"tr_result"')
     foreach ($r in $end) { Write-Host "$(if ($r.data.reason -eq 'explore done') { 'OK ' } else { 'BAD' }) the run ended: $($r.data.reason)" }
     if (-not $end) { Write-Host "BAD the run did not reach its end" }
