@@ -16,6 +16,11 @@
 //  - Guard Up: reaches every hero, and enemies that attack one hero attack Maelle until Maelle's next turn;
 //  - Mezzo Forte, in Defensive with every enemy both burning and Marked: Maelle goes to Virtuose and plays again;
 //  - Égide: each parry for an ally heals that ally by 10 %;
+//  - Sciel's last skill decides what the other heroes' skill hits do. Sun: each applies 1 Foretell and heals its hero by 3 % for it; 2 on Focused Foretell's
+//    target, 5 for the hit that uses up Marking Card's Mark, 2 for Fire hits after Searing Bond (on the other burning enemies too), 3 for critical
+//    ones after Spectral Sweep. Moon: each uses up 1 Foretell for 20 % more damage, the first one of the ally that Intervention sends 40 %.
+//    In Twilight all heroes have Sciel's own bonus, up to 100 %;
+//  - Twilight Slash: half of the Foretell it uses up comes back; Sciel's Rush reaches every hero; Fortune's Fury in Twilight: another ally gets it too;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Wildfire, when it spends two Ice or Light Stains: the same, on every enemy it hits. It doesn't add to Immolation's;
 //  - Rockslide, when it spends a Lightning, an Ice and a Fire Stain (Light stands in): the target is Defenseless for three turns;
@@ -40,6 +45,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include "../common/hero_skills.hpp"
 #include "../common/jsonlog.hpp"
 #include "../hooks/game.hpp"
@@ -70,6 +76,8 @@ const char* const kPowerfulStatus = "BP_BattleBuff_Powerful_125_C";   // the gam
 const char* const kGreaterPowerful = "BP_BattleBuff_GreaterPowerful_C";
 const char* const kMarked = "BP_BattleBuff_Marked_C";
 const char* const kCursed = "BP_BattleBuff_Cursed_C";   // the hero dies when it runs out (the game's list of statuses, logs of 2026-12-29)
+const char* const kForetell = "BP_BattleBuff_Foretell_C";
+const char* const kTwilight = "BP_BattleBuff_Foretell_Charge_Twilight_C";
 const char* const kSun = "BP_BattleBuff_Foretell_Charge_Sun_C";
 const char* const kMoon = "BP_BattleBuff_Foretell_Charge_Moon_C";
 
@@ -123,6 +131,17 @@ struct Fight {
     bool curse = false;             // Momentum Strike spent parries
     UObject* sure_break = nullptr;  // the enemy (stats) that Payback is to break
     std::map<UObject*, int> exposed;   // enemies (stats) hit by an Offensive Switch and by no ally since, and the spot of its Maelle
+    int omen = NoOmen;              // what Sciel's last skill brought
+    std::string omen_skill;
+    std::set<UObject*> omen_targets;   // enemies (stats) that it hit
+    std::set<UObject*> sciel_hits;  // the same for the skill that is running
+    bool sun_given = false, moon_given = false;   // cards the game gave Sciel for it
+    std::map<UObject*, int> foretold;   // Foretell on each enemy (stats) when it was chosen
+    std::map<UObject*, std::set<std::string>> had;   // Fortune's Fury: classes of the heroes' statuses then
+    bool twilight = false;          // it was Twilight then
+    bool twilight_shown = false;
+    bool sent = false;              // Intervention: the next hero to play is the one it sends
+    int doubled_for = -1;           // spot of that hero
     bool looked = false;            // classes of this fight found
 };
 Fight g;
@@ -1078,6 +1097,194 @@ void maelle_turn_end()
 
 // ----
 
+// ---- Sciel
+
+UObject* sciel()
+{
+    for (UObject* h : game::players()) if (is(h, "Sciel")) return h;
+    return nullptr;
+}
+
+double foretell_field(UObject* hero, const char* name, double otherwise)
+{
+    UObject* c = component(hero, "UniqueMechanic_Foretell");
+    const std::wstring field = ue::from_utf8(name);
+    FProperty* p = c ? ue::prop(c, field.c_str()) : nullptr;
+    if (!p) return otherwise;
+    if (CastField<FFloatProperty>(p)) return *p->ContainerPtrToValuePtr<float>(c);
+    return CastField<FDoubleProperty>(p) ? ue::get_double(c, field.c_str()) : static_cast<double>(ue::get_int(c, field.c_str()));
+}
+
+bool in_twilight(UObject* hero)
+{
+    if (!hero || game::is_dead_fast(hero)) return false;
+    return cards(game::stats(hero), kTwilight) > 0 || foretell_field(hero, "CurrentTwilightDuration", 0) > 0;
+}
+
+double twilight_bonus(UObject* hero) { return twilight_share(foretell_field(hero, "CurrentTwilighDamageBonusPercent", 0)); }   // the game's own spelling
+
+int plant(UObject* stats, int n, const char* why)
+{
+    UObject* enemy = ue::component_owner(stats);
+    UObject* hero = sciel();
+    if (!enemy || !hero || game::is_dead_fast(enemy) || n <= 0) return 0;
+    game::ModCall mod;
+    game::find_status_classes();
+    const int before = cards(stats, kForetell);
+    const double most = foretell_field(hero, "MaxForetellOnSingleEnemy", kForetellMost) * (in_twilight(hero) ? foretell_field(hero, "TwilightMaxForetellMultiplier", 2) : 1);
+    std::string err;
+    for (int i = 0; i < n && before + i < most; ++i)   // one by one, as the game does
+        if (!game::add_buff(stats, kForetell, 1, kForetellTurns, false, err, game::stats(hero), nullptr, true)) break;
+    const int after = cards(stats, kForetell);
+    log().write("hs_foretell", JsonObj().add("enemy", game::char_class(enemy)).add("spot", game::spot(enemy)).add("why", why).add("wanted", n).add("before", before).add("after", after).add("most", most).add("err", err), turn());
+    return std::max(0, after - before);
+}
+
+bool pop_one(UObject* stats)
+{
+    const int before = cards(stats, kForetell);
+    for (const auto& b : game::buffs(stats)) {
+        if (b.cls != kForetell) continue;
+        game::ModCall mod;
+        if (b.stacks > 1) {
+            auto now = [&] { return static_cast<int>(ue::get_int(b.instance, STR("StackCount"))); };
+            ue::Call c(b.instance, STR("ChangeStackCount"));   // the game's own way, which also updates the number shown
+            if (c) c.set_first_int(b.stacks - 1), c.invoke();
+            if (now() != b.stacks - 1) ue::set_int(b.instance, STR("StackCount"), b.stacks - 1);
+        } else game::remove_buff(stats, b.instance);
+        break;
+    }
+    const int after = cards(stats, kForetell);
+    log().write("hs_foretell_used", JsonObj().add("spot", game::spot(ue::component_owner(stats))).add("before", before).add("after", after).add("ok", after == before - 1), turn());
+    return after < before;
+}
+
+// A hero's hit on an enemy that is being dealt: what it is raised by. The builder gets its own number back afterwards, since the game may use one for several hits.
+struct Blow { UObject* target; UObject* builder; double had; bool pops; bool doubled; bool marked; };
+std::vector<Blow> g_blows;
+
+void before_blow(UObject* stats, UObject* builder, UObject* hero)
+{
+    Blow b{stats, builder, ue::get_double(builder, STR("FinalDamageMultiplier")), false, false, has_mark(stats)};
+    UObject* she = sciel();
+    const bool skill_hit = !g.skill.empty() && game::spot(hero) == g.actor;
+    double times = 1, twilight = 0;
+    if (g.omen == Moon && skill_hit && cards(stats, kForetell) > 0) {
+        b.pops = true;
+        b.doubled = g.doubled_for == g.actor;
+        times += kOmenDamage * (b.doubled ? kInterventionTimes : 1);
+    }
+    if (in_twilight(she)) { twilight = twilight_bonus(she); times *= 1 + twilight; }
+    if (times != 1 && b.had > 0) {
+        ue::set_double(builder, STR("FinalDamageMultiplier"), b.had * times);
+        log().write("hs_omen_damage", JsonObj().add("by", game::char_class(hero)).add("mult_before", b.had).add("mult", ue::get_double(builder, STR("FinalDamageMultiplier"))).add("pops", b.pops).add("doubled", b.doubled).add("twilight", twilight), turn());
+    }
+    g_blows.push_back(b);
+}
+
+void omen_heal(UObject* hero, int planted)
+{
+    if (planted <= 0 || game::is_dead_fast(hero)) return;
+    const bool was = g.sharing;
+    g.sharing = true;   // not a heal of the skill itself
+    {
+        game::ModCall mod;
+        UObject* st = game::stats(hero);
+        const double max = game::max_hp(hero), before = ue::get_double(st, STR("CurrentHP")), amount = kOmenHeal * planted * max;
+        ue::Call c(st, STR("RecoverHP"));
+        if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), game::stats(sciel())).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+        log().write("hs_omen_heal", JsonObj().add("hero", game::char_class(hero)).add("spot", game::spot(hero)).add("amount", amount).add("before", before).add("after", ue::get_double(st, STR("CurrentHP"))).add("max", max), turn());
+    }
+    g.sharing = was;
+}
+
+void after_blow(const Blow& b, UObject* damages, bool hit)
+{
+    if (b.had > 0) ue::set_double(b.builder, STR("FinalDamageMultiplier"), b.had);
+    UObject* hero = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
+    if (!hit || !hero || !game::is_player(hero)) return;
+    if (b.pops && pop_one(b.target) && b.doubled) g.doubled_for = -1;
+    if (g.omen != Sun) return;
+    const bool skill_hit = !g.skill.empty() && game::spot(hero) == g.actor, fire = ue::get_int(damages, STR("FinalAttackElement")) == Fire;
+    const int n = omen_plants(g.omen_skill, skill_hit, g.omen_targets.count(b.target) > 0, b.marked && !has_mark(b.target), fire, ue::get_bool(damages, STR("IsCriticalHit")));
+    int planted = plant(b.target, n, "hit");
+    if (g.omen_skill == kSearingBond && skill_hit && fire)
+        for (UObject* e : game::enemies())
+            if (UObject* st = game::stats(e); st != b.target && !game::is_dead_fast(e) && burning(st)) planted += plant(st, kFirePlants, "burning too");
+    omen_heal(hero, planted);
+}
+
+void show_twilight()
+{
+    UObject* she = sciel();
+    const bool now = in_twilight(she);
+    if (now == g.twilight_shown) return;
+    g.twilight_shown = now;
+    const double bonus = now ? twilight_bonus(she) : 0;
+    log().write("hs_twilight", JsonObj().add("on", now).add("bonus", bonus).add("game_says", foretell_field(she, "CurrentTwilighDamageBonusPercent", -1)).add("duration", foretell_field(she, "CurrentTwilightDuration", -1)), turn());
+    if (now) ui::toast("twilight_start", {std::to_string(std::lround(100 * bonus))}, 5);
+}
+
+void sciel_begins(UObject* she)
+{
+    g.sciel_hits.clear();
+    g.foretold.clear();
+    g.had.clear();
+    g.sun_given = g.moon_given = false;
+    g.twilight = in_twilight(she);
+    for (UObject* e : game::enemies()) g.foretold[game::stats(e)] = cards(game::stats(e), kForetell);
+    if (g.skill == kFortunesFury)
+        for (UObject* h : game::players()) for (const auto& b : game::buffs(game::stats(h))) g.had[game::stats(h)].insert(b.cls);
+}
+
+// Fortune's Fury: what it gave its ally, found by what is new there, for one more.
+void fury_for_two(UObject* she)
+{
+    for (UObject* h : game::players()) {
+        UObject* st = game::stats(h);
+        for (const auto& b : game::buffs(st)) {
+            if (g.had[st].count(b.cls) || b.cls.find("Foretell") != std::string::npos || b.cls.find("_Stance_") != std::string::npos || b.permanent || game::is_helper_buff(b)) continue;
+            auto others = team();
+            for (auto& o : others) if (o.spot == game::spot(h)) o.alive = false;
+            const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:fury"), 0);
+            UObject* ally = game::find_unit(true, random_ally(others, g.actor, u));
+            std::string err = "no ally";
+            game::ModCall mod;
+            UObject* made = nullptr;
+            const bool ok = ally && game::add_buff(game::stats(ally), b.cls, std::max(1, b.stacks), std::max(1, b.turns), false, err, game::stats(she), &made, true);
+            int failed = 0;
+            if (ok) game::set_buff_fields(made, game::buff_fields(b.instance), failed);   // the skill may have set how strong it is
+            log().write("hs_fury", JsonObj().add("class", b.cls).add("turns", b.turns).add("first", game::spot(h)).add("second", ally ? game::spot(ally) : -1).add("ok", ok).add("err", ok ? std::string() : err), turn());
+            return;
+        }
+    }
+    log().write("hs_fury", JsonObj().add("ok", false).add("err", "nothing new on any hero"), turn());
+}
+
+void sciel_turn_end()
+{
+    UObject* she = game::find_unit(true, g.actor);
+    if (!she || !is(she, "Sciel")) return;
+    if (g.skill == kTwilightSlash)
+        for (UObject* e : game::enemies())
+            if (const auto it = g.foretold.find(game::stats(e)); it != g.foretold.end()) plant(it->first, (it->second - cards(it->first, kForetell)) / 2, "half comes back");
+    if (g.skill == kSpeedUp)
+        for (UObject* h : game::players()) if (!game::is_dead_fast(h)) give_status(game::stats(h), kRush, kGreaterRush, kRushTurns, "hs_rush");
+    if (g.skill == kFortunesFury && (g.twilight || in_twilight(she))) fury_for_two(she);
+    if (g.skill == kIntervention) g.sent = true;
+    const int omen = omen_after(g.skill, g.sun_given, g.moon_given);
+    log().write("hs_omen", JsonObj().add("skill", g.skill).add("sun_given", g.sun_given).add("moon_given", g.moon_given).add("before", g.omen).add("after", omen ? omen : g.omen).add("targets", static_cast<int>(g.sciel_hits.size())), turn());
+    if (omen) {
+        if (omen != g.omen) ui::toast(omen == Sun ? "omen_sun" : "omen_moon", {}, 5);
+        g.omen = omen;
+        g.omen_skill = g.skill;
+        g.omen_targets = g.sciel_hits;
+    }
+    show_twilight();
+}
+
+// ----
+
 void stains_spent(UObject* hero)
 {
     const auto after = stains(hero), used = spent(g_before, after);
@@ -1148,6 +1355,12 @@ void tick()
             if (!hooked.insert(path).second) { bus.recheck(add); continue; }
             bus.pre(add, [](HookCtx& ctx, UFunction* f) {   // what the game itself gives her, to compare with ours
                 static int seen = 0;
+                if (on() && !game::mod_call_depth() && is(game::find_unit(true, g.actor), "Sciel") && ue::read_param_int(ctx, f, STR("Reason")).value_or(-1) == 1) {   // 1: for a skill
+                    const std::string given = game::param_text(ctx, f, STR("ChargesDelta"));   // "#=3, {1}=1, {2}=0, {3}=0"
+                    auto has = [&](const char* card) { const size_t p = given.find(card); return p != std::string::npos && p + 4 < given.size() && given[p + 4] >= '1' && given[p + 4] <= '9'; };
+                    g.sun_given |= has("{1}=");
+                    g.moon_given |= has("{2}=");
+                }
                 if (on() && seen++ < 12) log().write("hs_cards_given", JsonObj().add("ours", game::mod_call_depth() > 0).add("cards", game::param_text(ctx, f, STR("ChargesDelta"))).add("reason", ue::read_param_int(ctx, f, STR("Reason")).value_or(-1)), turn());
             });
         }
@@ -1180,6 +1393,7 @@ void init(HookBus& bus)
         g.to_come.clear();
         g.stains_at_start = g.skill == kMayhem ? stains(cur) : std::vector<int>{};
         g.sure = 0;
+        if (is(cur, "Sciel")) sciel_begins(cur);
         if (is(cur, "Maelle")) {
             g.stance = stance_of(cur);
             g.encore = g.skill == kMezzoForte && g.stance == Defensive && every_enemy_burns_marked();
@@ -1200,6 +1414,7 @@ void init(HookBus& bus)
         if (g.skill == kMayhem) mayhem_turn_end();
         gustave_turn_end();
         maelle_turn_end();
+        sciel_turn_end();
     });
     bus.post(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx& ctx, UFunction*) {
         if (!on() || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) return;
@@ -1213,6 +1428,15 @@ void init(HookBus& bus)
         g.stain_effect = false;
         g.hit.clear();
         if (g.parries > 0) if (UObject* h = maelle(); !h || game::is_dead_fast(h)) g.parries = 0;
+        g_blows.clear();
+        if (UObject* she = sciel(); g.omen && (!she || game::is_dead_fast(she))) { g.omen = NoOmen; g.omen_skill.clear(); }
+        g.doubled_for = -1;   // only for the one turn that Intervention gives
+        if (g.sent && game::is_player(ctx.Context)) {
+            g.sent = false;
+            g.doubled_for = is(ctx.Context, "Sciel") ? -1 : game::spot(ctx.Context);
+            log().write("hs_intervention", JsonObj().add("ally", game::char_class(ctx.Context)).add("spot", g.doubled_for), turn());
+        }
+        show_twilight();
         if (g.taunter < 0) return;
         UObject* who = game::find_unit(true, g.taunter);
         if (ctx.Context == who) taunt_end("own turn");
@@ -1265,6 +1489,22 @@ void init(HookBus& bus)
         if (g.mayhem == Earth) mayhem_damage(builder, Earth, 1);
         if (g.mayhem == Light) mayhem_damage(builder, Light, kMayhemExtreme);
     });
+    // Last of the changes before a hit: Sciel's Moon and Twilight, on top of what the skill's own effect did.
+    bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (!on() || (g.omen == NoOmen && !g.twilight_shown)) return;
+        UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
+        UObject* who = ue::component_owner(ctx.Context);
+        UObject* attacker = ue::component_owner(game::damage_source_character(builder));
+        if (!who || game::is_player(who) || !attacker || !game::is_player(attacker) || is(attacker, "Sciel") || from_burn(ctx)) return;
+        before_blow(ctx.Context, builder, attacker);
+    });
+    bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (g_blows.empty() || g_blows.back().target != ctx.Context) return;
+        const Blow b = g_blows.back();
+        g_blows.pop_back();
+        if (!on()) return;
+        after_blow(b, ue::read_out_object(ctx, f, STR("BattleDamages")), ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false));
+    });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
         if (!on()) return;
         UObject* damages = ue::read_out_object(ctx, f, STR("BattleDamages"));
@@ -1296,6 +1536,7 @@ void init(HookBus& bus)
             if (g.stain_effect) { game::ModCall mod; give_ap(1); }
             else ++g.owed;
         }
+        if (is(attacker, "Sciel")) g.sciel_hits.insert(ctx.Context);
         if (g.skill == kOffensiveSwitch || g.skill == kSpark) maelle_hit(ctx.Context, attacker);
         if (g.skill == kMarkingShot) g.hit.insert(ctx.Context);
         if (g.skill == kFromFire && burning(ctx.Context)) g.on_fire = true;

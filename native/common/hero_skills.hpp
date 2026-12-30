@@ -28,6 +28,14 @@ inline constexpr std::string_view kPercee = "Percee";
 inline constexpr std::string_view kFleuretFury = "FleuretFury";
 inline constexpr std::string_view kMomentumStrike = "MomentumStrike";
 inline constexpr std::string_view kPayback = "Payback";
+inline constexpr std::string_view kFocusedForetell = "Foretelling2";
+inline constexpr std::string_view kTwilightSlash = "GrimPrediction";
+inline constexpr std::string_view kMarkingCard = "ShadowTargeting";
+inline constexpr std::string_view kSearingBond = "SearingBond";
+inline constexpr std::string_view kSpectralSweep = "SpectralSweep";
+inline constexpr std::string_view kSpeedUp = "SpeedUp";   // Sciel's Rush
+inline constexpr std::string_view kIntervention = "Intervention";
+inline constexpr std::string_view kFortunesFury = "FortunesFury";
 inline constexpr std::string_view kImmolation = "Immolation";
 inline constexpr std::string_view kWildfire = "Wildfire";
 inline constexpr std::string_view kRockslide = "RockSlide";
@@ -45,7 +53,7 @@ inline constexpr std::string_view kMayhem = "Mayhem";
 inline std::string skill_name(std::string_view game)
 {
     auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
-    for (auto ours : {kLumiereAssault, kOvercharge, kPowerful, kMarkingShot, kRecovery, kFromFire, kShatter, kStrikeStorm, kOffensiveSwitch, kSpark, kSwiftStride, kGuardUp, kMezzoForte, kEgide, kPercee, kFleuretFury, kMomentumStrike, kPayback, kImmolation, kWildfire, kRockslide, kRebirth, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
+    for (auto ours : {kLumiereAssault, kOvercharge, kPowerful, kMarkingShot, kRecovery, kFromFire, kShatter, kStrikeStorm, kOffensiveSwitch, kSpark, kSwiftStride, kGuardUp, kMezzoForte, kEgide, kPercee, kFleuretFury, kMomentumStrike, kPayback, kFocusedForetell, kTwilightSlash, kMarkingCard, kSearingBond, kSpectralSweep, kSpeedUp, kIntervention, kFortunesFury, kImmolation, kWildfire, kRockslide, kRebirth, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
         if (std::equal(ours.begin(), ours.end(), game.begin(), game.end(), [&](char a, char b) { return low(a) == low(b); })) return std::string(ours);
     return std::string(game);
 }
@@ -99,6 +107,55 @@ inline bool spends_parries(std::string_view skill, int stance, int parries, bool
 inline double parry_damage(std::string_view skill)
 {
     return skill == kPercee ? kPerceeTimes / kGameMarkedTimes : skill == kMomentumStrike ? kMomentumTimes / kGameMarkedTimes : skill == kPayback ? kPaybackTimes : 1;
+}
+
+// Sciel (Dan's choices, 2026-12-30). After a Sun skill the allies' skill hits apply Foretell and heal them, after a Moon skill they use it up for damage.
+enum Omen : int { NoOmen = 0, Sun = 1, Moon = 2 };          // the game's own numbers of the two cards (logs of 2026-12-29)
+inline constexpr double kOmenHeal = 0.03;                   // share of the ally's health for each Foretell applied
+inline constexpr double kOmenDamage = 0.2;                  // more damage for a hit that uses one up
+inline constexpr double kInterventionTimes = 2;             // that much of it for the first one of the ally whom Intervention sent
+inline constexpr int kFocusedPlants = 2, kMarkPlants = 5, kFirePlants = 2, kCritPlants = 3;
+inline constexpr double kTwilightDefault = 0.5, kTwilightMost = 1;   // the allies' share of Sciel's bonus: what the game starts with, and at most
+inline constexpr int kForetellTurns = 99;                   // as the game's own
+inline constexpr int kForetellMost = 10;                    // if the game doesn't say
+
+// Sun or Moon, from what the skill does in the game's own text: skills that apply Foretell and skills that use it up. 0: neither.
+inline int omen_by_text(std::string_view skill)
+{
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    auto in = [&](std::initializer_list<std::string_view> names) {
+        return std::any_of(names.begin(), names.end(), [&](std::string_view n) { return std::equal(n.begin(), n.end(), skill.begin(), skill.end(), [&](char a, char b) { return low(a) == low(b); }); });
+    };
+    if (in({kFocusedForetell, kMarkingCard, kSearingBond, kSpectralSweep, "BadOmen", "FinalPath", "CardWeaver", "ShadowBringer"})) return Sun;
+    if (in({kTwilightSlash, "Harvest", "PlentifulHarvest", "DarkAbsorption", "ShadowDrop", "FiringShadow", "SealedFate", "OurSacrifice", "DarkWave", "TwilightDance", "Postponed"})) return Moon;
+    return NoOmen;
+}
+
+// The skill's own effect first, then the card that the game gave Sciel for it, then what guides say of the skills without damage (game8.co). 0: stays as it was.
+inline int omen_after(std::string_view skill, bool sun_given, bool moon_given)
+{
+    if (const int o = omen_by_text(skill)) return o;
+    if (sun_given != moon_given) return sun_given ? Sun : Moon;
+    if (skill == kSpeedUp || skill == kFortunesFury) return Sun;
+    return skill == kIntervention ? Moon : NoOmen;
+}
+
+// How many Foretell an ally's hit applies to the enemy it hits while the Sun is up. "sun_skill": the skill that brought it.
+inline int omen_plants(std::string_view sun_skill, bool skill_hit, bool on_its_target, bool used_mark, bool fire, bool critical)
+{
+    if (sun_skill == kMarkingCard && on_its_target && used_mark) return kMarkPlants;   // also a hit that is no skill's
+    if (!skill_hit) return 0;
+    if (sun_skill == kFocusedForetell && on_its_target) return kFocusedPlants;
+    if (sun_skill == kSearingBond && fire) return kFirePlants;
+    if (sun_skill == kSpectralSweep && critical) return kCritPlants;
+    return 1;
+}
+
+// The allies' share of Twilight, from the game's own number: 0.5 or 50 both mean half as much again.
+inline double twilight_share(double game)
+{
+    const double v = game > 5 ? game / 100 : game;
+    return std::clamp(v > 0 ? v : kTwilightDefault, 0.0, kTwilightMost);
 }
 
 // Stains that are in "before" and no longer in "after".

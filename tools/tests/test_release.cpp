@@ -289,6 +289,13 @@ static void test_hero_skills()
     CHECK(parry_damage(kPercee) == 2 && parry_damage(kMomentumStrike) == 3 && parry_damage(kPayback) == kPaybackTimes && parry_damage(kFleuretFury) == 1);
     CHECK(skill_name("percee") == kPercee && skill_name("Firerise") == kSwiftStride && skill_name("GuardUP") == kGuardUp);
     CHECK(e33::skill_text::with_effect("Marked.\n<keyword id=\"Stance_Virtuose\">Virtuose Stance</>: Costs 2 AP", "Stance_Virtuose", "(X)", "L.") == "Marked.\n<keyword id=\"Stance_Virtuose\">Virtuose Stance</>: Costs 2 AP (X)");
+    // Sciel: what a skill brings, and what an ally's hit then applies.
+    CHECK(omen_after(kFocusedForetell, false, false) == Sun && omen_after("GrimPrediction", true, false) == Moon && omen_after("Grimprediction", false, false) == Moon && skill_name("Grimprediction") == kTwilightSlash);
+    CHECK(omen_after("AllSet", true, false) == Sun && omen_after("Doom", false, true) == Moon && omen_after("Doom", false, false) == NoOmen && omen_after(kSpeedUp, false, false) == Sun && omen_after(kIntervention, false, false) == Moon);
+    CHECK(omen_plants(kFocusedForetell, true, true, false, false, false) == 2 && omen_plants(kFocusedForetell, true, false, false, false, false) == 1 && omen_plants(kFocusedForetell, false, true, false, false, false) == 0);
+    CHECK(omen_plants(kMarkingCard, false, true, true, false, false) == 5 && omen_plants(kMarkingCard, true, true, false, false, false) == 1 && omen_plants(kMarkingCard, true, false, true, false, false) == 1);
+    CHECK(omen_plants(kSearingBond, true, true, false, true, false) == 2 && omen_plants(kSearingBond, true, true, false, false, true) == 1 && omen_plants(kSpectralSweep, true, false, false, false, true) == 3 && omen_plants("BadOmen", true, true, false, true, true) == 1);
+    CHECK(twilight_share(0.5) == 0.5 && twilight_share(50) == 0.5 && twilight_share(75) == 0.75 && twilight_share(1.5) == 1 && twilight_share(0) == kTwilightDefault);
     CHECK(missing_card(0, 0) == "Sun" && missing_card(1, 0) == "Moon" && missing_card(0, 2) == "Sun" && missing_card(1, 1) == "Sun");
 }
 
