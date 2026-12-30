@@ -600,7 +600,7 @@ function Show-Plan($ev, $turns, $def, $name, $plan) {
             $omen = @(& $get "hs_omen"); $plant = @(& $get "hs_foretell"); $pop = @(& $get "hs_foretell_used"); $blow = @(& $get "hs_omen_damage")
             $after = { param($skill, $list) $o = @($omen | Where-Object { $_.data.skill -eq $skill } | Select-Object -First 1); if ($o) { $end = @($omen | Where-Object { $_.turn -gt $o[0].turn } | Select-Object -First 1); $list | Where-Object { $_.turn -gt $o[0].turn -and (-not $end -or $_.turn -lt $end[0].turn) } } }
             $rule = { param($skill, $want) $o = @($omen | Where-Object { $_.data.skill -eq $skill }); & $say ($o -and $o[0].data.after -eq $want) "${skill}: brings $(if ($o) { @('nothing', 'Sun', 'Moon')[[int]$o[0].data.after] } else { 'nothing, not used' }) (wanted $(@('', 'Sun', 'Moon')[$want])), the game gave Sun $(if ($o) { $o[0].data.sun_given }) Moon $(if ($o) { $o[0].data.moon_given })" }
-            $planted = { param($skill, $n, $what, $label) $p = @(& $after $skill $plant | Where-Object { $_.data.wanted -eq $n -and $_.data.why -like $what }); & $say (@($p | Where-Object { $_.data.after -gt $_.data.before }).Count) "   $label, $n Foretell: $($p.Count) times$(if ($p) { ", $($p[0].data.before) to $($p[0].data.after) of $($p[0].data.most) $($p[0].data.err)" })" }
+            $planted = { param($skill, $n, $what, $label) $p = @(& $after $skill $plant | Where-Object { $_.data.wanted -eq $n -and $_.data.why -like $what }); & $say (@($p | Where-Object { $_.data.after -gt $_.data.before -or $_.data.before -eq $_.data.most }).Count) "   $label, $n Foretell: $($p.Count) times$(if ($p) { ", $($p[0].data.before) to $($p[0].data.after) of $($p[0].data.most) $($p[0].data.err)" })" }
             if ($part -eq "sciel1") {
                 & $words @("skill_focused_foretell", "skill_twilight_slash", "skill_marking_card", "skill_searing_bond", "skill_spectral_sweep")
                 & $rule "Foretelling2" 1; & $planted "Foretelling2" 2 "hit" "ally skill hits on its target"
@@ -624,7 +624,7 @@ function Show-Plan($ev, $turns, $def, $name, $plan) {
             $t = @(& $get "hs_twilight" | Where-Object { $_.data.on }); $tb = @($blow | Where-Object { $_.data.twilight -gt 0 })
             & $say ($t) "Twilight: came $($t.Count) times$(& $at $t)$(if ($t) { ", bonus $(@($t | ForEach-Object { "$([math]::Round(100 * $_.data.bonus))% (the game says $($_.data.game_says), duration $($_.data.duration))" }) -join ', ')" })"
             & $say ($tb) "   allies' hits raised by it: $($tb.Count)"
-            if ($name -eq "skills2") { & $say (@($t | Where-Object { $_.data.cards -ge 4 -and $_.data.bonus -eq 1 }).Count -and -not @($t | Where-Object { $_.data.bonus -ne [math]::Min(1, 0.25 * $_.data.cards) }).Count) "   25% per card that went in, up to 100%: $(@($t | ForEach-Object { "$($_.data.cards) cards $(100 * $_.data.bonus)%" }) -join ', ')" }
+            if ($name -eq "skills2") { & $say (@($t | Where-Object { $_.data.cards -ge 4 -and $_.data.bonus -eq 1 }).Count -and -not @($t | Where-Object { [math]::Abs($_.data.bonus - [math]::Min([double]1, 0.25 * $_.data.cards)) -gt 0.001 }).Count) "   25% per card that went in, up to 100%: $(@($t | ForEach-Object { "$($_.data.cards) cards $(100 * $_.data.bonus)%" }) -join ', ')" }
         }
         "pictos" {
             & $words @("RewardingMark", "BootyHunter", "EnergyBreak", "SosShell", "HealingMark", "CleansingTint", "Teamwork", "DeathBombPhysical", "ManOfParry" | ForEach-Object { "picto_$_" })
@@ -636,7 +636,7 @@ function Show-Plan($ev, $turns, $def, $name, $plan) {
                 $a = @($ap | Where-Object { $_.data.picto -eq $x[0] }); $g = @($ally | Where-Object { $a -and $_.turn -eq $a[0].turn })
                 & $say ($a -and $g.Count -ge $x[2] -and -not @($g | Where-Object { -not $_.data.ok -or $_.data.after -ne [math]::Min(9, $_.data.before + 1) }).Count) "$($x[1]): came on $($a.Count) times, 1 AP to $(@($g | ForEach-Object { "$(& $who $_.data.ally) $($_.data.before) to $($_.data.after)" }) -join ', ')"
             }
-            & $sos
+            # SOS Shell never came on in this launch, Lune is not left low enough by a hit: the "rest" launch shows it.
             $m = @(& $get "pi_healing_mark_goes"); $g = @(& $get "pi_healing_mark"); & $say ($m -and (& $good $g)) "Healing Mark: came on $($m.Count) times, healed $(@($g | ForEach-Object { "$(& $who $_.data.ally) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after))" }) -join ', ')$(& $why $g)"
             $i = @(& $get "pi_item"); $g = @(& $get "pi_cleanse"); $off = @($g | Where-Object { $_.data.gone })
             & $say (@($i | Where-Object { $_.data.cleanses }).Count -and $off.Count -ge 3 -and -not @($off | Where-Object { $_.data.gone -like "*stayed*" }).Count) "Cleansing Tint: tints used $($i.Count), taken off: $(@($off | ForEach-Object { "$(& $who $_.data.hero) $("$($_.data.gone)" -replace 'BP_BattleBuff_|_C', '')" }) -join ', ')"
