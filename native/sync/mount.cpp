@@ -368,7 +368,7 @@ void fill_pilot(UObject* pawn, proto::PilotState& m, double now)
         log().write("coop_pilot_move", JsonObj().add("level", m.level).add("move", mi.move).add("custom", mi.custom).add("mount", mi.mount)
                                            .add("world_map", mi.world_map).add("attached", mi.attached).add("pawn", mi.cls).add("z", m.z).add("vz", m.vz)
                                            .add("wm_mode", static_cast<int>(m.wm_mode)));
-    if (big && (mi.mount || mi.world_map)) { list_functions(pawn, "pawn"); list_functions(game::controller(), "controller"); }
+    if (big && mi.mount) { list_functions(pawn, "pawn"); list_functions(game::controller(), "controller"); }
 }
 
 void pilot_without_pawn(double now)

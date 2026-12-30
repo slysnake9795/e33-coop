@@ -1397,7 +1397,9 @@ bool move_info(UObject* pawn, MoveInfo& out)
         out.move = static_cast<int>(ue::get_int(cmc, STR("MovementMode"), -1));
         out.custom = static_cast<int>(ue::get_int(cmc, STR("CustomMovementMode"), 0));
     }
-    out.world_map = ue::get_bool(pawn, STR("bIsWorldMapPawn"));   // BP_jRPG_Character_World_C (dump)
+    // BP_jRPG_Character_World_C has that variable (dump), but the hero of the world map is another class, BP_jRPG_Character_WorldMap_pawn_C, where it
+    // reads false (build 110 test, 2026-12-30).
+    out.world_map = ue::get_bool(pawn, STR("bIsWorldMapPawn")) || out.cls.find("WorldMap") != std::string::npos;
     out.mount = ue::get_bool(gi(), STR("IsMountInUse"));           // BP_jRPG_GI_Custom_C, sauvegardé aussi (dump)
     ue::Call parent(pawn, STR("GetAttachParentActor"));
     out.attached = parent && parent.invoke() && parent.out_object(STR("ReturnValue")) != nullptr;
