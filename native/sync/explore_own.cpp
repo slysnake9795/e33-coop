@@ -1,4 +1,4 @@
-// Each player walks as their own hero and sees the others' (step 2 of free characters, -e33ownheroes=1, off by default).
+// Each player walks as their own hero and sees the others' (step 2 of free characters). On in normal play, -e33ownheroes=0 turns it off; a test says it itself.
 //
 // The game has followers of its own, one body per hero of the party (BP_Pawn_AICompanion_<hero>_C). On each PC the body of another player's
 // hero is taken over: its behavior tree is stopped and it walks where that player's own game says they are. Measured with walk-test.ps1
@@ -38,7 +38,7 @@ struct Body {
     bool placing = false;                // it can't walk here (seen in the camp): put where the player is, frame by frame
     // Measures since the last line in the log
     int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0;
-    double off_sum = 0, off_max = 0, top = 0;   // top: its fastest speed
+    double off_sum = 0, off_max = 0, top = 0, lag_at = 0;   // top: its fastest speed
 };
 
 std::map<uint8_t, Body> bodies;
@@ -272,13 +272,23 @@ void steer(Body& b, double dt)
         scale = std::clamp(v / (top && *top > 10 ? static_cast<double>(*top) : gait == 1 ? run : walk), 0.0, 1.0);
     }
     const double n = std::max(1.0, std::hypot(vx, vy));
+    if (gait == 2 && s.now >= b.lag_at) {   // why it stays behind at a sprint: asked for against done, four times a second
+        b.lag_at = s.now + 0.25;
+        const float* top = game::pawn_max_walk_speed(b.pawn);
+        log().write("own_lag", JsonObj().add("off", std::round(off)).add("speed", std::round(own)).add("want", std::round(v)).add("set", std::round(b.c.sprint_set)).add("limit", top ? std::round(static_cast<double>(*top)) : -1.0)
+                                   .add("leader", std::round(rv)).add("gait", game::pawn_gait(b.pawn, true)).add("aim", std::round(own > 1 ? (me.vel[0] * vx + me.vel[1] * vy) / (own * n) * 100 : 0.0)));
+    }
     game::move_pawn(b.pawn, vx / n, vy / n, scale);
 }
 
 void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
 {
     const bool can = s.now - b.at < kFresh && b.last.level == level && !b.last.chr.empty() && b.last.chr != mine && !(b.last.flags & (proto::kPilotWorldMap | proto::kPilotMount));
-    if (!can) { drop(b, "no position", true); return; }
+    if (!can) {   // that player is loading or gone for a moment: their hero is hidden at once
+        if (b.pawn) sweep_all = static_cast<int>(std::size(kFollowers));
+        drop(b, "no position", true);
+        return;
+    }
     if (b.hero != b.last.chr) { drop(b, "other hero", true); b.hero = b.last.chr; b.look_at = 0; b.missing_since = -1; }
     look_up(b, player);
     if (!b.pawn || scene_on()) return;   // a scene hides and moves the followers by itself
@@ -407,7 +417,8 @@ void log_tick(double dt)
 
 bool on()
 {
-    static const bool v = cmdline::arg(L"e33ownheroes") == L"1";
+    static const std::wstring a = cmdline::arg(L"e33ownheroes");
+    static const bool v = a == L"1" || (a.empty() && !cmdline::test_mode());
     return v;
 }
 
@@ -470,7 +481,7 @@ void release_all(const char* why)
 
 void tick(double dt)
 {
-    static const bool measure = !cmdline::arg(L"e33ownheroes").empty();   // =0: only the measures, to compare with
+    static const bool measure = on() || !cmdline::arg(L"e33ownheroes").empty();   // =0: only the measures, to compare with
     if (!measure) return;
     if (!sharing()) { if (!hidden.empty()) unhide_all(); return; }   // nobody else here any more
     log_tick(dt);

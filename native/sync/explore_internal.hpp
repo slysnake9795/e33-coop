@@ -448,7 +448,7 @@ bool follow_render(const FollowCtl& c, double r, Rendered& out);
 
 // Each player walks as their own hero and sees the other players' heroes (explore_own.cpp).
 namespace own {
-bool on();                                          // -e33ownheroes=1
+bool on();                                          // on unless -e33ownheroes=0; in a test only with =1
 void received(const proto::PilotState& p);          // where another player is, leader or not
 void trail(const proto::PilotState& p, const double me[3], Rendered& R);   // not leading: the point to walk to, some steps behind the leader on the leader's own way
 void tick(double dt);
