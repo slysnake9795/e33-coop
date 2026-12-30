@@ -1,7 +1,9 @@
 // The other player's hero is greyed out in the game's own hero menus and can't be opened (D41). The undo in builds.cpp stays underneath.
-//  - A button that stands for one hero (the row of portraits at the top of the hero pages, Q / E or mouse) is switched off and pale.
+//  - The functions that show a hero get one's own instead of the other player's, so no page ever begins to show the other.
+//  - Q / E go on to one's next own hero, or do nothing. The other's portrait is pale and switched off.
 //  - The hero cards of the team page are pale; choosing one of the other player's does nothing. Not switched off: the host changes the team there.
-//  - A page that shows the other player's hero anyway (the game opens the first of the team) is sent on to one's own hero.
+//  - A picto that the other player's hero wears is pale and can't be taken.
+// Only in the hero menus: at the smith every weapon can be chosen, since weapon levels are shared.
 // Heroes are given out in the mod's own menu only (hero_menu.hpp).
 #pragma once
 
@@ -10,6 +12,6 @@
 namespace e33::menu_lock {
 
 void tick(double dt);                 // game thread, after coop::tick
-int count(const std::string& name);   // greyed, blocked, switched, stuck
+int count(const std::string& name);   // greyed, blocked, redirected, put_back, stuck
 
 } // namespace e33::menu_lock

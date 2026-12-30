@@ -173,11 +173,18 @@ function Show-Menus($log, $leader) {
     if (-not $lock) { Write-Host "       no menu of the game was opened, so the grey hero is not tested"; Show-Rest $ev; return }
     $grey = @($lock | Where-Object { $_.data.greyed -match ":$other" })
     & $say $grey.Count "$name was grey in: $((($grey | ForEach-Object { $_.data.pages }) | Sort-Object -Unique) -join '; ')"
-    $open = @($lock | Where-Object { $_.data.shows -eq $other })
+    $open = @($lock | Where-Object { $_.data.shows -match ":$other" })
     & $say (-not $open.Count) "pages that showed ${name}: $(if ($open) { (($open | ForEach-Object { $_.data.pages }) | Sort-Object -Unique) -join '; ' } else { 'none' })"
-    $sent = @(& $hands '"ev":"menu_lock_switch"')
-    if ($sent) { Write-Host "       sent on to one's own hero: $(@($sent | Where-Object { $_.data.ok }).Count) of $($sent.Count) tries worked" }
-    Write-Host "       opening $name from the team page was refused $(@(& $hands '"ev":"menu_lock_blocked"').Count) times"
+    $keys = @(& $hands '"ev":"menu_lock_step"').Count
+    Write-Host "       Q or E pressed on a hero page: $keys times$(if (-not $keys) { ', so not tested' })"
+    $turned = @(& $hands '"ev":"menu_lock_redirect"' | Where-Object { & $theirs $_ })
+    if ($turned) { & $say (-not @($turned | Where-Object { -not $_.data.to }).Count) "$name replaced by one's own hero before the page showed: $($turned.Count) times ($((($turned | ForEach-Object { $_.data.where }) | Sort-Object -Unique) -join ', '))" }
+    $back = @(& $hands '"ev":"menu_lock_put_back"' | Where-Object { & $theirs $_ })
+    & $say (-not $back.Count) "pages that had to be put back afterwards: $($back.Count)"
+    $no = @(& $hands '"ev":"menu_lock_blocked"')
+    Write-Host "       refused: $name on the team page $(@($no | Where-Object { $_.data.class -match 'Team' }).Count) times, a picto that $name wears $(@($no | Where-Object { $_.data.class -match 'Pictos' }).Count) times"
+    $miss = @(& $ev '"ev":"menu_lock_gate"' | Where-Object { -not $_.data.ok })
+    if ($miss) { Write-Host "   BAD the game has no such function: $(($miss | ForEach-Object { "$($_.data.class).$($_.data.function)" } | Sort-Object -Unique) -join ', ')" }
     $changed = @(& $hands '"ev":"tr_build_seen"' | Where-Object { $_.data.hero -eq $other -and $_.data.menu -and (& $theirs $_) })
     & $say (-not $changed.Count) "nothing on $name could be changed: $(-not $changed.Count)"
     $slow = ($lock | ForEach-Object { $_.data.ms } | Measure-Object -Maximum).Maximum

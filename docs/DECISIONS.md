@@ -736,12 +736,14 @@ found false) ; ou effet visible d'un `WritePersistentFlag` écrit hors de sa bra
 learned on that hero stayed learned on that PC (`LoadCharacterState` doesn't take back unlocked skills).
 
 **Decision**:
-1. In the game's menus the other player's hero is pale and can't be opened, on both PCs (`native/ui/menu_lock.cpp`). The names of the game's portrait row
-   aren't known, so it goes by what it finds: widgets side by side that each stand for another hero. On the team page a chosen card of the other
-   player does nothing. A page that opens on the other player's hero is sent on to one's own. The undo of D40 stays underneath.
+1. In the game's menus the other player's hero is pale and can't be opened, on both PCs (`native/ui/menu_lock.cpp`). The functions that show a hero
+   (the portrait row, the menu's container, each hero page, the ways in from the inventory) get one's own hero instead of the other player's before they
+   run, so no page begins to show the other. Q / E skip that hero, a card of that hero on the team page and a picto that hero wears aren't answered. The
+   undo of D40 stays underneath. (Build 119 sent the page back after it had opened: it flashed, and as the page was still changing, the portrait row went
+   back while the picto or weapon page stayed on the other hero.)
 2. Heroes are given out in one place, the mod's own menu (`native/ui/hero_menu.cpp`, **F5**, outside fights, with the game's menus closed): arrow keys for the
    host, the other player can only look. F6 is gone, and the Coop panel in the pause menu only shows who has whom. So the hero rows used by the
    scenarios `p6_panel*` no longer exist: their row numbers now start at the options.
 
-**Look again if**: `menu_lock_switch` with ok false, `menu_lock` with `shows` = the other player's hero, or `hero_menu` with panel false. With `-e33menumap=1` the log
-lists what the menus are made of (`menu_map`), to go by names instead. Test: `tools/dev/hero-builds.ps1 -Menus`.
+**Look again if**: `menu_lock_gate` with ok false (the game has renamed something), `menu_lock_put_back` (a way in that isn't covered), or `hero_menu` with panel false. With `-e33menumap=1` the log
+lists what the menus are made of (`menu_map`) and the parameters of the functions (`menu_lock_function`). Test: `tools/dev/hero-builds.ps1 -Menus`.

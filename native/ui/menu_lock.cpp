@@ -1,7 +1,6 @@
 #include "menu_lock.hpp"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <map>
 #include <set>
@@ -18,6 +17,7 @@
 #include "../common/cmdline.hpp"
 #include "../common/jsonlog.hpp"
 #include "../hooks/game.hpp"
+#include "../hooks/hookbus.hpp"
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
 #include "../sync/builds.hpp"
@@ -35,38 +35,73 @@ using namespace widgets;
 namespace {
 
 constexpr double kLook = 0.25;        // seconds between two looks at the open menus
-constexpr double kSwitchEvery = 0.5;
-constexpr int kSwitchTries = 4;
+constexpr double kPutBackEvery = 0.5;
+constexpr int kPutBackTries = 4;
 constexpr float kPale = 0.35f;
-constexpr const wchar_t* kTeamPage = L"WBP_GM_TeamOverview3D_Page_C";
-constexpr const wchar_t* kCardChosen = L"OnCharacterCardSelected";
 
-// What a class of widget has, found once. Forgotten each time the menus open, since the game may have dropped the class in between.
+// The game's hero menus, as listed by -e33menumap=1 in build 119. The hero pages are in the container, which has the row of portraits (the selector).
+constexpr const char* kGameMenu = "WBP_GameMenu_v3_C";
+constexpr const char* kContainer = "WBP_GM_CharacterMenuContainer_C";
+constexpr const char* kSelector = "WBP_CharacterSelector_C";
+constexpr const char* kPortrait = "WBP_CharacterSelectorEntry_C";
+constexpr const char* kTeamPage = "WBP_GM_TeamOverview3D_Page_C";
+constexpr const char* kTeamCard = "WBP_TeamCard_CharacterStatus_C";
+constexpr const char* kPictoPage = "WBP_Panel_Pictos_C";
+constexpr const char* kPictoRow = "WBP_Panel_PictosElement_C";
+constexpr const wchar_t* kSelect = L"SetSelectedCharacter";
+constexpr const wchar_t* kLoadPage = L"BPI_LoadCharacter";
+
+// Functions that get a hero to show. Told the other player's, they get one's own instead, before they do anything: no page ever begins to show the other.
+struct Shows { const char* cls; std::vector<const wchar_t*> functions; };
+const std::vector<Shows> kShows = {
+    {kSelector, {kSelect, L"PreSetSelectedCharacter"}},
+    {kContainer, {L"LoadCurrentCharacterWidget", L"OnCharacterChanged"}},
+    {kGameMenu, {L"GoToWeaponsFromInventory", L"GoToPictosFromInventory", L"OnCharacterSelected", L"QueuePreSelectedPage"}},
+    {"WBP_GM_CharacterOverview_C", {kLoadPage}},
+    {"WBP_GM_Luminas_Panel_C", {kLoadPage, L"LoadCharacter"}},
+    {"WBP_GM_SkillsPanel_C", {kLoadPage, L"LoadCharacter"}},
+    {"WBP_Panel_CharacterCustomization_C", {kLoadPage}},
+    {kPictoPage, {kLoadPage, L"LoadCharacter"}},
+    {"WBP_Panel_SkillTree_C", {kLoadPage, L"LoadCharacter"}},
+    {"WBP_Panel_Stats_C", {kLoadPage}},
+    {"WBP_Panel_Weapon_C", {kLoadPage, L"LoadCharacter"}},
+};
+
+// Answers to a key or a click that are left out when they are about the other player's hero (the function is called by a delegate, so replacing its
+// native part is enough, as in owners_ui.cpp).
+enum GateKind { Left, Right, Card, Picto };
+struct Gate {
+    const char* cls;
+    const wchar_t* function;
+    UnrealScriptFunction orig = nullptr;
+};
+Gate g_gates[] = {
+    {kSelector, L"BndEvt__WBP_CharacterSelector_WBP_ButtonBinding_K2Node_ComponentBoundEvent_1_OnPressed__DelegateSignature"},
+    {kSelector, L"BndEvt__WBP_CharacterSelector_WBP_ButtonBinding_RightSelection_K2Node_ComponentBoundEvent_0_OnPressed__DelegateSignature"},
+    {kTeamPage, L"OnCharacterCardSelected"},
+    {kPictoPage, L"BndEvt__WBP_Panel_Pictos_PictosList_K2Node_ComponentBoundEvent_0_OnPictoItemClicked__DelegateSignature"},
+};
+
 struct Kind {
     std::string name;
-    bool user = false, button = false, entries = false, list = false;
-    std::vector<FProperty*> heroes;   // its own fields that may say which hero it stands for: object, name or struct
+    bool user = false, entries = false, list = false;
+    std::vector<FProperty*> objects;   // its own fields that may hold a hero
 };
-struct Seen {
-    UObject* w = nullptr;
-    const Kind* kind = nullptr;
-    UObject* parent = nullptr;
-    std::string hero;                 // inner name, empty: stands for no hero
-    bool team_page = false;
-};
+struct Seen { UObject* w = nullptr; const Kind* kind = nullptr; UObject* parent = nullptr; std::string hero; };
 
 std::map<std::string, int> g_counts;
-double g_now = 0, g_next = 0, g_next_switch = 0;
+double g_now = 0, g_next = 0, g_next_back = 0, g_next_scan = 0;
+int g_scans = 0, g_tries = 0;
 bool g_open = false;
-int g_tries = 0;
-bool g_stuck = false;
-std::map<UClass*, Kind> g_kinds;
-std::map<UObject*, UObject*> g_up;    // widget -> the one it is in, as of the current look
-std::set<UObject*> g_off;             // switched off or made pale by the mod; only used again for widgets met in the current look
+std::map<UClass*, Kind> g_kinds;      // forgotten each time the menus open: the game may have dropped a class in between
+std::set<UObject*> g_pale;            // made pale by the mod; only used again for widgets met in the current look
 std::string g_logged;                 // the last state written to the log
-std::set<std::string> g_mapped;
-std::map<std::string, UObject*> g_data;   // hero -> its data in the game, as of the current look
-UnrealScriptFunction g_chosen = nullptr;
+std::set<std::string> g_mapped, g_told_signatures;
+std::map<std::string, UClass*> g_prepared;   // class name -> the class whose functions are taken care of
+std::set<std::wstring> g_hooked;
+std::map<std::string, UObject*> g_data;      // hero -> its data in the game, asked again before each use
+std::map<UObject*, std::string> g_worn;       // picto in the list -> the hero who wears it, from the last look; only compared, never used
+std::string g_own;                    // one's own hero shown last
 double g_told = -10;
 
 bool map_wanted()
@@ -75,7 +110,13 @@ bool map_wanted()
     return on;
 }
 
+bool lock_on()
+{
+    return coop::active() && !coop::alone() && coop::players().size() >= 2 && game::controller() && !game::in_battle() && !game::map_change_in_progress() && game::explore_pawn();
+}
+
 bool blueprint_class(UStruct* s) { return s && ue::short_name(s).ends_with("_C"); }
+std::string class_name(UObject* o) { return o ? ue::short_name(o->GetClassPrivate()) : std::string(); }
 
 const Kind& kind_of(UObject* w)
 {
@@ -84,62 +125,238 @@ const Kind& kind_of(UObject* w)
     Kind k;
     k.name = ue::short_name(cls);
     k.user = ue::is_a(w, L"UserWidget");
-    k.button = ue::is_a(w, L"CommonButtonBase");
     k.entries = ue::is_a(w, L"DynamicEntryBoxBase");
     k.list = ue::is_a(w, L"ListViewBase");
-    if (k.user) {
-        for (UStruct* s = cls; blueprint_class(s); s = s->GetSuperStruct()) {
-            for (FProperty* p : TFieldRange<FProperty>(s, EFieldIterationFlags::None)) {
-                if (!p) continue;
-                const std::string n = ue::to_utf8(p->GetName());
-                // The hero shown before, or the one under the mouse, isn't the one that the widget stands for.
-                if (n.find("Last") != std::string::npos || n.find("Previous") != std::string::npos || n.find("Hovered") != std::string::npos) continue;
-                if (CastField<FObjectProperty>(p) || CastField<FNameProperty>(p) || CastField<FStructProperty>(p)) k.heroes.push_back(p);
-            }
+    for (UStruct* s = cls; blueprint_class(s); s = s->GetSuperStruct()) {
+        for (FProperty* p : TFieldRange<FProperty>(s, EFieldIterationFlags::None)) {
+            if (!p || !CastField<FObjectProperty>(p)) continue;
+            const std::string n = ue::to_utf8(p->GetName());
+            // The hero shown before, or the one under the mouse, isn't the one that the widget stands for.
+            if (n.find("Last") != std::string::npos || n.find("Preview") != std::string::npos || n.find("Hovered") != std::string::npos) continue;
+            k.objects.push_back(p);
         }
     }
     return g_kinds.emplace(cls, std::move(k)).first->second;
 }
 
-std::string hero_named(const FName* n)
+void ask_heroes()
 {
-    const std::string s = ue::to_utf8(n->ToString());
-    return g_data.count(s) ? s : std::string();
+    g_data.clear();
+    for (auto& h : game::character_names()) if (UObject* d = game::character_data(h)) g_data[h] = d;
 }
 
-std::string hero_in(FProperty* p, void* container)
+std::string hero_named(UObject* data)
 {
-    void* v = p->ContainerPtrToValuePtr<void>(container);
-    if (CastField<FObjectProperty>(p)) {
-        UObject* o = *static_cast<UObject**>(v);
-        if (o) for (auto& [name, data] : g_data) if (data == o) return name;
-        return {};
-    }
-    if (CastField<FNameProperty>(p)) return hero_named(static_cast<FName*>(v));
-    if (auto* sp = CastField<FStructProperty>(p)) {
-        FProperty* m = ue::struct_member(sp->GetStruct(), L"CharacterHardcodedName");
-        if (m && CastField<FNameProperty>(m)) return hero_named(static_cast<FName*>(m->ContainerPtrToValuePtr<void>(v)));
-    }
+    if (data) for (auto& [name, d] : g_data) if (d == data) return name;
     return {};
 }
 
-std::string hero_of(UObject* w, const Kind& k)
+std::string hero_of(UObject* o)
 {
-    for (FProperty* p : k.heroes) if (std::string h = hero_in(p, w); !h.empty()) return h;
+    if (!o) return {};
+    for (FProperty* p : kind_of(o).objects) if (std::string h = hero_named(*p->ContainerPtrToValuePtr<UObject*>(o)); !h.empty()) return h;
     return {};
 }
 
-void walk(UObject* w, UObject* parent, bool team_page, std::set<UObject*>& done, std::vector<Seen>& out, int depth)
+bool mine(const std::string& hero) { return coop::hero_owner(hero) == coop::my_player(); }
+bool other(const std::string& hero) { return !hero.empty() && !mine(hero); }
+
+// One's own hero to show instead of the other player's: the last one looked at, else the first of the team. Empty: this player has none.
+std::string own_hero()
+{
+    if (g_data.count(g_own) && mine(g_own)) return g_own;
+    for (auto& h : game::party_names()) if (g_data.count(h) && mine(h)) return h;
+    for (auto& [h, d] : g_data) if (mine(h)) return h;
+    return {};
+}
+
+// The smith's menu uses some of the same parts for all heroes: weapon levels are shared, so only the hero menus are locked.
+bool in_hero_menu(UObject* w)
+{
+    for (UObject* o = w; o; o = o->GetOuterPrivate()) if (class_name(o) == kContainer) return true;
+    return false;
+}
+
+void tell(const std::string& hero)
+{
+    if (g_now - g_told < 4.0) return;
+    g_told = g_now;
+    ui::toast("hero_not_yours", {coop::hero_label(hero), coop::name_of(coop::hero_owner(hero))}, 3.0);
+}
+
+// Calls a function that takes a hero.
+bool call_with_hero(UObject* w, const wchar_t* fn, UObject* data)
+{
+    UFunction* f = w ? w->GetFunctionByNameInChain(fn) : nullptr;
+    ue::Call c(w, fn);
+    if (!f || !c || !data) return false;
+    for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::None)) {
+        if (!p || !p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm) || !CastField<FObjectProperty>(p)) continue;
+        return c.set_object(p->GetName().c_str(), data).invoke();
+    }
+    return false;
+}
+
+void redirect(HookCtx& ctx, const wchar_t* fn)
+{
+    UObject* w = ctx.Context;
+    if (!w || !lock_on()) return;
+    const std::string cls = class_name(w);
+    if (cls != kGameMenu && !in_hero_menu(w)) return;
+    UFunction* f = w->GetFunctionByNameInChain(fn);
+    void* locals = ctx.TheStack.Locals();
+    if (!f || !locals) return;
+    const std::string name = cls + "." + ue::to_utf8(fn);
+    if (map_wanted() && g_told_signatures.insert(name).second) log().write("menu_lock_function", JsonObj().add("class", cls).add("function", game::function_signature(w, ue::to_utf8(fn))));
+    ask_heroes();
+    for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::None)) {
+        if (!p || !p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm) || p->HasAnyPropertyFlags(EPropertyFlags::CPF_OutParm) || !CastField<FObjectProperty>(p)) continue;
+        UObject** v = p->ContainerPtrToValuePtr<UObject*>(locals);
+        const std::string hero = hero_named(*v);
+        if (hero.empty()) continue;
+        if (mine(hero)) { g_own = hero; continue; }
+        const std::string to = own_hero();
+        if (!to.empty()) *v = g_data[to];
+        ++g_counts["redirected"];
+        log().write("menu_lock_redirect", JsonObj().add("where", name).add("from", hero).add("to", to));
+        if (std::wstring(fn).ends_with(L"FromInventory")) tell(hero);
+    }
+}
+
+// Q / E on the row of portraits: on to one's next own hero. With only one, nothing happens. False: the game's own answer is right.
+bool step_over(UObject* selector, int dir)
+{
+    if (!in_hero_menu(selector)) return false;
+    const auto list = ue::get_object_array(selector, L"CharacterList");
+    const int n = static_cast<int>(list.size());
+    const auto at = static_cast<int>(std::find(list.begin(), list.end(), ue::get_object(selector, L"SelectedCharacter")) - list.begin());
+    log().write("menu_lock_step", JsonObj().add("dir", dir).add("heroes", n).add("at", at));
+    if (n == 0 || at == n) {   // not the list we think it is: only the simple case
+        const auto party = game::party_names();
+        return std::count_if(party.begin(), party.end(), mine) < 2;
+    }
+    for (int i = 1; i < n; ++i) {
+        UObject* to = list[static_cast<size_t>(((at + dir * i) % n + n) % n)];
+        const std::string hero = hero_named(to);
+        if (hero.empty() || other(hero)) continue;
+        return i == 1 ? false : call_with_hero(selector, kSelect, to);
+    }
+    return true;
+}
+
+// True: about the other player's hero, so it isn't answered.
+bool refused(GateKind kind, UObject* context, FFrame& stack)
+{
+    if (!context || !lock_on()) return false;
+    ask_heroes();
+    if (kind == Left || kind == Right) return step_over(context, kind == Left ? -1 : 1);
+    if (kind == Picto && !in_hero_menu(context)) return false;
+    UFunction* f = context->GetFunctionByNameInChain(g_gates[kind].function);
+    if (!f || !stack.Locals()) return false;
+    for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::None)) {
+        if (!p || !p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm) || !CastField<FObjectProperty>(p)) continue;
+        UObject* o = *p->ContainerPtrToValuePtr<UObject*>(stack.Locals());   // the hero, the card, or the picto (with who wears it)
+        std::string hero = hero_named(o);
+        if (auto it = g_worn.find(o); hero.empty() && it != g_worn.end()) hero = it->second;
+        if (hero.empty()) hero = hero_of(o);
+        if (map_wanted()) log().write("menu_lock_click", JsonObj().add("class", class_name(context)).add("object", class_name(o)).add("hero", hero));
+        if (!other(hero)) continue;
+        tell(hero);
+        log().write("menu_lock_blocked", JsonObj().add("hero", hero).add("class", class_name(context)));
+        return true;
+    }
+    return false;
+}
+
+template <int I>
+void gate(UObject* context, FFrame& stack, void* result)
+{
+    bool stop = false;
+    try { stop = refused(static_cast<GateKind>(I), context, stack); } catch (...) { stop = false; }
+    if (stop) ++g_counts["blocked"];
+    else g_gates[I].orig(context, stack, result);
+}
+
+UFunction* own_function(UClass* cls, const wchar_t* name)
+{
+    for (UFunction* f : TFieldRange<UFunction>(cls, EFieldIterationFlags::None)) if (f && f->GetName() == name) return f;
+    return nullptr;
+}
+
+// Takes care of one class of the menus, as soon as it is known.
+void prepare(UClass* cls)
+{
+    const std::string name = ue::short_name(cls);
+    UClass*& done = g_prepared[name];
+    if (done == cls) return;
+    done = cls;
+    static const UnrealScriptFunction thunks[] = {&gate<0>, &gate<1>, &gate<2>, &gate<3>};
+    for (size_t i = 0; i < std::size(g_gates); ++i) {
+        Gate& g = g_gates[i];
+        if (name != g.cls) continue;
+        UFunction* f = own_function(cls, g.function);
+        const bool ok = f && f->GetFuncPtr();
+        if (ok && f->GetFuncPtr() != thunks[i]) { g.orig = f->GetFuncPtr(); f->SetFuncPtr(thunks[i]); }
+        log().write("menu_lock_gate", JsonObj().add("class", name).add("function", ue::to_utf8(g.function)).add("ok", ok));
+    }
+    auto& bus = HookBus::get();
+    bool added = false;
+    for (auto& s : kShows) {
+        if (name != s.cls) continue;
+        for (const wchar_t* fn : s.functions) {
+            UFunction* f = own_function(cls, fn);
+            if (!f) { log().write("menu_lock_gate", JsonObj().add("class", name).add("function", ue::to_utf8(fn)).add("ok", false)); continue; }
+            const std::string full = ue::full_name(f);   // "Function /Game/…:Name"
+            const std::wstring path = ue::from_utf8(full.substr(full.find(' ') + 1));
+            if (g_hooked.insert(path).second) bus.pre(path, [fn](HookCtx& ctx, UFunction*) { redirect(ctx, fn); });
+            bus.recheck(path, f);
+            added = true;
+        }
+    }
+    if (added) bus.try_register();
+}
+
+bool wanted_class(const std::string& name)
+{
+    return std::any_of(kShows.begin(), kShows.end(), [&](const Shows& s) { return name == s.cls; }) || std::any_of(std::begin(g_gates), std::end(g_gates), [&](const Gate& g) { return name == g.cls; });
+}
+
+// Before the menus are opened for the first time: one walk through the game's objects, repeated a few times at most, only until all classes are there.
+void scan()
+{
+    if (g_scans >= 4 || g_now < g_next_scan) return;
+    std::set<std::string> missing;
+    for (auto& s : kShows) if (!g_prepared.count(s.cls)) missing.insert(s.cls);
+    for (auto& g : g_gates) if (!g_prepared.count(g.cls)) missing.insert(g.cls);
+    if (missing.empty()) { g_scans = 4; return; }
+    auto* kind = UObjectGlobals::StaticFindObject<UClass*>(nullptr, nullptr, STR("/Script/UMG.WidgetBlueprintGeneratedClass"));
+    if (!kind) { g_scans = 4; return; }
+    ++g_scans;
+    g_next_scan = g_now + 30.0;
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<UClass*> found;
+    UObjectGlobals::ForEachUObject([&](UObject* o, int32, int32) {
+        if (o && o->GetClassPrivate() == kind && missing.count(ue::short_name(o))) found.push_back(static_cast<UClass*>(o));
+        return LoopAction::Continue;
+    });
+    for (UClass* c : found) prepare(c);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    log().write("menu_lock_scan", JsonObj().add("missing", static_cast<int64_t>(missing.size())).add("found", static_cast<int64_t>(found.size())).add("ms", ms));
+}
+
+void walk(UObject* w, UObject* parent, std::set<UObject*>& done, std::vector<Seen>& out, int depth)
 {
     if (!w || depth > 60 || out.size() > 6000 || !done.insert(w).second) return;
-    g_up[w] = parent;
     const Kind& k = kind_of(w);
-    if (k.user) out.push_back({w, &k, parent, hero_of(w, k), team_page});
-    if (k.user) walk(ue::get_object(ue::get_object(w, L"WidgetTree"), L"RootWidget"), w, team_page, done, out, depth + 1);
-    for (UObject* slot : ue::get_object_array(w, L"Slots")) walk(ue::get_object(slot, L"Content"), w, team_page, done, out, depth + 1);
+    if (k.user) {
+        if (wanted_class(k.name)) prepare(w->GetClassPrivate());
+        out.push_back({w, &k, parent, hero_of(w)});
+        walk(ue::get_object(ue::get_object(w, L"WidgetTree"), L"RootWidget"), w, done, out, depth + 1);
+    }
+    for (UObject* slot : ue::get_object_array(w, L"Slots")) walk(ue::get_object(slot, L"Content"), w, done, out, depth + 1);
     if (k.entries || k.list) {
         ue::Call c(w, k.entries ? L"GetAllEntries" : L"GetDisplayedEntryWidgets");
-        if (c && c.invoke()) for (UObject* e : c.out_object_array(L"ReturnValue")) walk(e, w, team_page, done, out, depth + 1);
+        if (c && c.invoke()) for (UObject* e : c.out_object_array(L"ReturnValue")) walk(e, w, done, out, depth + 1);
     }
 }
 
@@ -151,82 +368,10 @@ std::vector<UObject*> open_pages()
     return out;
 }
 
-bool mine(const std::string& hero) { return coop::hero_owner(hero) == coop::my_player(); }
-
-void tell(const std::string& hero)
-{
-    if (g_now - g_told < 4.0) return;
-    g_told = g_now;
-    ui::toast("hero_not_yours", {coop::hero_label(hero), coop::name_of(coop::hero_owner(hero))}, 3.0);
-}
-
 void set_enabled(UObject* w, bool on)
 {
     ue::Call c(w, L"SetIsEnabled");
     if (c) c.set_bool(L"bInIsEnabled", on).invoke();
-}
-
-// The button to press for "s": itself, or the first one inside it.
-UObject* button_of(const Seen& s, const std::vector<Seen>& seen)
-{
-    if (s.kind->button) return s.w;
-    for (auto& b : seen) {
-        if (!b.kind->button) continue;
-        for (UObject* up = b.w; up; up = g_up.count(up) ? g_up[up] : nullptr) if (up == s.w) return b.w;
-    }
-    return nullptr;
-}
-
-// A choice among heroes: at least two widgets of one kind side by side, each for another hero. A list of pictos, where a row may name the hero who
-// wears it, isn't one.
-std::vector<std::vector<const Seen*>> hero_rows(const std::vector<Seen>& seen)
-{
-    std::map<std::pair<UObject*, const Kind*>, std::vector<const Seen*>> groups;
-    for (auto& s : seen) if (!s.team_page) groups[{s.parent, s.kind}].push_back(&s);
-    std::vector<std::vector<const Seen*>> out;
-    for (auto& [key, g] : groups) {
-        std::vector<const Seen*> used;
-        std::set<std::string> names;
-        for (auto* s : g) if (!s->hero.empty()) { used.push_back(s); names.insert(s->hero); }
-        bool item = false;
-        for (const char* word : {"Picto", "Weapon", "Item", "Lumina", "Passive", "Skill"}) if (key.second->name.find(word) != std::string::npos) item = true;
-        if (!item && used.size() >= 2 && names.size() == used.size()) out.push_back(std::move(used));
-    }
-    return out;
-}
-
-// The function behind the choice of a hero card on the team page (keyboard, mouse, pad).
-void chosen_gate(UObject* context, FFrame& stack, void* result)
-{
-    std::string hero;
-    try {
-        UFunction* f = context ? context->GetFunctionByNameInChain(kCardChosen) : nullptr;
-        if (g_open && f && stack.Locals()) {
-            for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::None)) {
-                if (!p || !p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm)) continue;
-                hero = hero_in(p, stack.Locals());
-                if (hero.empty() && CastField<FObjectProperty>(p)) {   // the card itself
-                    UObject* card = *p->ContainerPtrToValuePtr<UObject*>(stack.Locals());
-                    if (card && ue::is_a(card, L"UserWidget")) hero = hero_of(card, kind_of(card));
-                }
-                if (!hero.empty()) break;
-            }
-        }
-        if (!hero.empty() && mine(hero)) hero.clear();
-    } catch (...) { hero.clear(); }
-    if (hero.empty()) { g_chosen(context, stack, result); return; }
-    ++g_counts["blocked"];
-    log().write("menu_lock_blocked", JsonObj().add("hero", hero));
-    tell(hero);
-}
-
-void install_gate(UObject* page)
-{
-    UFunction* f = page->GetFunctionByNameInChain(kCardChosen);
-    if (!f || !f->GetFuncPtr() || f->GetFuncPtr() == &chosen_gate) return;
-    g_chosen = f->GetFuncPtr();
-    f->SetFuncPtr(&chosen_gate);
-    log().write("menu_lock_gate", JsonObj().add("page", ue::short_name(page->GetClassPrivate())));
 }
 
 // Test only (-e33menumap=1): what the game's menus are made of, each class once, for a lock that knows the names.
@@ -250,83 +395,83 @@ void write_map(const std::vector<Seen>& seen)
                 if (f && ++nn <= 150) functions += (functions.empty() ? "" : "; ") + ue::to_utf8(f->GetName());
         }
         log().write("menu_map", JsonObj().add("class", s.kind->name).add("in", s.parent ? ue::short_name(s.parent->GetClassPrivate()) : std::string())
-                                         .add("name", ue::short_name(s.w)).add("hero", s.hero).add("button", s.kind->button).add("fields", fields).add("functions", functions));
+                                         .add("name", ue::short_name(s.w)).add("hero", s.hero).add("fields", fields).add("functions", functions));
     }
 }
 
 void look()
 {
     const auto t0 = std::chrono::steady_clock::now();
-    g_data.clear();
-    for (auto& h : game::character_names()) if (UObject* d = game::character_data(h)) g_data[h] = d;
+    ask_heroes();
     const auto pages = open_pages();
+    if (std::none_of(pages.begin(), pages.end(), [](UObject* p) { return class_name(p) == kGameMenu; })) return;
     std::set<UObject*> done;
-    g_up.clear();
     std::vector<Seen> seen;
     std::string page_names;
     for (UObject* p : pages) {
-        const bool team = ue::short_name(p->GetClassPrivate()) == "WBP_GM_TeamOverview3D_Page_C";
-        if (team) install_gate(p);
-        walk(p, nullptr, team, done, seen, 0);
-        page_names += (page_names.empty() ? "" : ",") + ue::short_name(p->GetClassPrivate());
+        walk(p, nullptr, done, seen, 0);
+        page_names += (page_names.empty() ? "" : ",") + class_name(p);
     }
     if (map_wanted()) write_map(seen);
 
-    // 1. Buttons and cards of heroes
-    const auto rows = hero_rows(seen);
-    std::set<UObject*> off;
+    // 1. Pale: the other player's portrait and card, the pictos that hero wears, and Q / E when there is no second hero of one's own.
+    std::set<UObject*> pale;
     std::string greyed;
-    auto pale = [&](const Seen& s, bool disable) {
-        off.insert(s.w);
-        if (g_off.insert(s.w).second) ++g_counts["greyed"];
-        if (disable && call_bool(s.w, L"GetIsEnabled")) set_enabled(s.w, false);
-        call_floats(s.w, L"SetRenderOpacity", L"InOpacity", {kPale});
-        greyed += (greyed.empty() ? "" : ",") + s.kind->name + ":" + s.hero;
+    auto make_pale = [&](UObject* w, const std::string& what) {
+        if (!w) return;
+        pale.insert(w);
+        if (g_pale.insert(w).second) ++g_counts["greyed"];
+        call_floats(w, L"SetRenderOpacity", L"InOpacity", {kPale});
+        if (greyed.find(what) == std::string::npos) greyed += (greyed.empty() ? "" : ",") + what;
     };
-    for (auto& row : rows) for (auto* s : row) if (!mine(s->hero)) pale(*s, true);
-    for (auto& s : seen) if (s.team_page && s.parent && !s.hero.empty() && s.kind->name.find("Card") != std::string::npos && !mine(s.hero)) pale(s, false);
-    for (auto& s : seen) {   // one's own again: given back by the host, or the widget now stands for another hero
-        if (off.count(s.w) || !g_off.erase(s.w)) continue;
-        set_enabled(s.w, true);
+    UObject* selector = nullptr;
+    g_worn.clear();
+    for (auto& s : seen) {
+        if (s.kind->name == kSelector) selector = s.w;
+        if ((s.kind->name == kPortrait || s.kind->name == kTeamCard) && other(s.hero)) {
+            make_pale(s.w, s.kind->name + ":" + s.hero);
+            if (s.kind->name == kPortrait) set_enabled(s.w, false);   // the mouse; the card stays on, the host changes the team there
+        }
+        if (s.kind->name == kPictoRow) {
+            UObject* marker = ue::get_object(s.w, L"CharacterMarker");
+            if (const std::string h = marker && visible(marker) ? hero_of(marker) : std::string(); !h.empty()) {
+                if (UObject* item = ue::get_object(s.w, L"PictoViewItem")) g_worn[item] = h;
+                if (other(h)) make_pale(s.w, s.kind->name + ":" + h);
+            }
+        }
+    }
+    const auto party = game::party_names();
+    if (selector && std::count_if(party.begin(), party.end(), mine) < 2)
+        for (const wchar_t* b : {L"WBP_ButtonBinding_LeftSelection", L"WBP_ButtonBinding_RightSelection"}) make_pale(ue::get_object(selector, b), "Q/E");
+    for (auto& s : seen) {   // given back by the host, or the row now stands for something else
+        if (pale.count(s.w) || !g_pale.erase(s.w)) continue;
+        if (s.kind->name == kPortrait) set_enabled(s.w, true);
         call_floats(s.w, L"SetRenderOpacity", L"InOpacity", {1.f});
     }
 
-    // 2. The hero that the page shows
-    std::set<std::string> shown;
-    std::set<UObject*> in_rows;
-    for (auto& row : rows) for (auto* s : row) in_rows.insert(s->w);
-    for (auto& s : seen) if (!s.team_page && !s.hero.empty() && !in_rows.count(s.w) && std::find(pages.begin(), pages.end(), s.w) != pages.end()) shown.insert(s.hero);
-    if (shown.empty())
-        for (auto& s : seen) if (!s.team_page && !s.hero.empty() && !in_rows.count(s.w) && s.kind->name.find("Panel") != std::string::npos) shown.insert(s.hero);
-    const bool foreign = !shown.empty() && std::none_of(shown.begin(), shown.end(), mine);
-    if (!foreign) { g_tries = 0; g_stuck = false; }
-    else if (g_now >= g_next_switch && g_tries < kSwitchTries) {
-        const Seen* to = nullptr;
-        for (auto& row : rows) for (auto* s : row) if (!to && mine(s->hero)) to = s;
+    // 2. Safety net: a page, or the row of portraits, that has the other player's hero all the same gets one's own.
+    std::string shown;
+    UObject* wrong = nullptr;
+    for (auto& s : seen) {
+        if (s.hero.empty() || std::find(pages.begin(), pages.end(), s.w) == pages.end() || !in_hero_menu(s.w)) continue;
+        shown += (shown.empty() ? "" : ",") + s.kind->name + ":" + s.hero;
+        if (other(s.hero) && (!wrong || s.w == selector)) wrong = s.w;
+    }
+    if (!wrong) g_tries = 0;
+    else if (g_now >= g_next_back && g_tries < kPutBackTries) {
         ++g_tries;
-        g_next_switch = g_now + kSwitchEvery;
-        bool ok = false;
-        if (to) { ue::Call c(button_of(*to, seen), L"HandleButtonClicked"); ok = c && c.invoke(); }
-        if (ok) ++g_counts["switched"];
-        log().write("menu_lock_switch", JsonObj().add("from", *shown.begin()).add("to", to ? to->hero : std::string()).add("ok", ok).add("try", g_tries).add("pages", page_names));
-    } else if (g_tries >= kSwitchTries && !g_stuck) {
-        g_stuck = true;
-        ++g_counts["stuck"];
-        tell(*shown.begin());
+        g_next_back = g_now + kPutBackEvery;
+        const std::string to = own_hero();
+        const bool ok = !to.empty() && call_with_hero(wrong, wrong == selector ? kSelect : kLoadPage, g_data[to]);
+        ++g_counts[ok ? "put_back" : "stuck"];
+        log().write("menu_lock_put_back", JsonObj().add("widget", class_name(wrong)).add("to", to).add("ok", ok).add("try", g_tries));
     }
 
-    std::string who;
-    for (auto& h : shown) who += (who.empty() ? "" : ",") + h;
-    std::string state = page_names + "|" + greyed + "|" + who;
+    std::string state = page_names + "|" + greyed + "|" + shown;
     if (state == g_logged) return;
     g_logged = std::move(state);
-    std::string found;   // every kind of widget here that stands for a hero, in case the rows above aren't recognized
-    std::set<std::string> kinds;
-    for (auto& s : seen) if (!s.hero.empty()) kinds.insert(s.kind->name + (s.kind->button ? "(button)" : "") + ":" + s.hero);
-    for (auto& k : kinds) if (found.size() < 1500) found += (found.empty() ? "" : ",") + k;
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    log().write("menu_lock", JsonObj().add("pages", page_names).add("shows", who).add("greyed", greyed).add("heroes_in", found)
-                                      .add("widgets", static_cast<int64_t>(seen.size())).add("ms", ms));
+    log().write("menu_lock", JsonObj().add("pages", page_names).add("shows", shown).add("greyed", greyed).add("widgets", static_cast<int64_t>(seen.size())).add("ms", ms));
 }
 
 } // namespace
@@ -336,13 +481,13 @@ void tick(double dt)
     g_now += dt;
     if (g_now < g_next) return;
     g_next = g_now + kLook;
-    const bool want = coop::active() && !coop::alone() && coop::players().size() >= 2 && game::controller() && !game::in_battle() && !game::map_change_in_progress()
-                      && game::explore_pawn() && builds::menu_open();
-    if (!want) {
-        if (g_open) { g_open = false; g_off.clear(); g_up.clear(); g_kinds.clear(); g_data.clear(); g_logged.clear(); }
+    const bool on = lock_on();
+    if (on) scan();
+    if (!on || !builds::menu_open()) {
+        if (g_open) { g_open = false; g_pale.clear(); g_kinds.clear(); g_data.clear(); g_worn.clear(); g_logged.clear(); }
         return;
     }
-    if (!g_open) { g_open = true; g_tries = 0; g_stuck = false; g_kinds.clear(); g_off.clear(); }
+    if (!g_open) { g_open = true; g_tries = 0; g_kinds.clear(); g_pale.clear(); }
     look();
 }
 
