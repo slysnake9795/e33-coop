@@ -6,7 +6,7 @@
 //  - Who starts something (a scene, a talk, a chest, a shot, a way out) takes the lead at that moment, so the other game takes part as with any
 //    leader. Once it is over the lead goes back to where it was.
 //  - Ropes, climbing holds and grapple points are each player's own: not replayed for the other hero.
-//  - With -e33freefights=1 (off until it has been tested) enemies hunt in both games, each the hero of the player who sits there. Who is caught asks the host for that fight, and it starts for both.
+//  - Enemies hunt in both games (-e33freefights=0 turns it off), each the hero of the player who sits there. Who is caught asks the host for that fight, and it starts for both.
 // Still with the leader alone (F8 takes the lead): the ways out of an area. Enemies don't walk the same way on both PCs.
 #include "explore_internal.hpp"
 
@@ -73,7 +73,8 @@ bool free_on()
 
 static bool fights_on()
 {
-    static const bool v = free_on() && cmdline::arg(L"e33freefights") == L"1";
+    static const std::wstring a = cmdline::arg(L"e33freefights");
+    static const bool v = free_on() && (a == L"1" || (a.empty() && !cmdline::test_mode()));
     return v;
 }
 
