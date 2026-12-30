@@ -3,7 +3,7 @@
 //  - Q / E go on to one's next own hero, or do nothing. The other's portrait is pale and switched off.
 //  - The hero cards of the team page are pale; choosing one of the other player's does nothing. Not switched off: the host changes the team there.
 //  - A picto that the other player's hero wears is pale and can't be taken.
-// Only in the hero menus: at the smith every weapon can be chosen, since weapon levels are shared.
+// In the hero menus and in the Curator's weapon upgrades in the camp.
 // Heroes are given out in the mod's own menu only (hero_menu.hpp).
 #pragma once
 

@@ -2400,12 +2400,13 @@ void run_explore_step(float dt)
                                                  .add("paused", ue::get_bool(cs, STR("CinematicPaused"))).add("skipping", ue::get_bool(cs, STR("IsSkippingCinematic")))
                                                  .add("transition", ue::get_bool(cs, STR("IsInTransition"))).add("started", ue::get_bool(cs, STR("SequenceStarted"))));
         }
-    } else if (what == "to_flag") {   // beside the closest expedition flag, where heroes are leveled up
+    } else if (what == "to_flag") {   // beside the closest expedition flag, where heroes are leveled up, or "actor": somebody of that class
         UObject* pawn = game::explore_pawn();
         double me[3]{}, best = 1e18, at[3]{};
-        std::string name, why = "no flag here";
+        std::string name, why = "nothing of that kind here";
+        const std::string kind = st["actor"].as_string("BP_jRPG_SavePointDialog_C");
         if (pawn && game::location(pawn, me))
-            for (UObject* o : game::actor_instances(STR("BP_jRPG_SavePointDialog_C"))) {
+            for (UObject* o : game::actor_instances(ue::from_utf8(kind).c_str())) {
                 double p[3]{};
                 if (!game::location(o, p)) continue;
                 const double off = std::hypot(p[0] - me[0], p[1] - me[1]);

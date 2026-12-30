@@ -46,6 +46,7 @@ constexpr const char* kSelector = "WBP_CharacterSelector_C";
 constexpr const char* kPortrait = "WBP_CharacterSelectorEntry_C";
 constexpr const char* kTeamPage = "WBP_GM_TeamOverview3D_Page_C";
 constexpr const char* kTeamCard = "WBP_TeamCard_CharacterStatus_C";
+constexpr const char* kWeaponPage = "WBP_Panel_Weapon_C";
 constexpr const char* kPictoPage = "WBP_Panel_Pictos_C";
 constexpr const char* kPictoRow = "WBP_Panel_PictosElement_C";
 constexpr const wchar_t* kSelect = L"SetSelectedCharacter";
@@ -64,7 +65,7 @@ const std::vector<Shows> kShows = {
     {kPictoPage, {kLoadPage, L"LoadCharacter"}},
     {"WBP_Panel_SkillTree_C", {kLoadPage, L"LoadCharacter"}},
     {"WBP_Panel_Stats_C", {kLoadPage}},
-    {"WBP_Panel_Weapon_C", {kLoadPage, L"LoadCharacter"}},
+    {kWeaponPage, {kLoadPage, L"LoadCharacter"}},
 };
 
 // Answers to a key or a click that are left out when they are about the other player's hero (the function is called by a delegate, so replacing its
@@ -93,6 +94,7 @@ std::map<std::string, int> g_counts;
 double g_now = 0, g_next = 0, g_next_back = 0, g_next_scan = 0;
 int g_scans = 0, g_tries = 0;
 bool g_open = false;
+bool g_watch = false;                 // a hero page was open at the last look
 std::map<UClass*, Kind> g_kinds;      // forgotten each time the menus open: the game may have dropped a class in between
 std::set<UObject*> g_pale;            // made pale by the mod; only used again for widgets met in the current look
 std::string g_logged;                 // the last state written to the log
@@ -103,6 +105,7 @@ std::map<std::string, UObject*> g_data;      // hero -> its data in the game, as
 std::map<UObject*, std::string> g_worn;       // picto in the list -> the hero who wears it, from the last look; only compared, never used
 std::string g_own;                    // one's own hero shown last
 double g_told = -10;
+double g_called = -10;                // a hero was shown somewhere: worth a look, even if the game says that no menu is open
 
 bool map_wanted()
 {
@@ -170,10 +173,16 @@ std::string own_hero()
     return {};
 }
 
-// The smith's menu uses some of the same parts for all heroes: weapon levels are shared, so only the hero menus are locked.
+// Part of a menu where a hero is chosen to be changed: the hero menus, and the Curator's weapon upgrades in the camp (another menu around the same
+// weapon page and row of portraits). Other uses of the row aren't touched, such as the choice of who fights a merchant.
 bool in_hero_menu(UObject* w)
 {
-    for (UObject* o = w; o; o = o->GetOuterPrivate()) if (class_name(o) == kContainer) return true;
+    for (UObject* o = w; o; o = o->GetOuterPrivate()) {
+        const std::string cls = class_name(o);
+        if (cls == kContainer || cls == kWeaponPage) return true;
+        if (!blueprint_class(o->GetClassPrivate()) || !kind_of(o).user) continue;
+        for (FProperty* p : kind_of(o).objects) if (class_name(*p->ContainerPtrToValuePtr<UObject*>(o)) == kWeaponPage) return true;
+    }
     return false;
 }
 
@@ -203,6 +212,7 @@ void redirect(HookCtx& ctx, const wchar_t* fn)
     if (!w || !lock_on()) return;
     const std::string cls = class_name(w);
     if (cls != kGameMenu && !in_hero_menu(w)) return;
+    g_called = g_now;
     UFunction* f = w->GetFunctionByNameInChain(fn);
     void* locals = ctx.TheStack.Locals();
     if (!f || !locals) return;
@@ -399,12 +409,12 @@ void write_map(const std::vector<Seen>& seen)
     }
 }
 
-void look()
+bool look()
 {
     const auto t0 = std::chrono::steady_clock::now();
     ask_heroes();
     const auto pages = open_pages();
-    if (std::none_of(pages.begin(), pages.end(), [](UObject* p) { return class_name(p) == kGameMenu; })) return;
+    if (std::none_of(pages.begin(), pages.end(), [](UObject* p) { return class_name(p) == kGameMenu || class_name(p) == kWeaponPage || in_hero_menu(p); })) return false;
     std::set<UObject*> done;
     std::vector<Seen> seen;
     std::string page_names;
@@ -468,10 +478,11 @@ void look()
     }
 
     std::string state = page_names + "|" + greyed + "|" + shown;
-    if (state == g_logged) return;
+    if (state == g_logged) return true;
     g_logged = std::move(state);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     log().write("menu_lock", JsonObj().add("pages", page_names).add("shows", shown).add("greyed", greyed).add("widgets", static_cast<int64_t>(seen.size())).add("ms", ms));
+    return true;
 }
 
 } // namespace
@@ -483,12 +494,12 @@ void tick(double dt)
     g_next = g_now + kLook;
     const bool on = lock_on();
     if (on) scan();
-    if (!on || !builds::menu_open()) {
-        if (g_open) { g_open = false; g_pale.clear(); g_kinds.clear(); g_data.clear(); g_worn.clear(); g_logged.clear(); }
+    if (!on || (!builds::menu_open() && !g_watch && g_now - g_called > 2.0)) {
+        if (g_open) { g_open = g_watch = false; g_pale.clear(); g_kinds.clear(); g_data.clear(); g_worn.clear(); g_logged.clear(); }
         return;
     }
     if (!g_open) { g_open = true; g_tries = 0; g_kinds.clear(); g_pale.clear(); }
-    look();
+    g_watch = look();
 }
 
 int count(const std::string& name)
