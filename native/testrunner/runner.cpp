@@ -145,9 +145,13 @@ struct Scenario {
     // "down": "Sciel"; "raise": true: the fallen rise first; "break": 0: that enemy's bar is full, and it may break in spite of break_after;
     // "kill": 1: that enemy has 1 HP left and isn't healed. "then": what counts on every enemy turn until that hero's next turn: {"target": "Lune",
     // "defend": {"Maelle": ["parry", "fail"], "all": ["dodge"]} (one word per enemy turn), "stance": 1, "hp": {…}, "shields": {"Maelle": 0},
-    // "ap": 5 for all heroes}. Beside the heroes, "start": the same for the enemy turns before any "then".
+    // "ap": 5 for all heroes}. "ap": 9: only the hero whose turn it is. Beside the heroes, "start": the same for the enemy turns before any "then".
     json::Value prep;
     json::Value done;                     // {"Maelle": 7}: the test is over when each of these begins one turn more than that
+    int done_extra = 0;                   // host: that many turns more, so that the recording doesn't end before the joining side is through
+    // Joining side only, broken on purpose at the start of a hero's n-th turn, for the check at the start of the next turn to put right:
+    // [{"hero": "Frey", "n": 3, "unit": "H1", "fields": {"Coop.Parries": 7}}, {…, "unit": "E0", "remove": "Foretell"}] (one of that status goes).
+    json::Value spoil;
     std::map<std::string, int> items;     // {"Consumable_Health_Level0": 3}: in the bag before the fight
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
@@ -185,6 +189,7 @@ struct State {
     std::map<std::string, int> hero_turns; // prep: own turns begun, per hero
     json::Value then;                      // prep: what counts on the enemies' turns now
     int then_turns = 0;                    // enemy turns since it began
+    int done_turn = 0;                     // done: the turn in which it was reached
     int may_break = -1;                    // prep: spot of the enemy that may break now
     std::set<int> may_die;                 // prep: spots of the enemies that aren't healed any more
     std::map<int, int> dead_since;         // hero_low : emplacement -> tour où ce héros a été vu mort
@@ -380,6 +385,8 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.hero_ap = v["hero_ap"].as_number(0);
     s.prep = v["prep"];
     s.done = v["done"];
+    s.done_extra = static_cast<int>(v["done_extra"].as_int(0));
+    s.spoil = v["spoil"];
     for (const auto& [item, n] : v["items"].obj) s.items[item] = static_cast<int>(n.as_int(1));
     s.fill_break = v["fill_break"].as_string("");
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
@@ -1104,6 +1111,38 @@ void prep_status(const json::Value& k)
     }
 }
 
+// "spoil": see Scenario. After this turn's comparison with the host, so it's seen at the start of the next one.
+void apply_spoil(const std::string& hero, int n)
+{
+    for (size_t i = 0; i < g.sc.spoil.size(); ++i) {
+        const json::Value& k = g.sc.spoil[i];
+        if (k["hero"].as_string("") != hero || k["n"].as_int(0) != n) continue;
+        const std::string unit = k["unit"].as_string("");
+        UObject* u = unit_by_key(unit);
+        if (const std::string status = k["remove"].as_string(""); !status.empty()) {
+            bool ok = false;
+            int had = 0;
+            UObject* one = nullptr;
+            if (u) for (const auto& b : game::buffs(game::stats(u))) if (b.cls == "BP_BattleBuff_" + status + "_C") { ++had; one = b.instance; }
+            if (one) ok = game::remove_buff(game::stats(u), one);
+            log().write("tr_spoil", JsonObj().add("unit", unit).add("field", status).add("before", had).add("wanted", had - 1).add("ok", ok), g.turn);
+            continue;
+        }
+        auto value = [](const std::vector<std::pair<std::string, int64_t>>& list, const std::string& name) { for (const auto& [f, v] : list) if (f == name) return v; return int64_t{0}; };
+        const auto before = hero_skills::shared_fields(u);
+        auto wanted = before;
+        for (const auto& [name, v] : k["fields"].obj) {
+            std::erase_if(wanted, [&](const auto& x) { return x.first == name; });
+            if (v.as_int(0)) wanted.emplace_back(name, v.as_int(0));
+        }
+        hero_skills::set_shared(u, wanted);
+        const auto after = hero_skills::shared_fields(u);
+        for (const auto& [name, v] : k["fields"].obj)
+            log().write("tr_spoil", JsonObj().add("unit", unit).add("field", name).add("before", value(before, name)).add("wanted", v.as_int(0))
+                                        .add("ok", value(after, name) == v.as_int(0) && value(before, name) != v.as_int(0)), g.turn);
+    }
+}
+
 // "prep": see Scenario.
 void apply_prep(UObject* actor, bool counter)
 {
@@ -1131,7 +1170,12 @@ void apply_prep(UObject* actor, bool counter)
     const int n = g.hero_turns[hero]++;
     const json::Value& e = g.sc.prep[hero][static_cast<size_t>(n)];
     log().write("tr_prep", JsonObj().add("hero", hero).add("n", n + 1).add("has", e.is_object()), g.turn);
+    apply_spoil(hero, n + 1);
     if (!e.is_object()) return;
+    if (e["ap"].is_number()) {
+        ue::Call c(game::stats(actor), STR("SetAP"));
+        if (c) c.set_int(STR("NewAP"), e["ap"].as_int()).invoke();
+    }
     g.may_break = e["break"].is_number() ? static_cast<int>(e["break"].as_int()) : -1;
     if (e["raise"].as_bool(false)) for (UObject* h : game::players()) if (game::is_dead_fast(h)) raise_hero(h, actor);
     for (size_t i = 0; i < e["clear"].size(); ++i) {
@@ -1468,7 +1512,11 @@ void subscribe()
         apply_sustain(ch);
         apply_prep(ch, counter);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
-        if (prep_done()) { finish(true, "everything planned was played"); return; }
+        if (g.done_turn == 0 && prep_done()) {
+            g.done_turn = g.turn;
+            log().write("tr_done", JsonObj().add("extra", g.sc.done_extra), g.turn);
+        }
+        if (g.done_turn > 0 && g.turn >= g.done_turn + g.sc.done_extra) { finish(true, "everything planned was played"); return; }
         if (g.turn > g.sc.max_turns) { fail("max_turns exceeded"); return; }
         if (g.sc.pause_at_turn > 0 && g.turn == g.sc.pause_at_turn && g.pause_until < 0) {
             ue::Call c(game::controller(), STR("OpenPauseMenu"));
