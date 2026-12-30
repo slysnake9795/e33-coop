@@ -1,6 +1,6 @@
 #include "skill_texts.hpp"
 
-#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -76,8 +76,9 @@ constexpr const wchar_t* kFields[] = {L"Description", L"ShortDescription"};
 
 // One text of one skill: the game's own FText and ours, as raw bytes. Neither is ever released: each keeps the one reference it was made
 // with, so writing the bytes back and forth is safe. (A few hundred bytes for each time the game loads the skill anew.)
-struct Slot { Bytes game, ours; std::string shown; };
+struct Slot { Bytes game, ours; std::string shown; bool in = false; };
 std::map<std::string, Slot> g_slots;
+int g_again = 0;   // texts of ours that the game had replaced by its own, in this look
 
 UObject* text_library() { return ue::find_object(L"/Script/Engine.Default__KismetTextLibrary"); }
 
@@ -117,6 +118,8 @@ bool put(const std::string& name, uint8_t* at, size_t n, bool on, Ours ours)
 {
     Slot& s = g_slots[name];
     const bool ours_in = s.ours.size() == n && std::memcmp(at, s.ours.data(), n) == 0;
+    if (!ours_in && s.in) ++g_again;
+    s.in = on && ours_in;
     if (!ours_in) s.game.assign(at, at + n);   // first time, or the game loaded the skill again
     if (!on) {
         if (ours_in) {
@@ -133,6 +136,7 @@ bool put(const std::string& name, uint8_t* at, size_t n, bool on, Ours ours)
     if (made.size() != n) return false;
     s.ours = made;
     s.shown = want;
+    s.in = true;
     std::memcpy(at, made.data(), n);
     log().write("skill_text", JsonObj().add("text", name).add("on", true).add("game", game).add("now", read(Bytes(at, at + n))));
     return true;
@@ -220,38 +224,50 @@ void refresh_tree()
 
 void tick(double dt)
 {
-    static double now = 0, next_look = 0, next = 0, busy_until = 0;
+    static double now = 0, next = 0;
     static UObject* level = nullptr;
     static bool was_on = false, was_menu = false, was_battle = false;
+    static const char* due = nullptr;   // why a look is needed
     now += dt;
-    if (now < next_look) return;
-    next_look = now + 0.25;
+    if (now < next) return;
+    next = now + 0.25;
     UObject* controller = game::controller();
     if (!controller || game::map_change_in_progress()) { level = nullptr; return; }   // no search while the game throws a level away (it crashed there)
-    // The texts stay in place until the game loads a skill anew: with a level, a fight or a menu. Then one look a second for a few seconds; otherwise
-    // one every 15 s, for what comes another way. (Until build 92 each of 37 skills was looked up by path twice a second: 160 to 316 ms each time.)
+    // One look per event, no repeated search. The game loads all skills of a hero together with the hero, and keeps them: in the logs of 2026-12-29 and 30,
+    // with a look twice a second, no text ever had to be put back after fights, trips to the camp or a save loaded again. A look at each of these moments
+    // finds the skills of a new hero, and those the game loads anew after all ("again" and "moved" in the log line).
     const bool on = balance::skills_planned();   // also before the game is open for co-op (Dan's choice, 2026-12-29)
     const bool menu = game::pause_menu_visible(), battle = game::in_battle();
-    if (controller != level || on != was_on || menu != was_menu || battle != was_battle) {
-        level = controller; was_on = on; was_menu = menu; was_battle = battle;
-        busy_until = now + 8.0;
-        next = std::min(next, now);
-    }
-    if (!on && g_slots.empty()) return;
-    if (now < next) return;
-    if (!prof::claim_heavy("skill_texts")) { next_look = now; return; }
-    next = now + (menu || now < busy_until ? 1.0 : 15.0);
+    if (controller != level) due = "level";
+    else if (on != was_on) due = "switch";
+    else if (battle != was_battle) due = "fight";
+    else if (menu != was_menu) due = "menu";
+    level = controller; was_on = on; was_menu = menu; was_battle = battle;
+    if (!due || (!on && g_slots.empty())) { due = nullptr; return; }
+    if (!prof::claim_heavy("skill_texts")) { next = now; return; }
+    const auto t0 = std::chrono::steady_clock::now();
+    static std::map<std::string, UObject*> seen;   // addresses, only compared
+    g_again = 0;
+    int moved = 0, found = 0;
     bool changed = false;
     std::vector<UObject*> loaded;
     UObjectGlobals::FindAllOf(STR("BP_DataAsset_Skill_C"), loaded);
     for (UObject* skill : loaded) {
         const std::string name = skill ? ue::to_utf8(skill->GetName()) : std::string();
         for (const Entry& e : kSkills)
-            if (name == e.asset)
+            if (name == e.asset) {
+                ++found;
+                UObject*& before = seen[name];
+                if (before && before != skill) ++moved;
+                before = skill;
                 for (const wchar_t* field : kFields) changed |= apply(skill, e, field, on);
+            }
     }
     if (changed) refresh_tree();
     if (apply_pictos(on)) refresh_pictos(on);
+    log().write("skill_texts_look", JsonObj().add("why", due).add("on", on).add("found", found).add("again", g_again).add("moved", moved)
+                                        .add("ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
+    due = nullptr;
 }
 
 void log_all()
