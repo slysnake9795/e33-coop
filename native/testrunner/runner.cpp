@@ -2338,11 +2338,20 @@ void run_explore_step(float dt)
     } else if (what == "build") {   // modifie le build d'un personnage comme le ferait un menu (phase 5)
         UObject* cd = game::character_data(st["character"].as_string("Verso"));
         const std::string op = st["op"].as_string("reset_attributes");
+        if (op != "reset_attributes") {   // {"op":"picto_from","character":"Lune","other":"Frey"}: see game::build_test. A refusal is in the log, the test goes on
+            std::string info;
+            const std::string who = st["character"].as_string("Lune");
+            const bool ok = game::build_test(op, who, st["other"].as_string(""), info);
+            ++g.metrics[ok ? "build_ops" : "build_ops_failed"];
+            log().write("tr_build_op", JsonObj().add("character", who).add("op", op).add("ok", ok).add("info", info));
+            next_step("done");
+            return;
+        }
         const wchar_t* fn = op == "reset_attributes" ? STR("ResetAssignedAttributePoints") : nullptr;
         ue::Call c(cd, fn ? fn : STR("?"));
         if (!cd || !fn || !c || !c.invoke()) { fail("build: " + op + " failed"); return; }
         ++g.metrics["build_ops"];
-        log().write("tr_build_op", JsonObj().add("character", st["character"].as_string("Verso")).add("op", op));
+        log().write("tr_build_op", JsonObj().add("character", st["character"].as_string("Verso")).add("op", op).add("ok", true));
         next_step("done");
     } else if (what == "wait_follow") {   // suiveur : écart au pilote sous "max" (u) pendant 2 s
         const double e = explore::follow_error();

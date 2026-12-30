@@ -236,6 +236,7 @@ void back_to_neutral(const char* why)
     s.accepted = s.rejected = false;
     s.battle = Battle{};
     s.owner_overrides = s.owner_overrides_arg;
+    s.heroes = {};
     s.pending_start.reset();
     s.last_start.reset();
     s.early_start.reset();

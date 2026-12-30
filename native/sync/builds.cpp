@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
+#include "coop_internal.hpp"
 #include "explore.hpp"
 
 using RC::Unreal::UObject;
@@ -49,7 +51,12 @@ struct S {
     double next_check = 0;
     std::map<std::string, uint64_t> baseline;     // empreinte connue (dernier état accepté) par personnage
     bool have_baseline = false;
-    std::vector<uint8_t> cache;                   // hôte : états acceptés de tous les personnages (annulation)
+    std::map<std::string, game::Worn> worn;       // what each hero wears in that accepted state
+    std::map<std::string, std::shared_ptr<const std::vector<uint8_t>>> kept;   // each hero's accepted state, to undo a change
+    bool menu = false, menu_seen = false;         // a menu is open now / was open since the last check
+    bool check_now = false;                       // a menu was just closed: what changed goes out at once
+    double menu_at = -100, next_menu_look = 0, last_check = -1;
+    bool fought = false;                          // a fight since the last check: points of a new level are no change made in a menu
     uint32_t next_xfer = 1;
     std::map<uint32_t, Inbound> inbound;
 } s;
@@ -61,15 +68,19 @@ bool can_check()
     return game::controller() && !game::in_battle() && !game::map_change_in_progress() && game::explore_pawn() && !menu_open();
 }
 
-std::map<std::string, uint64_t> current_hashes()
+struct Now { uint64_t hash = 0; game::Worn worn; };
+
+std::map<std::string, Now> current_builds()
 {
-    std::map<std::string, uint64_t> out;
+    std::map<std::string, Now> out;
     for (const auto& n : game::character_names()) {
-        uint64_t h = 0;
-        if (game::character_build(n, h)) out[n] = h;
+        Now b;
+        if (game::character_build(n, b.hash, nullptr, &b.worn)) out[n] = std::move(b);
     }
     return out;
 }
+
+std::string owner_name(const std::string& hero) { return s.net.name_of ? s.net.name_of(s.net.owner_of(hero)) : std::string(); }
 
 // Envoie un état (blob de tous les personnages, noms à appliquer) : hôte -> to (0xFF = tous), client -> hôte.
 void send_offer(const std::vector<uint8_t>& blob, const std::vector<std::string>& names, bool authoritative, const std::string& reason, uint8_t to = 0xFF)
@@ -81,8 +92,7 @@ void send_offer(const std::vector<uint8_t>& blob, const std::vector<std::string>
     o.size = static_cast<uint32_t>(blob.size());
     o.hash = fnv64(blob);
     o.reason = reason;
-    const auto hashes = current_hashes();
-    for (auto& n : names) { auto it = hashes.find(n); o.names.push_back({n, it == hashes.end() ? 0 : it->second}); }
+    for (auto& n : names) { uint64_t h = 0; game::character_build(n, h); o.names.push_back({n, h}); }
     std::vector<proto::Message> msgs{o};
     for (uint32_t off = 0; off < blob.size(); off += proto::kMaxChunk) {
         proto::BuildChunk c;
@@ -117,6 +127,22 @@ bool make_blob(std::vector<uint8_t>& blob)
     return false;
 }
 
+// This is the hero's accepted state from now on.
+void accept(const std::string& name, const Now& now, const std::shared_ptr<const std::vector<uint8_t>>& blob)
+{
+    s.baseline[name] = now.hash;
+    s.worn[name] = now.worn;
+    if (blob) s.kept[name] = blob;
+}
+
+void accept_all(const std::vector<std::string>& names, const std::map<std::string, Now>& cur)
+{
+    std::vector<uint8_t> blob;
+    std::shared_ptr<const std::vector<uint8_t>> kept;
+    if (!names.empty() && make_blob(blob)) kept = std::make_shared<const std::vector<uint8_t>>(std::move(blob));
+    for (auto& n : names) if (auto it = cur.find(n); it != cur.end()) accept(n, it->second, kept);
+}
+
 // Applique les personnages nommés d'un blob ; met à jour la référence.
 std::vector<std::string> apply(const std::vector<uint8_t>& blob, const std::vector<proto::BuildName>& names)
 {
@@ -128,11 +154,13 @@ std::vector<std::string> apply(const std::vector<uint8_t>& blob, const std::vect
         log().write("coop_build_error", JsonObj().add("what", "apply: " + err));
         return applied;
     }
+    const auto kept = std::make_shared<const std::vector<uint8_t>>(blob);
     for (auto& n : names) {
         if (std::find(applied.begin(), applied.end(), n.name) == applied.end()) continue;
-        uint64_t h = 0;
-        if (!game::character_build(n.name, h)) continue;
-        s.baseline[n.name] = h;
+        Now now;
+        if (!game::character_build(n.name, now.hash, nullptr, &now.worn)) continue;
+        accept(n.name, now, kept);
+        const uint64_t h = now.hash;
         if (n.hash && h != n.hash) {
             // État appliqué mais empreinte différente de l'émetteur : à surveiller (champ recalculé localement ?).
             bump("build_hash_mismatches");
@@ -143,11 +171,62 @@ std::vector<std::string> apply(const std::vector<uint8_t>& blob, const std::vect
     return applied;
 }
 
-void refresh_cache()
+// Back to the accepted state. false: there is none, or the game took it only in part.
+using Kept = std::map<std::string, std::shared_ptr<const std::vector<uint8_t>>>;
+bool undo(const std::string& hero, const Kept& kept)
 {
-    if (!s.host) return;
-    std::vector<uint8_t> blob;
-    if (make_blob(blob)) s.cache = std::move(blob);
+    const auto it = kept.find(hero);
+    if (it == kept.end() || !it->second) return false;
+    const auto blob = it->second;
+    const uint64_t want = s.baseline[hero];
+    apply(*blob, {{hero, 0}});
+    const bool ok = s.baseline[hero] == want;
+    bump("builds_reverted");
+    log().write("coop_build_undone", JsonObj().add("name", hero).add("ok", ok));
+    return ok;
+}
+
+// A weapon or a picto can be on one hero only, and the game takes it off the one who had it. So a player who puts on what the other player's hero
+// wears would change that hero too. `keep`: heroes that wear afterwards what is given here. `guests`: heroes that give it back and wear in that
+// place what they wore before (kept: their states from then). true: something had to be given back.
+bool give_back(const std::map<std::string, game::Worn>& keep, const std::map<std::string, game::Worn>& guests, const Kept& kept)
+{
+    std::map<std::string, std::string> held;   // item -> who keeps it
+    for (auto& [hero, worn] : keep) for (auto& [place, item] : worn) held[item] = hero;
+    bool any = false;
+    for (auto& [guest, before] : guests) {
+        Now now;
+        if (!game::character_build(guest, now.hash, nullptr, &now.worn)) continue;
+        game::Worn want = now.worn;
+        std::string what, whose;
+        for (auto& [place, item] : now.worn) {
+            const auto h = held.find(item);
+            if (h == held.end()) continue;
+            what = item;
+            whose = h->second;
+            want.erase(place);
+            const auto old = before.find(place);
+            if (old == before.end() || held.count(old->second)) continue;
+            bool elsewhere = false;   // moved to another place in the meantime
+            for (auto& [p, i] : want) if (i == old->second) elsewhere = true;
+            if (!elsewhere) want[place] = old->second;
+        }
+        if (what.empty()) continue;
+        any = true;
+        bool ok = game::dress(guest, want);
+        if (!ok) ok = undo(guest, kept);   // the whole change of that hero then
+        bump("build_items_given_back");
+        ui::toast("build_item_worn", {coop::detail::shown_hero(whose), coop::detail::shown_hero(guest)});
+        log().write("coop_build_item_worn", JsonObj().add("guest", guest).add("item", what).add("worn_by", whose).add("ok", ok));
+    }
+    for (auto& [hero, worn] : keep) {
+        Now now;
+        if (game::character_build(hero, now.hash, nullptr, &now.worn) && now.worn != worn) {
+            const bool ok = game::dress(hero, worn);
+            log().write("coop_build_dressed_again", JsonObj().add("name", hero).add("ok", ok));
+        }
+    }
+    return any;
 }
 
 void on_complete(Inbound& in)
@@ -164,18 +243,32 @@ void on_complete(Inbound& in)
         // De l'hôte : appliqué tel quel (changement d'un autre joueur, ou annulation d'une modification d'ici).
         const auto applied = apply(in.data, o.names);
         log().write("coop_build_applied", JsonObj().add("xfer", o.xfer).add("names", ns).add("reason", o.reason).add("applied", static_cast<int64_t>(applied.size())));
+        if (o.reason == "worn")
+            for (auto& n : o.names) ui::toast("build_item_taken", {coop::detail::shown_hero(n.name)});
         if (o.reason == "not yours")
-            for (auto& n : o.names) ui::toast("build_not_yours", {n.name, s.net.name_of ? s.net.name_of(s.net.owner_of(n.name)) : ""});
+            for (auto& n : o.names) ui::toast("build_not_yours", {coop::detail::shown_hero(n.name), owner_name(n.name)});
         return;
     }
     // Hôte : proposition d'un client. Seuls ses propres personnages sont acceptés.
     std::vector<proto::BuildName> mine, foreign;
     for (auto& n : o.names) (s.net.owner_of(n.name) == in.from ? mine : foreign).push_back(n);
     if (!mine.empty()) {
+        std::map<std::string, game::Worn> others, before;   // as they are now, not as last accepted: the host may be in a menu
+        for (auto& [n, b] : current_builds()) (s.net.owner_of(n) == in.from ? before : others)[n] = b.worn;
+        for (auto it = before.begin(); it != before.end();) {
+            const bool changed = std::any_of(mine.begin(), mine.end(), [&](const proto::BuildName& n) { return n.name == it->first; });
+            it = changed ? std::next(it) : before.erase(it);
+        }
+        const Kept kept = s.kept;
         const auto applied = apply(in.data, mine);
         std::vector<std::string> names(applied.begin(), applied.end());
         log().write("coop_build_accepted", JsonObj().add("from", static_cast<int>(in.from)).add("names", ns).add("applied", static_cast<int64_t>(applied.size())));
-        if (!applied.empty()) {
+        if (!applied.empty() && give_back(others, before, kept)) {
+            // Both players took the same free picto at about the same time: the host's hero keeps it. Everyone gets the result.
+            accept_all(names, current_builds());
+            std::vector<uint8_t> blob;
+            if (make_blob(blob)) send_offer(blob, names, true, "worn");
+        } else if (!applied.empty()) {
             // Rediffusé aux autres (mêmes octets), état de référence de l'hôte rafraîchi.
             proto::BuildOffer fwd = o;
             fwd.authoritative = true;
@@ -188,7 +281,6 @@ void on_complete(Inbound& in)
                 c.data.assign(in.data.begin() + off, in.data.begin() + off + std::min<size_t>(proto::kMaxChunk, in.data.size() - off));
                 s.net.relay(c, in.from);
             }
-            refresh_cache();
         }
     }
     if (!foreign.empty()) {
@@ -202,68 +294,95 @@ void on_complete(Inbound& in)
     }
 }
 
+// What changed here since the last look? Each player's changes to their own heroes go out, changes to the other player's heroes are undone.
 void check_builds()
 {
-    const auto cur = current_hashes();
+    auto cur = current_builds();
     if (cur.empty()) return;
+    std::vector<std::string> all;
+    for (auto& [n, b] : cur) all.push_back(n);
+    // Points of a new level, gifts of the story: they change every hero on both PCs, nobody made them in a menu.
+    const double quiet_for = s.net.last_event_age ? s.net.last_event_age() : 1e9;
+    const bool by_hand = s.menu_seen || !(s.fought || (s.last_check >= 0 && quiet_for < s.now - s.last_check));
+    s.menu_seen = s.menu;
+    s.fought = false;
+    s.last_check = s.now;
     if (!s.have_baseline) {
-        s.baseline = cur;
+        accept_all(all, cur);
         s.have_baseline = true;
-        refresh_cache();
         log().write("coop_build_baseline", JsonObj().add("characters", static_cast<int64_t>(cur.size())));
         return;
     }
-    std::vector<std::string> changed;
-    for (auto& [n, h] : cur) {
-        auto it = s.baseline.find(n);
-        if (it == s.baseline.end() || it->second != h) changed.push_back(n);
-    }
+    auto changed_now = [&] {
+        std::vector<std::string> out;
+        for (auto& [n, b] : cur) {
+            auto it = s.baseline.find(n);
+            if (it == s.baseline.end() || it->second != b.hash) out.push_back(n);
+        }
+        return out;
+    };
+    std::vector<std::string> changed = changed_now();
     if (changed.empty()) return;
     bump("build_changes_detected", static_cast<int>(changed.size()));
     if (!s.net.sharing || !s.net.sharing()) {   // seul : la nouvelle référence, rien à envoyer
-        for (auto& n : changed) s.baseline[n] = cur.at(n);
-        refresh_cache();
+        accept_all(changed, cur);
         return;
     }
     std::vector<std::string> mine, foreign;
-    // Hôte : un personnage qui vient de rejoindre l'équipe n'a pas d'état accepté auquel revenir, même s'il va à un autre
-    // joueur. Il part d'ici comme état de départ ; avant, « annulé » sans effet et signalé à chaque relevé, sans fin.
+    // Un personnage qui vient de rejoindre l'équipe n'a pas d'état accepté auquel revenir, même s'il va à un autre joueur : chez l'hôte il part
+    // d'ici comme état de départ.
     for (auto& n : changed) (s.net.owner_of(n) == s.me || (s.host && !s.baseline.count(n)) ? mine : foreign).push_back(n);
-    if (!s.host) {
-        // Client : seuls ses personnages partent à l'hôte. Un personnage d'un autre joueur changé ici sans menu
-        // (effet d'un événement rejoué) prend sa nouvelle référence : l'hôte, lui, le corrige par ses propres offres.
-        // Avant : tout partait, l'hôte refusait et renvoyait son état (« pas à vous » affiché à tort, essai du 2026-10-25).
-        for (auto& n : foreign) s.baseline[n] = cur.at(n);
-        if (!foreign.empty())
-            log().write("coop_build_foreign_change", JsonObj().add("count", static_cast<int64_t>(foreign.size())));
-        if (mine.empty()) return;
-        std::vector<uint8_t> blob;
-        if (!make_blob(blob)) return;
-        for (auto& n : mine) s.baseline[n] = cur.at(n);
-        send_offer(blob, mine, false, "menu");
-        return;
-    }
-    // Hôte : ceux d'un client sont d'abord remis à leur état accepté (cache = dernier état accepté, pas l'état
-    // courant : avant, le cache était refait avec le changement étranger dedans et l'« annulation » ne défaisait rien),
-    // puis ses personnages sont diffusés.
-    if (!foreign.empty() && !s.cache.empty()) {
-        std::vector<proto::BuildName> names;
-        for (auto& n : foreign) names.push_back({n, 0});
-        apply(s.cache, names);
-        bump("builds_reverted", static_cast<int>(foreign.size()));
-        for (auto& n : foreign) ui::toast("build_not_yours", {n, s.net.name_of ? s.net.name_of(s.net.owner_of(n)) : ""});
-        log().write("coop_build_reverted", JsonObj().add("count", static_cast<int64_t>(foreign.size())));
-    }
-    if (!mine.empty()) {
-        std::vector<uint8_t> blob;
-        if (make_blob(blob)) {
-            for (auto& n : mine) s.baseline[n] = cur.at(n);
-            send_offer(blob, mine, true, "menu");
-            s.cache = blob;
+    std::vector<std::string> met;   // second player: a hero of the host's seen for the first time
+    std::erase_if(foreign, [&](const std::string& n) { return !s.baseline.count(n) && (met.push_back(n), true); });
+    accept_all(met, cur);
+    if (!foreign.empty() && by_hand) {
+        // The other player's hero, changed in a menu here: undone at once, on both sides alike. Up to build 112 the second player kept such a change
+        // on that PC alone.
+        std::map<std::string, game::Worn> keep, guests;
+        for (auto& [n, b] : cur) if (s.net.owner_of(n) != s.me && s.worn.count(n)) keep[n] = s.worn[n];
+        for (auto& n : mine) guests[n] = s.worn.count(n) ? s.worn[n] : game::Worn{};
+        int undone = 0;
+        for (auto& n : foreign) undone += undo(n, Kept(s.kept)) ? 1 : 0;
+        const bool item = give_back(keep, guests, Kept(s.kept));
+        if (!item) for (auto& n : foreign) ui::toast("build_not_yours", {coop::detail::shown_hero(n), owner_name(n)});
+        log().write("coop_build_reverted", JsonObj().add("count", undone).add("item", item).add("menu", true));
+        cur = current_builds();
+        mine.clear();
+        std::vector<std::string> left;   // could not be undone: not tried again every two seconds
+        for (auto& n : changed_now()) (s.net.owner_of(n) == s.me ? mine : left).push_back(n);
+        if (!left.empty()) {
+            bump("build_errors");
+            log().write("coop_build_error", JsonObj().add("what", "undo: " + left.front()));
+            accept_all(left, cur);
         }
+    } else if (!foreign.empty()) {
+        accept_all(foreign, cur);   // the same happens on the other PC, and its player's own state follows from there
+        log().write("coop_build_foreign_change", JsonObj().add("count", static_cast<int64_t>(foreign.size())));
     }
+    if (mine.empty()) return;
+    std::vector<uint8_t> blob;
+    if (!make_blob(blob)) return;
+    const auto kept = std::make_shared<const std::vector<uint8_t>>(blob);
+    for (auto& n : mine) accept(n, cur.at(n), kept);
+    send_offer(blob, mine, s.host, "menu");
 }
 
+// Opened: what happened before counts as not made in the menu. Closed: what was changed goes out right away, before somebody starts a fight.
+void menu_tick()
+{
+    if (game::in_battle()) s.fought = true;
+    if (s.now < s.next_menu_look) return;
+    s.next_menu_look = s.now + 0.2;
+    if (!game::controller() || game::in_battle() || game::map_change_in_progress() || !game::explore_pawn()) { s.check_now = false; return; }
+    const bool open = menu_open();
+    if (open == s.menu) return;
+    s.menu = open;
+    s.menu_at = s.now;
+    if (open) {
+        if (s.have_baseline && s.net.sharing && s.net.sharing()) check_builds();
+        s.menu_seen = true;
+    } else s.check_now = true;
+}
 
 // --- Ressources communes (D13, option 1) ---------------------------------------------------------
 // Or, objets et niveaux d'équipement relevés au calme (aucun événement rejoué depuis 2 s, hors combat). Une variation
@@ -290,7 +409,7 @@ std::map<std::string, int64_t> econ_diff(const std::map<std::string, int64_t>& c
 // suffit pas, l'effet (soin) doit aussi avoir lieu chez les autres. Vu le 2026-10-25 : élixir de J2, soin absent chez
 // l'hôte. L'utilisation part en clé « use:<quoi> » (au lieu de « item:<objet> » = -1) ; les autres appellent la même
 // fonction du jeu, qui dépense l'objet elle-même.
-struct Use { std::string what, item; double at; };
+struct Use { std::string what, item; double at; bool refused = false; };
 std::vector<Use> g_uses;                       // utilisations d'ici dont la dépense n'est pas encore partie
 std::map<std::string, int64_t> g_expect;       // dépenses attendues ici après un rejeu (dépense différée par le jeu)
 double g_expect_at = -1;
@@ -309,7 +428,13 @@ void convert_uses(std::map<std::string, int64_t>& d)
         auto f = d.find("item:" + it->item);
         if (f == d.end() || f->second >= 0) { ++it; continue; }
         if (++f->second == 0) d.erase(f);
-        d["use:" + it->what] += 1;
+        if (it->refused) {   // spent on the other player's hero: the change is undone (check_builds), the item comes back
+            std::string err;
+            const std::string key = "item:" + it->item;
+            const bool ok = game::economy_apply(key, 1, err);
+            if (ok) e.prev[key] += 1;
+            log().write("coop_item_given_back", JsonObj().add("item", it->item).add("ok", ok).add("err", err));
+        } else d["use:" + it->what] += 1;
         it = g_uses.erase(it);
     }
 }
@@ -475,6 +600,8 @@ void on_upgrade_post()
 }
 
 std::map<std::string, int64_t> g_use_before;
+std::string g_use_on;            // the other player's hero that this item is used on, and that hero's build before
+uint64_t g_use_build = 0;
 bool g_use_open = false;
 int g_use_depth = 0;   // appels imbriqués (HealParty peut passer par UseItemOnCharacter) : seul le premier compte
 
@@ -483,6 +610,9 @@ void on_item_use_pre(const std::string& what)
     if (g_use_depth++ > 0) return;
     if (!s.active || game::in_battle() || game::mod_call_depth() > 0) return;
     g_uses.push_back({what, use_item_of(what), s.now});
+    const auto at = what.find('@');
+    g_use_on = at == std::string::npos ? std::string() : what.substr(at + 1);
+    if (!g_use_on.empty() && (!s.net.sharing || !s.net.sharing() || s.net.owner_of(g_use_on) == s.me || !game::character_build(g_use_on, g_use_build))) g_use_on.clear();
     game::economy_sample(g_use_before);
     g_use_open = true;
     log().write("coop_item_use_local", JsonObj().add("what", what));
@@ -493,6 +623,8 @@ void on_item_use_post()
     if (g_use_depth > 0) --g_use_depth;
     if (g_use_depth > 0 || !g_use_open) return;
     g_use_open = false;
+    // Healing the other one's hero is fine. An item that makes the hero stronger for good is not.
+    if (uint64_t h = 0; !g_use_on.empty() && game::character_build(g_use_on, h) && h != g_use_build && !g_uses.empty()) g_uses.back().refused = true;
     std::map<std::string, int64_t> after;
     game::economy_sample(after);
     auto d = econ_diff(after, g_use_before);
@@ -507,13 +639,15 @@ void init(bool host, const Net& net)
     s.host = host;
     s.net = net;
     s.active = true;
-    for (const char* c : {"build_offers_sent", "build_offers_authoritative", "builds_applied", "builds_rejected", "builds_reverted", "build_errors",
+    for (const char* c : {"build_items_given_back", "build_offers_sent", "build_offers_authoritative", "builds_applied", "builds_rejected", "builds_reverted", "build_errors",
                           "build_hash_mismatches", "build_changes_detected",
                           "economy_deltas_sent", "economy_deltas_applied", "economy_rejected", "economy_errors", "economy_upgrades_sent", "economy_item_uses_sent"})
         bump(c, 0);
 }
 
 void set_player_id(uint8_t id) { s.me = id; }
+
+double menu_age() { return s.now - s.menu_at; }
 
 bool menu_open()
 {
@@ -558,16 +692,19 @@ void tick(double now)
     if (!s.active) return;
     s.now = now;
     econ_tick();
-    if (now < s.next_check) return;
+    menu_tick();
+    if (now < s.next_check && !s.check_now) return;
+    if (s.check_now && now - s.menu_at < 0.3) return;   // the game may still be writing
     // Empreinte des builds : SaveCharacterState + réflexion de chaque personnage, coûteux. Seule tâche lourde de son
     // image, et pas pendant que le pion court (les builds ne changent que dans les menus, pion arrêté) sauf toutes
     // les 20 s au plus (2026-10-22 : à-coups en exploration quand l'hôte court).
     static double last_done = -1000;
-    if (explore::local_moving() && now - last_done < 20.0) { s.next_check = now + 0.5; return; }
+    if (!s.check_now && explore::local_moving() && now - last_done < 20.0) { s.next_check = now + 0.5; return; }
     if (!prof::claim_heavy("builds")) return;   // réessai à l'image suivante
     s.next_check = now + kCheckPeriod;
     if (!can_check()) return;
     last_done = now;
+    s.check_now = false;
     prof::Scope p("build_check");
     check_builds();
 }
@@ -577,6 +714,8 @@ void rebaseline()
     e.prev_at = -1;
     s.have_baseline = false;
     s.baseline.clear();
+    s.worn.clear();
+    s.kept.clear();
     s.next_check = s.now + 3.0;
 }
 

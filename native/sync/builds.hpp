@@ -5,7 +5,8 @@
 //  - un changement part comme un état sérialisé par le jeu (BuildOffer + BuildChunk) : client -> hôte -> autres ;
 //  - l'hôte n'accepte que les personnages du joueur qui les envoie ; pour les autres, il renvoie son propre état
 //    (la modification est annulée chez son auteur, avec un message) ;
-//  - chez l'hôte, une modification d'un personnage d'un client est annulée de la même façon (état gardé en cache).
+//  - une modification d'un personnage d'un autre joueur est annulée ici même, chez l'hôte comme chez un client (dernier état accepté gardé) ;
+//  - a weapon or picto that the other player's hero wears stays there, and an item spent on that hero for good comes back.
 #pragma once
 
 #include <cstdint>
@@ -40,6 +41,7 @@ void on_upgrade_post();
 // Objet utilisé hors combat ici : « heal_party » (contrôleur HealParty) ou « <objet>@<personnage> » (UseItemOnCharacter).
 void on_item_use_pre(const std::string& what);
 void on_item_use_post();
+double menu_age();          // seconds since a menu was last opened or closed here
 bool menu_open();           // un menu de jeu est ouvert ici (les changements partent à sa fermeture)
 
 } // namespace e33::builds

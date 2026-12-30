@@ -303,7 +303,16 @@ struct State {
     double tick_now = 0;                                   // horloge à la dernière image (voir advance_clock)
     Battle battle;
     uint32_t next_battle_id = 1;
-    std::map<std::string, uint8_t> owner_overrides;        // -e33owners=0:1,Lune:1  (emplacement ou nom : joueur)
+    std::map<std::string, uint8_t> owner_overrides;        // -e33owners=0:1,Lune:1  (emplacement ou nom : joueur) ; sans cela : heroes_tick (hôte)
+    struct {
+        bool loaded = false;                               // host: what the host decided in an earlier session has been read
+        double next = 0;
+        std::vector<std::string> party;                    // host: the team and the players of the last look
+        std::vector<uint8_t> players;
+        std::vector<std::string> host_party;               // second player: the host's team, in its order (empty: not told yet)
+        double other_since = -1;
+        int tries = 0;
+    } heroes;
     DWORD game_thread = 0;
     std::optional<proto::BattleStart> pending_start;       // client : combat de l'hôte, lancé une fois le monde prêt
     std::optional<proto::BattleStart> last_start;          // client : dernier BattleStart (le StartBattle local peut suivre son lancement)
@@ -472,9 +481,12 @@ void duel_tick();
 bool key_pressed(int vk, bool& was_down);
 bool game_menu_open();                                               // a menu of the game is open here (a fight started then freezes it)
 std::string owners_summary();
+std::string shown_hero(const std::string& hero);                     // "Frey" is Gustave
 void toast_owners_if_changed();
 proto::Owners character_owner_map();
 void cycle_owner(size_t index);
+void send_owner_map();
+void heroes_tick();                                                  // who has which hero, and the team: the host decides, the others follow
 int64_t steady_ms();
 void heartbeat_targets();
 void heartbeat_start();

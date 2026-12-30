@@ -2016,7 +2016,31 @@ bool learn_skill(const std::string& hero, const std::string& asset, std::string&
     return ok;
 }
 
-bool character_build(const std::string& name, uint64_t& hash, std::string* summary)
+// Part of the build? HP and MP change outside the menus, experience and level come from the fights (see below).
+static bool build_leaf(const std::string& path)
+{
+    return path.find("CurrentHP") == std::string::npos && path.find("CurrentMP") == std::string::npos && path != ".CurrentExperience" && path != ".CurrentLevel";
+}
+
+// What a hero wears, from a saved state: place -> item (EquippedItemsPerSlot). An empty place is left out.
+static Worn worn_in(FProperty* state_prop, void* state)
+{
+    Worn out;
+    auto* sp = CastField<FStructProperty>(state_prop);
+    auto* mp = sp ? CastField<FMapProperty>(ue::struct_member(sp->GetStruct(), STR("EquippedItemsPerSlot"))) : nullptr;
+    if (!mp || !state) return out;
+    auto* m = mp->ContainerPtrToValuePtr<FScriptMap>(state);
+    const FScriptMapLayout& layout = mp->GetMapLayout();
+    for (int32 i = 0; i < m->GetMaxIndex(); ++i) {
+        if (!m->IsValidIndex(i)) continue;
+        auto* pair = static_cast<uint8_t*>(m->GetData(i, layout));
+        const std::string item = ue::to_utf8(reinterpret_cast<FName*>(pair + layout.ValueOffset)->ToString());
+        if (!item.empty() && item != "None") out[{*pair, *reinterpret_cast<int32_t*>(pair + 4)}] = item;
+    }
+    return out;
+}
+
+bool character_build(const std::string& name, uint64_t& hash, std::string* summary, Worn* worn, reflect::Leaves* leaves)
 {
     UObject* cd = character_data(name);
     ue::Call c(cd, STR("SaveCharacterState"));
@@ -2029,12 +2053,11 @@ bool character_build(const std::string& name, uint64_t& hash, std::string* summa
     // PV et PM changent hors des menus (dégâts d'exploration, soins) : ce n'est pas le build. XP et niveau non plus :
     // gagnés en combat, pareil chez tout le monde (combats communs). Les compter faisait passer chaque fin de combat pour
     // une modification de build (personnage d'un autre joueur « annulé », proposé à l'hôte, refusé ; essai du 2026-10-25).
-    for (auto& l : all)
-        if (l.first.find("CurrentHP") == std::string::npos && l.first.find("CurrentMP") == std::string::npos
-            && l.first != ".CurrentExperience" && l.first != ".CurrentLevel")
-            kept.push_back(l);
+    for (auto& l : all) if (build_leaf(l.first)) kept.push_back(l);
     hash = reflect::hash(kept);
     if (summary) *summary = std::to_string(kept.size()) + " leaves";
+    if (worn) *worn = worn_in(p, v);
+    if (leaves) *leaves = std::move(kept);
     // Les sorties sont des copies (tableaux, maps) : libérées ici, sinon fuite à chaque contrôle.
     p->DestroyValue(v);
     if (FProperty* p2 = c.param_property(STR("StructOut"))) p2->DestroyValue(c.param_ptr(STR("StructOut")));
@@ -2111,42 +2134,105 @@ namespace {
 // Killian) : l'état chargé porte EquippedItemsPerSlot (emplacement -> identifiant), mais l'objet réellement équipé
 // (EquipmentInstancePerSlot, ce que montrent les menus et le combat) n'est pas remplacé. Pour chaque emplacement,
 // l'instance de l'inventaire qui porte cet identifiant est mise dans l'emplacement si elle diffère.
-void fix_equipment(UObject* cd, const std::string& who, RC::Unreal::FProperty* state_prop, void* state)
+//
+// A place that is empty in the state is emptied here too (a picto taken off). Two passes: when two pictos trade places, the first one is still
+// worn in its old place while the other goes on.
+std::map<std::string, UObject*> item_instances()
 {
-    auto* sp = CastField<FStructProperty>(state_prop);
-    auto* mp = sp ? CastField<FMapProperty>(ue::struct_member(sp->GetStruct(), STR("EquippedItemsPerSlot"))) : nullptr;
-    if (!mp) { log().write("coop_build_equip", JsonObj().add("name", who).add("error", "EquippedItemsPerSlot not found")); return; }
-    std::map<std::string, UObject*> instances;
-    {
-        std::vector<std::pair<void*, void*>> pairs;
-        if (reflect::map_pairs(ue::get_object(gi(), STR("InventorySystem")), STR("ItemInstances"), pairs, nullptr, nullptr))
-            for (auto& [k, v] : pairs) instances[ue::to_utf8(static_cast<FName*>(k)->ToString())] = *static_cast<UObject**>(v);
+    std::map<std::string, UObject*> out;
+    std::vector<std::pair<void*, void*>> pairs;
+    if (reflect::map_pairs(ue::get_object(gi(), STR("InventorySystem")), STR("ItemInstances"), pairs, nullptr, nullptr))
+        for (auto& [k, v] : pairs) out[ue::to_utf8(static_cast<FName*>(k)->ToString())] = *static_cast<UObject**>(v);
+    return out;
+}
+
+// Calls one of the game's functions about a place (a struct of 8 bytes: kind, number) and maybe an item, whatever its parameters are named.
+bool slot_call(UObject* cd, const wchar_t* fn, const std::pair<int, int>& place, UObject* item)
+{
+    ue::Call c(cd, fn);
+    if (!c) return false;
+    uint8_t raw[8]{};
+    raw[0] = static_cast<uint8_t>(place.first);
+    const int32_t index = place.second;
+    std::memcpy(raw + 4, &index, 4);
+    bool placed = false;
+    for (const auto& p : fn_params(cd, ue::to_utf8(fn))) {
+        if (p.out) continue;
+        if (p.kind == 's' && p.prop->GetSize() == 8) { c.set_raw(p.name.c_str(), raw); placed = true; }
+        else if (p.kind == 'o' && item) c.set_object(p.name.c_str(), item);
     }
-    auto* m = mp->ContainerPtrToValuePtr<FScriptMap>(state);
-    const FScriptMapLayout& layout = mp->GetMapLayout();
-    for (int32 i = 0; i < m->GetMaxIndex(); ++i) {
-        if (!m->IsValidIndex(i)) continue;
-        auto* pair = static_cast<uint8_t*>(m->GetData(i, layout));
-        void* slot = pair;
-        const std::string item = ue::to_utf8(reinterpret_cast<FName*>(pair + layout.ValueOffset)->ToString());
-        const int type = *static_cast<uint8_t*>(slot), index = *reinterpret_cast<int32_t*>(static_cast<uint8_t*>(slot) + 4);
-        ue::Call get(cd, STR("GetItemInstanceInSlot"));
-        if (!get || get.param_size(STR("Slot")) != 8) continue;
-        get.set_raw(STR("Slot"), slot).invoke();
-        UObject* cur = get.out_object(STR("ItemInstance"));
-        auto it = instances.find(item);
-        UObject* want = it == instances.end() ? nullptr : it->second;
-        if (item == "None" || item.empty() || want == cur) continue;
-        bool ok = false;
-        if (want) {
-            ue::Call rep(cd, STR("ReplaceItemInstanceInSlot"));
-            if (rep && rep.param_size(STR("Slot")) == 8) ok = rep.set_raw(STR("Slot"), slot).set_object(STR("Item"), want).invoke();
+    return placed && c.invoke();
+}
+
+UObject* item_in(UObject* cd, const std::pair<int, int>& place, bool& known)
+{
+    ue::Call get(cd, STR("GetItemInstanceInSlot"));
+    known = false;
+    if (!get || get.param_size(STR("Slot")) != 8) return nullptr;
+    uint8_t raw[8]{};
+    raw[0] = static_cast<uint8_t>(place.first);
+    const int32_t index = place.second;
+    std::memcpy(raw + 4, &index, 4);
+    known = get.set_raw(STR("Slot"), raw).invoke();
+    return known ? get.out_object(STR("ItemInstance")) : nullptr;
+}
+
+// One item in one place of a hero, or nothing there (item empty). true: it is so afterwards.
+bool put_on(UObject* cd, const std::string& who, const std::pair<int, int>& place, const std::string& item, const std::map<std::string, UObject*>& instances)
+{
+    bool known = false;
+    UObject* cur = item_in(cd, place, known);
+    auto it = instances.find(item);
+    UObject* want = item.empty() || it == instances.end() ? nullptr : it->second;
+    if (!known || (!item.empty() && !want)) {
+        log().write("coop_build_equip", JsonObj().add("name", who).add("slot_type", place.first).add("slot", place.second).add("item", item)
+                                            .add("found", want != nullptr).add("ok", false).add("place_known", known));
+        return false;
+    }
+    if (cur == want) return true;
+    std::string by;
+    bool ok = false;
+    for (const wchar_t* fn : want ? std::vector<const wchar_t*>{STR("ReplaceItemInstanceInSlot"), STR("EquipItemInstanceInSlot")} : std::vector<const wchar_t*>{STR("UnequipItemInstanceInSlot")}) {
+        const bool called = slot_call(cd, fn, place, want);
+        ok = called && item_in(cd, place, known) == want;
+        by += (by.empty() ? "" : ", ") + (called ? ue::to_utf8(fn) : "not called: " + function_signature(cd, ue::to_utf8(fn)));
+        if (ok) break;
+    }
+    log().write("coop_build_equip", JsonObj().add("name", who).add("slot_type", place.first).add("slot", place.second).add("item", item)
+                                        .add("was", cur ? ue::short_name(cur) : std::string("null")).add("found", want != nullptr).add("by", by).add("ok", ok));
+    return ok;
+}
+
+bool dress_all(UObject* cd, const std::string& who, const Worn& want, const Worn& before)
+{
+    const auto instances = item_instances();
+    bool ok = false;
+    for (int pass = 0; pass < 2 && !ok; ++pass) {
+        ok = true;
+        for (auto& [place, item] : before) if (!want.count(place)) ok = put_on(cd, who, place, {}, instances) && ok;
+        for (auto& [place, item] : want) ok = put_on(cd, who, place, item, instances) && ok;
+        for (auto& [place, item] : want) {   // did a later one take it off again?
+            bool known = false;
+            auto it = instances.find(item);
+            if (it != instances.end() && item_in(cd, place, known) != it->second) ok = false;
         }
-        log().write("coop_build_equip", JsonObj().add("name", who).add("slot_type", type).add("slot", index).add("item", item)
-                                            .add("was", cur ? ue::short_name(cur) : std::string("null")).add("found", want != nullptr).add("ok", ok));
     }
+    return ok;
 }
 } // namespace
+
+bool dress(const std::string& name, const Worn& want)
+{
+    UObject* cd = character_data(name);
+    uint64_t h = 0;
+    Worn now;
+    if (!cd || !character_build(name, h, nullptr, &now)) return false;
+    if (now == want) return true;
+    const bool ok = dress_all(cd, name, want, now);
+    ue::Call d(cd, STR("DispatchModificationsIfPossible"));
+    if (d) d.set_string(STR("DebugReason"), STR("E33Coop dress")).invoke();
+    return ok;
+}
 
 bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>& bytes, const std::vector<std::string>& names,
                            std::vector<std::string>& applied, std::string& err)
@@ -2171,9 +2257,18 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
         void* dst = c.param_ptr(STR("CharacterState"));
         p->InitializeValue(dst);
         p->CopyCompleteValue(dst, v);
+        uint64_t before_hash = 0;
+        Worn before;
+        character_build(name, before_hash, nullptr, &before);
+        // No experience to add: with it the hero could reach a level in the call below and get that level's points on top of the ones in the state.
+        if (auto* st = CastField<FStructProperty>(p))
+            if (FProperty* xp = ue::struct_member(st->GetStruct(), STR("CurrentExperience")); xp && xp->GetSize() <= 8)
+                std::memset(xp->ContainerPtrToValuePtr<void>(dst), 0, static_cast<size_t>(xp->GetSize()));
         // LoadCharacterState ajoute l'XP de l'état reçu à celle du personnage au lieu de la remplacer (essai du
         // 2026-10-25 : Frey 769 -> 1538, Lune 1002 -> 3006 puis niveau 18 chez l'hôte seulement). XP et niveau ne
         // viennent pas des builds (combats communs) : on garde ceux d'ici.
+        // Weapon and pictos first: putting them on changes the active effects, and those then come from the state, exactly as they were sent.
+        dress_all(cd, name, worn_in(p, dst), before);
         const int64_t level_before = ue::get_int(cd, STR("CurrentLevel"), -1);
         const int64_t xp_before = ue::get_int(cd, STR("CurrentExperienceInLevel"), -1);
         c.invoke();
@@ -2191,7 +2286,15 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
                                                       .add("level_load", level_after).add("xp_load", xp_after));
             }
         }
-        fix_equipment(cd, name, p, dst);
+        dress_all(cd, name, worn_in(p, dst), before);
+        reflect::Leaves sent, now;
+        uint64_t now_hash = 0;
+        if (character_build(name, now_hash, nullptr, nullptr, &now)) {
+            reflect::Leaves all;
+            reflect::flatten(p, v, "", all);
+            for (auto& l : all) if (build_leaf(l.first)) sent.push_back(l);
+            if (reflect::hash(sent) != now_hash) log().write("coop_build_diff", JsonObj().add("name", name).raw("mine_theirs", reflect::diff_json(now, sent)));
+        }
         p->DestroyValue(dst);
         ue::Call d(cd, STR("DispatchModificationsIfPossible"));
         if (d) d.set_string(STR("DebugReason"), STR("E33Coop build")).invoke();
@@ -2281,6 +2384,123 @@ std::vector<PassiveRow> passive_rows()
     return out;
 }
 
+// Test only: what a player does in the menus of a hero, by the game's own functions.
+bool build_test(const std::string& op, const std::string& hero, const std::string& other, std::string& info)
+{
+    UObject* cd = character_data(hero);
+    uint64_t h = 0;
+    Worn worn, theirs;
+    if (!cd || !character_build(hero, h, nullptr, &worn)) { info = "no hero " + hero; return false; }
+    auto lower = [](std::string t) { for (auto& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); return t; };
+    if (op == "levels") {
+        ue::Call c(cd, STR("SetLevel"));
+        const int64_t was = ue::get_int(cd, STR("CurrentLevel"), -1);
+        const bool ok = c && was > 0 && c.set_int(STR("NewLevel"), was + 3).invoke();
+        info = "level " + std::to_string(was) + " -> " + std::to_string(ue::get_int(cd, STR("CurrentLevel"), -1)) + ", skill points "
+             + std::to_string(ue::get_int(ue::get_object(cd, STR("SkillGraphSystem")), STR("SkillPointsFromLeveling"), -1));
+        return ok;
+    }
+    if (op == "skill_off") {
+        UObject* graph = ue::get_object(cd, STR("SkillGraphSystem"));
+        const auto on = ue::get_object_array(graph, STR("EquippedSkills"));
+        for (UObject* sk : on) {
+            if (!sk) continue;
+            ue::Call c(graph, STR("UnequipSkill"));
+            const bool ok = c && c.set_object(STR("SkillID"), sk).invoke();
+            info = ue::short_name(sk) + ", places " + std::to_string(on.size()) + " -> " + std::to_string(ue::get_object_array(graph, STR("EquippedSkills")).size());
+            return ok;
+        }
+        info = "no skill equipped";
+        return false;
+    }
+    // The kind of every item, from the game's own tables. The column is the one that says for the worn weapon what its place says.
+    static std::map<std::string, int> kinds;
+    static int weapon = -1, picto = -1;
+    if (kinds.empty()) {
+        std::string worn_weapon;
+        for (auto& [place, item] : worn) if (lower(item).find(hero == "Lune" ? "im" : "am") != std::string::npos) { worn_weapon = lower(item); weapon = place.first; }
+        std::vector<UObject*> tables;
+        UObjectGlobals::FindAllOf(STR("DataTable"), tables);
+        {
+            std::vector<UObject*> more;
+            UObjectGlobals::FindAllOf(STR("CompositeDataTable"), more);
+            tables.insert(tables.end(), more.begin(), more.end());
+        }
+        std::string seen;
+        for (UObject* t : tables) {
+            auto** rs = t ? ue::value_ptr<UStruct*>(t, STR("RowStruct")) : nullptr;
+            FProperty* id = rs && *rs ? ue::struct_member(*rs, STR("Item_HardcodedName")) : nullptr;
+            if (!id) continue;
+            UStruct* st = nullptr;
+            std::map<std::string, uint8_t*> rows;
+            for (auto& [key, mem] : table_rows(t, st)) if (mem) rows[lower(ue::to_utf8(static_cast<FName*>(id->ContainerPtrToValuePtr<void>(mem))->ToString()))] = mem;
+            seen += (seen.empty() ? "" : "; ") + ue::short_name(t) + " " + std::to_string(rows.size());
+            if (!rows.count(worn_weapon) || !rows.count("dodger")) continue;
+            for (FProperty* p : TFieldRange<FProperty>(st, EFieldIterationFlags::IncludeDeprecated)) {
+                if (p->GetSize() != 1 || lower(ue::to_utf8(p->GetName())).find("type") == std::string::npos) continue;
+                const int w = *p->ContainerPtrToValuePtr<uint8_t>(rows[worn_weapon]), d = *p->ContainerPtrToValuePtr<uint8_t>(rows["dodger"]);
+                seen += ", " + ue::to_utf8(p->GetName()) + " " + std::to_string(w) + "/" + std::to_string(d);
+                if (w != weapon || d == w || !kinds.empty()) continue;
+                picto = d;
+                for (auto& [n, mem] : rows) kinds[n] = *p->ContainerPtrToValuePtr<uint8_t>(mem);
+            }
+            if (!kinds.empty()) break;
+        }
+        log().write("tr_item_kinds", JsonObj().add("tables", seen).add("worn_weapon", worn_weapon).add("weapon", weapon).add("picto", picto).add("items", static_cast<int64_t>(kinds.size())));
+        if (kinds.empty()) { info = "no table tells the kinds of items: " + seen; return false; }
+    }
+    auto kind = [&](const std::string& item) { const auto it = kinds.find(lower(item)); return it == kinds.end() ? -1 : it->second; };
+    if (op == "stock") {   // eight pictos and four weapons of this hero more in the bag
+        std::set<std::string> have;
+        for (auto& [n, o] : item_instances()) have.insert(lower(n));
+        int pictos = 0, weapons = 0;
+        for (auto& [n, k] : kinds) {
+            const bool fits = k == weapon && n.size() > 2 && n.substr(n.size() - 2) == (hero == "Lune" ? "im" : "am");
+            if (have.count(n) || n == "none" || !((k == picto && pictos < 8) || (fits && weapons < 4))) continue;
+            std::string err;
+            const bool ok = economy_apply("item:" + n, 1, err);
+            (k == picto ? pictos : weapons) += ok;
+            info += (info.empty() ? "" : ",") + n + (ok ? "" : "(no)");
+        }
+        std::set<std::string> now;
+        for (auto& [n, o] : item_instances()) now.insert(lower(n));
+        info += "; items that can be worn " + std::to_string(have.size()) + " -> " + std::to_string(now.size());
+        return pictos > 2 && now.size() > have.size();
+    }
+    std::set<std::string> taken;
+    for (const auto& n : character_names()) {
+        Worn w;
+        if (!character_build(n, h, nullptr, &w)) continue;
+        for (auto& [place, item] : w) taken.insert(item);
+        if (n == other) theirs = w;
+    }
+    Worn want = worn;
+    std::pair<int, int> place{picto, 0};
+    if (op == "picto_off") {
+        for (auto& [p, item] : worn) if (p.first == picto) { place = p; break; }
+        info = worn.count(place) ? worn[place] + " off" : "wears no picto";
+        if (!want.erase(place)) return false;
+    } else {
+        std::string item;
+        if (op == "picto_from") { for (auto& [p, i] : theirs) if (p.first == picto && item.empty()) item = i; }
+        else if (op == "picto") { for (auto& [n, o] : item_instances()) if (item.empty() && o && !taken.count(n) && kind(n) == picto) item = n; }
+        else if (op == "weapon") {
+            const std::string end = hero == "Lune" ? "im" : "am";
+            for (auto& [n, o] : item_instances()) if (item.empty() && o && !taken.count(n) && kind(n) == weapon && lower(n).substr(n.size() - 2) == end) item = n;
+            for (auto& [p, i] : worn) if (p.first == weapon) place = p;
+        } else { info = "unknown op " + op; return false; }
+        if (item.empty()) { info = "nothing to put on"; return false; }
+        if (op != "weapon") while (worn.count(place) && place.second < 2) ++place.second;
+        info = item + " on place " + std::to_string(place.first) + "/" + std::to_string(place.second) + ", was " + (worn.count(place) ? worn[place] : "empty");
+        want[place] = item;
+    }
+    const bool ok = dress(hero, want);
+    Worn now;
+    character_build(hero, h, nullptr, &now);
+    if (now != want) info += ", but the hero's saved state says otherwise";
+    return ok && now == want;
+}
+
 bool add_story_hero(const std::string& name, int level, std::string& err)
 {
     UObject* mgr = ue::get_object(controller(), STR("AC_jRPG_CharactersManager"));
@@ -2313,7 +2533,7 @@ bool add_story_hero(const std::string& name, int level, std::string& err)
             p->InitializeValue(dst);
             p->CopyCompleteValue(dst, row);
             const bool ok = c.invoke();
-            if (UObject* cd = ok ? character_data(name) : nullptr) fix_equipment(cd, name, p, dst);
+            if (UObject* cd = ok ? character_data(name) : nullptr) dress_all(cd, name, worn_in(p, dst), {});
             p->DestroyValue(dst);
             return ok;
         };

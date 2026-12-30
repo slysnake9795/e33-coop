@@ -329,7 +329,7 @@ void tick(double dt)
             if (press5 || selected == SIZE_MAX) {   // F6 sans choix préalable : choisit d'abord
                 selected = (selected + 1) % party.size();
                 const std::string& ch = party[selected];
-                ui::toast("owner_selected", {ch, player_name(character_owner(ch))});
+                ui::toast("owner_selected", {shown_hero(ch), player_name(character_owner(ch))});
             } else {
                 cycle_owner(selected % party.size());
             }
@@ -416,6 +416,7 @@ void tick(double dt)
     if (s.battle.active && !s.input_enabled) enforce_input_block();
     if (s.role == Role::Client) start_pending_battle();
     { prof::Scope p("explore"); explore::tick(s.now); }
+    { prof::Scope p("heroes"); heroes_tick(); }
     { prof::Scope p("builds"); builds::tick(s.now); }
     run_remote_action();
     // Aperçu de ce que préparent les joueurs, caméra de la visée libre (envoyée par le propriétaire, rejouée ailleurs).
