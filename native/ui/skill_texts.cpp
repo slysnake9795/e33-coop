@@ -13,6 +13,7 @@
 #include <Unreal/Property/FStrProperty.hpp>
 
 #include "../common/jsonlog.hpp"
+#include "../common/pictos.hpp"
 #include "../common/skill_text.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/log.hpp"
@@ -108,14 +109,10 @@ std::string text_of(UObject* skill, const wchar_t* field)
     return read(Bytes(at, at + prop->GetSize()));
 }
 
-// true: the text changed
-bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
+// The text kept at "at", n bytes. "ours" makes ours from the game's. true: the text changed
+template <class Ours>
+bool put(const std::string& name, uint8_t* at, size_t n, bool on, Ours ours)
 {
-    FProperty* prop = ue::prop(skill, field);
-    if (!prop) return false;
-    const size_t n = static_cast<size_t>(prop->GetSize());
-    auto* at = prop->ContainerPtrToValuePtr<uint8_t>(skill);
-    const std::string name = std::string(e.key) + "." + ue::to_utf8(field);
     Slot& s = g_slots[name];
     const bool ours_in = s.ours.size() == n && std::memcmp(at, s.ours.data(), n) == 0;
     if (!ours_in) s.game.assign(at, at + n);   // first time, or the game loaded the skill again
@@ -128,11 +125,7 @@ bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     }
     std::string game = read(s.game);   // in the game's language of the moment
     if (game.empty()) return false;
-    // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
-    const std::string key = e.key, line = ui::text(key + "_line");
-    // Four skills reach more heroes than the game's text says. In From Fire's and Sciel's Rush that is all there is to say.
-    const bool other = (key == "skill_powerful" || key == "skill_from_fire" || key == "skill_guard_up" || key == "skill_sciel_rush") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
-    const std::string want = other && (key == "skill_from_fire" || key == "skill_sciel_rush") ? game : key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
+    const std::string want = ours(game);
     if (ours_in && s.shown == want) return false;
     const Bytes made = make(want);
     if (made.size() != n) return false;
@@ -141,6 +134,68 @@ bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     std::memcpy(at, made.data(), n);
     log().write("skill_text", JsonObj().add("text", name).add("on", true).add("game", game).add("now", read(Bytes(at, at + n))));
     return true;
+}
+
+std::string skill_ours(const Entry& e, std::string game)
+{
+    // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
+    const std::string key = e.key, line = ui::text(key + "_line");
+    // Four skills reach more heroes than the game's text says. In From Fire's and Sciel's Rush that is all there is to say.
+    const bool other = (key == "skill_powerful" || key == "skill_from_fire" || key == "skill_guard_up" || key == "skill_sciel_rush") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
+    return other && (key == "skill_from_fire" || key == "skill_sciel_rush") ? game : key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
+}
+
+bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
+{
+    FProperty* prop = ue::prop(skill, field);
+    if (!prop) return false;
+    return put(std::string(e.key) + "." + ue::to_utf8(field), prop->ContainerPtrToValuePtr<uint8_t>(skill), static_cast<size_t>(prop->GetSize()), on, [&](const std::string& game) { return skill_ours(e, game); });
+}
+
+// Pictos and Luminas share one text, in the game's table of their effects.
+std::string picto_ours(const char* id, const std::string& game)
+{
+    const std::string key = std::string("picto_") + id, all = ui::text(key + "_all");
+    return all != key + "_all" ? all : skill_text::with_effect(game, "", "", ui::text(key + "_line"));   // a text that isn't there comes back as its key
+}
+
+bool apply_pictos(bool on)
+{
+    bool changed = false;
+    for (const auto& row : game::passive_rows())
+        for (const char* id : pictos::kAll)
+            if (pictos::same(row.id, id)) changed |= put("picto_" + std::string(id) + "@" + row.table, row.text, row.text_size, on, [&](const std::string& game) { return picto_ours(id, game); });
+    return changed;
+}
+
+// The menus' own copies, made when the save was loaded, if that was before the table was changed. Each gets a text of its own, because the game throws these away.
+void refresh_pictos(bool on)
+{
+    std::vector<UObject*> all;
+    UObjectGlobals::FindAllOf(STR("BP_PassiveEffectInstance_C"), all);
+    const auto rows = game::passive_rows();
+    int done = 0;
+    for (UObject* o : all) {
+        FProperty* holder = o ? ue::prop(o, STR("PassiveDefinition")) : nullptr;
+        auto* sp = CastField<FStructProperty>(holder);
+        FProperty* text = sp ? ue::struct_member(sp->GetStruct(), STR("Description")) : nullptr;
+        if (!text) continue;
+        const std::string id = ue::get_name_string(o, STR("PassiveEffectID"));
+        const char* ours = nullptr;
+        for (const char* k : pictos::kAll) if (pictos::same(id, k)) ours = k;
+        if (!ours) continue;
+        auto* at = text->ContainerPtrToValuePtr<uint8_t>(sp->ContainerPtrToValuePtr<void>(o));
+        const size_t n = static_cast<size_t>(text->GetSize());
+        for (const auto& row : rows) {
+            if (!pictos::same(row.id, ours) || row.text_size != n) continue;
+            const std::string want = read(Bytes(row.text, row.text + n));
+            if (want.empty() || read(Bytes(at, at + n)) == want) break;
+            const Bytes made = make(want);
+            if (made.size() == n) { std::memcpy(at, made.data(), n); ++done; }
+            break;
+        }
+    }
+    log().write("picto_texts", JsonObj().add("on", on).add("copies", static_cast<int64_t>(all.size())).add("changed", done));
 }
 
 // The skill tree fills its box when a skill is picked there, but the game may load a skill only when the tree opens: the box is then filled again.
@@ -174,6 +229,7 @@ void tick(double dt)
         if (UObject* skill = ue::find_object(e.asset))
             for (const wchar_t* field : kFields) changed |= apply(skill, e, field, on);
     if (changed) refresh_tree();
+    if (apply_pictos(on)) refresh_pictos(on);
 }
 
 void log_all()

@@ -888,9 +888,6 @@ std::string frames_of(HookCtx& ctx, int most = 10)
     return out;
 }
 
-// Burn that takes its damage, not a hit.
-bool from_burn(HookCtx& ctx) { return frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
-
 void add_shields(UObject* hero, int amount, const char* event)
 {
     game::ModCall mod;
@@ -932,21 +929,22 @@ UObject* covered_ally(HookCtx& ctx, UObject* hero)
     return nullptr;
 }
 
-void egide_heal(UObject* ally, UObject* by)
+void ally_heal(UObject* ally, UObject* by, double share, const char* event)
 {
     if (game::is_dead_fast(ally)) return;
+    const bool was = g.sharing;
     g.sharing = true;   // not a heal of the skill that is running
     {
         game::ModCall mod;
         UObject* st = game::stats(ally);
-        const double max = game::max_hp(ally), before = ue::get_double(st, STR("CurrentHP")), amount = kEgideHeal * max;
+        const double max = game::max_hp(ally), before = ue::get_double(st, STR("CurrentHP")), amount = share * max;
         ue::Call c(st, STR("RecoverHP"));
         if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), game::stats(by)).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
         const double after = ue::get_double(st, STR("CurrentHP"));
-        log().write("hs_egide_heal", JsonObj().add("ally", game::char_class(ally)).add("spot", game::spot(ally)).add("amount", amount).add("before", before).add("after", after).add("max", max)
+        log().write(event, JsonObj().add("ally", game::char_class(ally)).add("spot", game::spot(ally)).add("amount", amount).add("before", before).add("after", after).add("max", max)
                                          .add("ok", c && after >= std::min(max, before + amount) - 1), turn());
     }
-    g.sharing = false;
+    g.sharing = was;
 }
 
 // An enemy's hit on Maelle, after the game has decided. The result is the same on both PCs, whichever of them plays Maelle (coop_defense.cpp).
@@ -964,7 +962,7 @@ void maelle_defends(HookCtx& ctx, UFunction* f)
         UObject* ally = covered_ally(ctx, hero);
         log().write("hs_parry", JsonObj().add("stance", g.parry_stance).add("parries", g.parries).add("for", ally ? game::spot(ally) : -1), turn());
         if (g.parry_stance == Offensive) add_burn(from, kParryBurn, kParryBurnTurns, hero, "hs_parry_burn");
-        if (ally) egide_heal(ally, hero);
+        if (ally) ally_heal(ally, hero, kEgideHeal, "hs_egide_heal");
         return;
     }
     if (g.parries == 0 || ue::read_out_bool(ctx, f, STR("DodgeSuccess")).value_or(false) || !ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false)) return;
@@ -1303,6 +1301,12 @@ void stains_spent(UObject* hero)
 }
 
 } // namespace
+
+bool from_burn(HookCtx& ctx) { return frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
+void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
+void gift_shell(UObject* hero) { give_shell(hero); }
+void gift_powerful(UObject* hero) { give_status(game::stats(hero), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful"); }
+void gift_heal(UObject* hero, UObject* by, double share, const char* event) { ally_heal(hero, by, share, event); }
 
 void test_sure_crits(const std::vector<std::string>& skills) { g_sure_crits = skills; }
 

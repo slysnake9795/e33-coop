@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -2110,7 +2111,7 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
 
 UObject* inventory_manager() { return ue::get_object(controller(), STR("AC_jRPG_InventoryManager")); }
 
-// Test only: rows of a data table (key text -> row memory) and the row struct. RowMap is not reflected; it follows RowStruct
+// Rows of a data table (key text -> row memory) and the row struct. RowMap is not reflected; it follows RowStruct
 // (UDataTable, UE 5.4): TMap<FName, uint8*> = sparse array of 24-byte elements + bit array of the used ones.
 namespace {
 std::vector<std::pair<std::string, uint8_t*>> table_rows(UObject* dt, UStruct*& row_struct)
@@ -2133,6 +2134,51 @@ std::vector<std::pair<std::string, uint8_t*>> table_rows(UObject* dt, UStruct*& 
     return out;
 }
 } // namespace
+
+std::vector<PassiveRow> passive_rows()
+{
+    static std::vector<std::wstring> paths;   // of the tables; looked up anew each time, since the game may throw one away
+    static std::chrono::steady_clock::time_point next{};
+    std::vector<UObject*> tables;
+    for (const auto& p : paths) if (UObject* t = ue::find_object(p.c_str())) tables.push_back(t);
+    if (tables.empty() && std::chrono::steady_clock::now() >= next) {
+        next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        paths.clear();
+        for (const wchar_t* cls : {STR("DataTable"), STR("CompositeDataTable")}) {
+            std::vector<UObject*> all;
+            UObjectGlobals::FindAllOf(cls, all);
+            for (UObject* t : all) {
+                auto** rs = t ? ue::value_ptr<UStruct*>(t, STR("RowStruct")) : nullptr;
+                if (!rs || !*rs || std::find(tables.begin(), tables.end(), t) != tables.end()) continue;
+                if (!ue::struct_member(*rs, STR("BattleBuffs")) || !ue::struct_member(*rs, STR("LuminaCost")) || !ue::struct_member(*rs, STR("Description"))) continue;
+                tables.push_back(t);
+                const std::string full = ue::full_name(t);   // "Class /Game/..."
+                paths.push_back(ue::from_utf8(full.substr(full.find(' ') + 1)));
+            }
+        }
+        std::string names;
+        for (const auto& p : paths) names += (names.empty() ? "" : " ") + ue::to_utf8(p);
+        if (!tables.empty()) log().write("passive_tables", JsonObj().add("tables", names));
+    }
+    std::vector<PassiveRow> out;
+    for (UObject* t : tables) {
+        UStruct* st = nullptr;
+        const auto rows = table_rows(t, st);
+        FProperty* text = ue::struct_member(st, STR("Description"));
+        auto* classes = CastField<FArrayProperty>(ue::struct_member(st, STR("BattleBuffs")));
+        if (!text || !classes) continue;
+        const bool soft = classes->GetInner() && classes->GetInner()->GetSize() == 40;   // a soft reference: 8 bytes, then the package's and the class's name
+        for (const auto& [key, mem] : rows) {
+            if (!mem) continue;
+            PassiveRow r{key, {}, ue::to_utf8(t->GetName()), text->ContainerPtrToValuePtr<uint8_t>(mem), static_cast<size_t>(text->GetSize())};
+            auto* arr = classes->ContainerPtrToValuePtr<FScriptArray>(mem);
+            if (soft && arr->Num() > 0 && arr->Num() < 16) r.cls = ue::to_utf8(reinterpret_cast<FName*>(static_cast<uint8_t*>(arr->GetData()) + 16)->ToString());
+            if (r.cls.rfind("BP_", 0) != 0) r.cls.clear();
+            out.push_back(std::move(r));
+        }
+    }
+    return out;
+}
 
 bool add_story_hero(const std::string& name, int level, std::string& err)
 {

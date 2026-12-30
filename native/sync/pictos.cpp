@@ -1,0 +1,311 @@
+// Co-op effects of nine Act 1 pictos (Dan's choices, 2026-12-30):
+//  - Rewarding Mark: when the game gives the 2 AP, the hero who placed the Mark gets 1 AP too, if that is another one;
+//  - Dead Energy II, Energising Break: when the game gives the 3 AP, every other hero gets 1 AP;
+//  - SOS Shell: when the game gives the Shell, the ally with the lowest share of health gets Shell too;
+//  - Healing Mark: the heal goes to that ally instead; the wearer keeps it only when no ally misses health;
+//  - Cleansing Tint: a Healing Tint takes the harmful statuses off the whole team, Curse too;
+//  - Teamwork: 10 % more damage for each living ally instead of 10 % while all are alive;
+//  - Death Bomb: when the wearer goes down, the living allies get Powerful;
+//  - Perilous Parry: no AP for a parry any more, but counterattacks deal double damage. The double damage taken stays the game's.
+// Where it can, each one hangs on the game's own effect, so its own conditions ("once per turn") stay, and it happens on both PCs: nothing is sent.
+// The same picto on several heroes: only the hero whose picto it was counts, one time, so the gifts don't multiply.
+#include "pictos.hpp"
+#include <cmath>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+#include "../common/jsonlog.hpp"
+#include "../common/pictos.hpp"
+#include "../hooks/game.hpp"
+#include "../hooks/log.hpp"
+#include "../hooks/ue.hpp"
+#include "balance.hpp"
+#include "coop_internal.hpp"
+#include "hero_skills.hpp"
+
+using namespace RC;
+using namespace RC::Unreal;
+
+namespace e33::pictos {
+
+namespace {
+
+struct Life { bool alive = false, bomb = false; };
+struct Fight {
+    uint64_t id = 0;
+    uint32_t turn = 0;
+    bool looked = false;
+    int mark_by = -1;               // spot of the hero who placed the Mark on the enemy hit last
+    int tint = -1;                  // spot of the wearer of Cleansing Tint who is using a Healing Tint
+    std::map<int, Life> lives;      // Death Bomb: each hero (spot), as last seen
+};
+Fight g;
+bool g_busy = false;                // inside something this file does itself
+struct Blow { UObject* target; UObject* builder; double had; };
+std::vector<Blow> g_blows;
+std::vector<int64_t> g_parry_gain;  // APGainParry before a status is taken in
+
+uint32_t turn() { return coop::s.battle.turn; }
+
+struct Busy {
+    Busy() { g_busy = true; }
+    ~Busy() { g_busy = false; }
+    game::ModCall mod;
+};
+
+// The class of each effect, from the game's own table; by its name alone if the table can't be read.
+const std::string& effect_class(const char* id)
+{
+    static std::map<std::string, std::string> known;
+    static int tries = 0;   // the table may not be loaded yet
+    if (known.empty() && tries < 200) {
+        ++tries;
+        for (const auto& row : game::passive_rows())
+            for (const char* want : kAll)
+                if (same(row.id, want) && !row.cls.empty()) known[want] = row.cls;
+        if (!known.empty()) {
+            JsonObj o;
+            for (const char* want : kAll) o.add(want, known.count(want) ? known[want] : std::string("?"));
+            log().write("pi_classes", o);
+        }
+    }
+    const auto it = known.find(id);
+    static std::map<std::string, std::string> guess;
+    if (it != known.end()) return it->second;
+    std::string& s = guess[id];
+    if (s.empty()) s = "BP_LU_" + std::string(id) + "_C";
+    return s;
+}
+
+bool has(UObject* stats, const char* id)
+{
+    const std::string& cls = effect_class(id);
+    for (const auto& b : game::buffs(stats)) if (same(b.cls, cls)) return true;
+    return false;
+}
+
+std::vector<Ally> team()
+{
+    std::vector<Ally> out;
+    for (UObject* h : game::players()) out.push_back({game::spot(h), !game::is_dead_fast(h), ue::get_double(game::stats(h), STR("CurrentHP")), game::max_hp(h)});
+    return out;
+}
+
+// Which of these effects called the running function. nullptr: none of them.
+const char* caller(HookCtx& ctx, std::initializer_list<const char*> ids)
+{
+    FFrame* fr = ctx.TheStack.PreviousFrame();
+    for (int i = 0; fr && i < 3; ++i) {
+        if (UObject* o = fr->Object())
+            if (const std::string cls = game::char_class(o); cls.rfind("BP_LU_", 0) == 0) {
+                for (const char* id : ids) if (same(cls, effect_class(id))) return id;
+                return nullptr;   // another picto's doing
+            }
+        FFrame* prev = fr->PreviousFrame();
+        if (prev == fr) break;
+        fr = prev;
+    }
+    return nullptr;
+}
+
+void bomb(UObject* hero)
+{
+    log().write("pi_death_bomb", JsonObj().add("hero", game::char_class(hero)).add("spot", game::spot(hero)), turn());
+    Busy busy;
+    for (UObject* h : game::players())
+        if (h != hero && !game::is_dead_fast(h)) hero_skills::gift_powerful(h);
+}
+
+// A hero who was alive when last seen and isn't now.
+void look_at(UObject* hero, bool with_pictos)
+{
+    if (!hero || !game::is_player(hero)) return;
+    Life& l = g.lives[game::spot(hero)];
+    const bool alive = !game::is_dead_fast(hero);
+    if (l.alive && !alive && l.bomb) bomb(hero);
+    l.alive = alive;
+    if (alive && with_pictos) l.bomb = has(game::stats(hero), kDeathBomb);
+}
+
+bool on()
+{
+    auto& s = coop::s;
+    if (!(balance::skills_on() && s.role != coop::Role::Solo && s.battle.active && s.battle.turn > 0 && !s.repairing)) return false;
+    if (g.id != s.battle.id || s.battle.turn < g.turn) { g = {}; g.id = s.battle.id; g_blows.clear(); }
+    g.turn = s.battle.turn;
+    if (!g.looked) {
+        g.looked = true;
+        for (UObject* h : game::players()) {
+            UObject* st = game::stats(h);
+            std::string worn;
+            for (const char* id : kAll) if (has(st, id)) worn += (worn.empty() ? "" : " ") + std::string(id);
+            if (!worn.empty()) log().write("pi_worn", JsonObj().add("hero", game::char_class(h)).add("spot", game::spot(h)).add("pictos", worn).add("parry_gain", ue::get_int(st, STR("APGainParry"), -1)), turn());
+            look_at(h, true);
+        }
+    }
+    return true;
+}
+
+void heal_weakest(UObject* wearer, int spot)
+{
+    Busy busy;
+    if (UObject* ally = game::find_unit(true, spot)) hero_skills::gift_heal(ally, wearer, kHealingMarkShare, "pi_healing_mark");
+}
+
+void cleanse()
+{
+    g.tint = -1;
+    Busy busy;
+    for (UObject* h : game::players()) {
+        if (game::is_dead_fast(h)) continue;
+        UObject* st = game::stats(h);
+        std::string gone;
+        for (int round = 0; round < 40; ++round) {   // taking one off may take others with it: the list is read anew each time
+            UObject* next = nullptr;
+            std::string cls;
+            for (const auto& b : game::buffs(st)) if (harmful(b.cls)) { next = b.instance; cls = b.cls; break; }
+            if (!next) break;
+            const size_t before = game::buffs(st).size();
+            const bool found = game::remove_buff(st, next);
+            gone += (gone.empty() ? "" : " ") + cls;
+            if (!found || game::buffs(st).size() >= before) { gone += "(stayed)"; break; }
+        }
+        log().write("pi_cleanse", JsonObj().add("hero", game::char_class(h)).add("spot", game::spot(h)).add("gone", gone), turn());
+    }
+}
+
+// A hero's hit that is about to be dealt: Teamwork, and Perilous Parry's counterattacks.
+double times_for(UObject* hero, std::string& why)
+{
+    UObject* st = game::stats(hero);
+    double times = 1;
+    if (has(st, kTeamwork)) {
+        int allies = 0, living = 0;
+        for (const auto& a : team()) if (a.spot != game::spot(hero)) { ++allies; living += a.alive; }
+        const double t = teamwork_times(allies, living);
+        times *= t;
+        why += "teamwork " + std::to_string(living) + "/" + std::to_string(allies) + " ";
+    }
+    if (ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack")) && has(st, kPerilousParry)) {
+        times *= kPerilousCounter;
+        why += "counter ";
+    }
+    return times;
+}
+
+} // namespace
+
+void init(HookBus& bus)
+{
+    using game::path::fn;
+    // Perilous Parry's AP, if the picto raises what a parry gives instead of giving it each time. Its AP given each time: see GainAP.
+    bus.pre(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction*) { g_parry_gain.push_back(ue::get_int(ctx.Context, STR("APGainParry"), 0)); if (g_parry_gain.size() > 64) g_parry_gain.clear(); });
+    bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction* f) {
+        if (g_parry_gain.empty()) return;
+        const int64_t before = g_parry_gain.back(), now = ue::get_int(ctx.Context, STR("APGainParry"), 0);
+        g_parry_gain.pop_back();
+        if (now > before && (balance::skills_on() || balance::skills_planned()) && same(game::char_class(ue::read_param_object(ctx, f, STR("BuffInstance"))), effect_class(kPerilousParry))) {
+            ue::set_int(ctx.Context, STR("APGainParry"), before);
+            log().write("pi_parry_gain", JsonObj().add("hero", game::char_class(ue::component_owner(ctx.Context))).add("game", now).add("now", before));
+        }
+        if (g_busy || !on() || !caller(ctx, {kSosShell})) return;   // SOS Shell gives its Shell
+        UObject* hero = ue::component_owner(ctx.Context);
+        if (!hero || !game::is_player(hero)) return;
+        const int to = weakest_ally(team(), game::spot(hero), false);
+        log().write("pi_sos_shell", JsonObj().add("from", game::spot(hero)).add("to", to), turn());
+        if (to < 0) return;
+        Busy busy;
+        hero_skills::gift_shell(game::find_unit(true, to));
+    });
+    bus.pre(fn(game::path::Stats, L"GainAP"), [](HookCtx& ctx, UFunction* f) {
+        if (g_busy || !on() || !caller(ctx, {kPerilousParry})) return;
+        int size = 0;
+        auto* amount = static_cast<int32*>(ue::param_address(ctx, f, STR("Amount"), &size));
+        if (!amount || size != sizeof(int32) || *amount <= 0 || *amount > 20) return;
+        log().write("pi_parry_ap", JsonObj().add("hero", game::char_class(ue::component_owner(ctx.Context))).add("game", static_cast<int64_t>(*amount)), turn());
+        *amount = 0;
+    });
+    bus.post(fn(game::path::Stats, L"GainAP"), [](HookCtx& ctx, UFunction*) {
+        if (g_busy || !on()) return;
+        const char* id = caller(ctx, {kRewardingMark, kDeadEnergy2, kEnergisingBreak});
+        UObject* hero = id ? ue::component_owner(ctx.Context) : nullptr;
+        if (!hero || !game::is_player(hero)) return;
+        log().write("pi_ap", JsonObj().add("picto", id).add("spot", game::spot(hero)).add("mark_by", g.mark_by), turn());
+        Busy busy;
+        for (UObject* h : game::players())
+            if (h != hero && !game::is_dead_fast(h) && (std::string_view(id) != kRewardingMark || game::spot(h) == g.mark_by)) hero_skills::gift_ap(h, "pi_ally_ap");
+    });
+    bus.pre(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction* f) {
+        if (g_busy || !on() || !caller(ctx, {kHealingMark})) return;
+        UObject* hero = ue::component_owner(ctx.Context);
+        int size = 0;
+        auto* amount = static_cast<double*>(ue::param_address(ctx, f, STR("RecoveryAmount"), &size));
+        if (!hero || !game::is_player(hero) || !amount || size != sizeof(double)) return;
+        const int to = weakest_ally(team(), game::spot(hero), true);
+        log().write("pi_healing_mark_goes", JsonObj().add("from", game::spot(hero)).add("game", *amount).add("to", to), turn());
+        if (to < 0) return;
+        *amount = 0;
+        heal_weakest(hero, to);
+    });
+    // Healing Tints: at the heal, or when the turn ends if nobody needed one.
+    bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
+        if (!on()) return;
+        g.tint = -1;
+        UObject* bm = game::battle_manager();
+        UObject* cur = game::current_character();
+        if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActItem) return;
+        const std::string item = ue::get_name_string(bm, STR("SelectedSecondaryAction"));
+        const bool cleanses = item.find("Health") != std::string::npos && has(game::stats(cur), kCleansingTint);
+        log().write("pi_item", JsonObj().add("item", item).add("cleanses", cleanses), turn());
+        if (cleanses) g.tint = game::spot(cur);
+    });
+    bus.post(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction*) {
+        if (g.tint < 0 || g_busy || !on() || g.tint < 0) return;
+        if (UObject* who = ue::component_owner(ctx.Context); who && game::is_player(who)) cleanse();
+    });
+    bus.pre(fn(game::path::BattleChar, L"OnTurnEnded"), [](HookCtx& ctx, UFunction*) {
+        if (g.tint >= 0 && on() && g.tint >= 0 && game::is_player(ctx.Context) && game::spot(ctx.Context) == g.tint) cleanse();
+    });
+    bus.post(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx&, UFunction*) {
+        if (!on()) return;
+        g.tint = -1;
+        g_blows.clear();
+        for (UObject* h : game::players()) look_at(h, true);   // also who died of a Curse
+    });
+    bus.post(fn(game::path::BattleChar, L"OnResurrected"), [](HookCtx& ctx, UFunction*) {
+        if (!on() || !game::is_player(ctx.Context)) return;
+        if (const auto it = g.lives.find(game::spot(ctx.Context)); it != g.lives.end() && it->second.alive && it->second.bomb) bomb(ctx.Context);   // down and up again at once
+        look_at(ctx.Context, true);
+    });
+    bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (!on()) return;
+        UObject* who = ue::component_owner(ctx.Context);
+        if (!who || game::is_player(who)) return;
+        UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
+        UObject* hero = ue::component_owner(game::damage_source_character(builder));
+        if (!hero || !game::is_player(hero)) return;
+        g.mark_by = -1;   // the hit itself takes the Mark away
+        for (const auto& b : game::buffs(ctx.Context))
+            if (b.cls == "BP_BattleBuff_Marked_C") if (UObject* by = game::buff_source(b.instance); by && game::is_player(by)) g.mark_by = game::spot(by);
+        if (hero_skills::from_burn(ctx)) return;
+        std::string why;
+        const double times = times_for(hero, why), had = ue::get_double(builder, STR("FinalDamageMultiplier"));
+        if (std::abs(times - 1) < 1e-9 || had <= 0) return;
+        ue::set_double(builder, STR("FinalDamageMultiplier"), had * times);
+        g_blows.push_back({ctx.Context, builder, had});
+        log().write("pi_damage", JsonObj().add("by", game::char_class(hero)).add("why", why).add("times", times).add("mult_before", had).add("mult", ue::get_double(builder, STR("FinalDamageMultiplier"))), turn());
+    });
+    // The builder gets back what it had, since the game may use one for several hits. Raised last, so taken back first: before hero_skills.cpp does the same.
+    bus.post_first(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction*) {
+        if (g_blows.empty() || g_blows.back().target != ctx.Context) return;
+        ue::set_double(g_blows.back().builder, STR("FinalDamageMultiplier"), g_blows.back().had);
+        g_blows.pop_back();
+    });
+    bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction*) {
+        if (g_busy || !on()) return;
+        if (UObject* who = ue::component_owner(ctx.Context); who && game::is_player(who)) look_at(who, false);
+    });
+}
+
+} // namespace e33::pictos

@@ -293,6 +293,10 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
                            std::vector<std::string>& applied, std::string& err);
 // --- Ressources communes (D13) : or, quantités d'objets ("item:<id>"), niveaux d'équipement ("level:<id>") ---
 UObject* inventory_manager();
+// The game's table of picto and Lumina effects, as loaded now (more than one copy of it may be): the effect's name, its status class
+// ("BP_LU_..._C"), and where its description is kept. Looks through all objects until it has found the table, at most every few seconds.
+struct PassiveRow { std::string id, cls, table; uint8_t* text = nullptr; size_t text_size = 0; };
+std::vector<PassiveRow> passive_rows();
 // Rejoue ici l'utilisation d'un objet hors combat faite par un autre joueur : « heal_party » (élixir de chroma,
 // contrôleur HealParty) ou « <objet>@<personnage> » (UseItemOnCharacter). L'objet est dépensé par le jeu.
 bool replay_item_use(const std::string& what, std::string& err);

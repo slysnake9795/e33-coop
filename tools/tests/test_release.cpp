@@ -8,6 +8,7 @@
 #include "../../native/common/balance.hpp"
 #include "../../native/common/duel.hpp"
 #include "../../native/common/hero_skills.hpp"
+#include "../../native/common/pictos.hpp"
 #include "../../native/common/skill_text.hpp"
 #include "../../native/common/skills.hpp"
 #include "../../native/common/release.hpp"
@@ -299,8 +300,22 @@ static void test_hero_skills()
     CHECK(missing_card(0, 0) == "Sun" && missing_card(1, 0) == "Moon" && missing_card(0, 2) == "Sun" && missing_card(1, 1) == "Sun");
 }
 
+void test_pictos()
+{
+    using namespace e33::pictos;
+    CHECK(same("BP_LU_rewardingMark_C", "BP_LU_RewardingMark_C") && !same("DeadEnergy", kDeadEnergy2) && !same("SosShel", kSosShell));
+    std::vector<Ally> t = {{0, true, 50, 100}, {1, true, 90, 300}, {2, true, 10, 100}, {3, false, 0, 100}};
+    CHECK(weakest_ally(t, 0, true) == 2 && weakest_ally(t, 2, true) == 1 && weakest_ally(t, 2, false) == 1);
+    t[2].alive = false; t[1].hp = 300;
+    CHECK(weakest_ally(t, 0, true) == -1 && weakest_ally(t, 0, false) == 1 && weakest_ally({}, 0, false) == -1);
+    auto near = [](double a, double b) { return a - b < 1e-9 && b - a < 1e-9; };
+    CHECK(near(teamwork_times(3, 3) * 1.1, 1.3) && near(teamwork_times(3, 2), 1.2) && near(teamwork_times(3, 0), 1) && near(teamwork_times(1, 1), 1) && near(teamwork_times(0, 0), 1));
+    CHECK(harmful("BP_BattleBuff_Cursed_C") && harmful("BP_BattleBuff_Burn_C") && !harmful("BP_BattleBuff_BurnAggregator_C") && !harmful("BP_BattleBuff_Powerful_125_C") && !harmful("BP_BattleBuff_Defense15_C") && !harmful("BP_LU_Burn_C") && !harmful("BP_BattleBuff_C"));
+}
+
 int main()
 {
+    test_pictos();
     test_versions();
     test_balance();
     test_hero_skills();
