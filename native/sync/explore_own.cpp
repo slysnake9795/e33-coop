@@ -16,6 +16,8 @@ namespace {
 
 constexpr double kBehind = 180;          // how far behind the leader the others walk (units, about centimeters)
 constexpr double kFresh = 2.0;           // a position older than this no longer steers anything
+constexpr double kBodyGain = 3.0;        // catching up: speed added per unit of distance (1/s). More than for the player's own hero (kFollowGain,
+constexpr double kBodyCatchUp = 1.5;     // kCatchUpMax): no camera hangs on a body, and at a sprint it stayed 3 m behind (build 95 test)
 constexpr double kStep = 20;             // distance between two points of the leader's way
 
 struct Body {
@@ -35,7 +37,7 @@ struct Body {
     bool placing = false;                // it can't walk here (seen in the camp): put where the player is, frame by frame
     // Measures since the last line in the log
     int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0;
-    double off_sum = 0, off_max = 0;
+    double off_sum = 0, off_max = 0, top = 0;   // top: its fastest speed
 };
 
 std::map<uint8_t, Body> bodies;
@@ -200,6 +202,7 @@ void steer(Body& b, double dt)
     ++b.frames;
     b.off_sum += off;
     b.off_max = std::max(b.off_max, off);
+    b.top = std::max(b.top, own);
     // Ropes, holds, grapple, flying, swimming: the body has no such moves here, it is put where the player is, frame by frame.
     const uint8_t mode = b.last.move;
     if (own > 100) b.no_walk = 0;
@@ -221,7 +224,7 @@ void steer(Body& b, double dt)
     auto lasts = [](double& since, bool is, double s_) { if (!is) { since = -1; return false; } if (since < 0) since = s.now; return s.now - since > s_; };
     if (lasts(b.c.far_since, off > kTeleportDistance, 1.0)) { put(b, R, "far", off); return; }
     if (lasts(b.c.dz_since, std::fabs(dz) > 250 && !air, 0.7)) { put(b, R, "height", off); return; }
-    double vx = R.vel[0] + kFollowGain * ex, vy = R.vel[1] + kFollowGain * ey;
+    double vx = R.vel[0] + kBodyGain * ex, vy = R.vel[1] + kBodyGain * ey;
     double v = std::hypot(vx, vy);
     if (lasts(b.c.stuck_since, v > 100 && own < 40 && off > 60, 1.2)) {
         ++b.freed;
@@ -235,13 +238,13 @@ void steer(Body& b, double dt)
     else if (b.c.moving && rv < 10 && off < 25) b.c.moving = false;
     const double walk = b.c.speeds_ok ? b.c.speeds.walk : 175, run = b.c.speeds_ok ? b.c.speeds.run : 350, sprint = b.c.speeds_ok ? b.c.speeds.sprint : 720;
     if (!b.c.moving || v < 1) return;
-    v = std::min(v, sprint * kCatchUpMax);
+    v = std::min(v, sprint * kBodyCatchUp);
     const int gait = v > run * 1.08 || (b.gait == 2 && v > run * 1.02) ? 2 : v > walk * 1.05 || (b.gait >= 1 && v > walk * 0.95) ? 1 : 0;
     if (gait == 2 && b.gait != 2) b.c.sprint_set = std::max(own, run + 15);
     set_gait(b, gait);
     double scale = 1;
     if (gait == 2) {   // full input, or the game refuses the sprint; the pace comes from the sprint speed itself (as in follow_tick)
-        const double want = std::clamp(v, run + 15, sprint * kCatchUpMax);
+        const double want = std::clamp(v, run + 15, sprint * kBodyCatchUp);
         b.c.sprint_set = want > b.c.sprint_set ? b.c.sprint_set + (want - b.c.sprint_set) * std::min(1.0, dt / 0.1) : std::max(want, b.c.sprint_set - 1500 * dt);
         if (b.c.speeds_ok) game::set_pawn_sprint_speed(b.pawn, static_cast<float>(b.c.sprint_set));
     } else {
@@ -335,9 +338,9 @@ void log_tick(double dt)
     for (auto& [player, b] : bodies) {
         if (list.size() > 1) list += ",";
         list += JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("steered", b.pawn != nullptr).add("frames", b.frames).add("off", b.frames ? std::round(b.off_sum / b.frames) : -1.0)
-                    .add("off_max", std::round(b.off_max)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("taken", b.taken).str();
+                    .add("off_max", std::round(b.off_max)).add("top_speed", std::round(b.top)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("taken", b.taken).str();
         b.frames = b.jumps = b.placed = b.freed = b.taken = 0;
-        b.off_sum = b.off_max = 0;
+        b.off_sum = b.off_max = b.top = 0;
     }
     log().write("own_state", JsonObj().add("me", mine).add("leads", is_pilot()).add("fps", std::round(smooth.frames / all)).add("worst_ms", std::round(smooth.worst * 1000)).add("slow", smooth.slow)
                                  .add("mod_ms", std::round(smooth.mod_sum / smooth.frames * 100) / 100).add("mod_worst_ms", std::round(smooth.mod_worst * 10) / 10).raw("bodies", list + "]"));
