@@ -716,3 +716,16 @@ vue une seule fois, jamais chez le suiveur (aucun rejeu ne la traverse) -> parti
 **Remise en cause si** : `coop_world_repair` result `still_differs` fréquent (écriture prise par le jeu mais empreinte
 différente : autre champ que ceux appliqués) ; drapeaux du pilote introuvables chez le suiveur (`coop_flag_mirrored`
 found false) ; ou effet visible d'un `WritePersistentFlag` écrit hors de sa branche (tutoriel, quête relancée).
+
+## D40 — Each player builds only their own heroes, the host gives them out (2026-12-30, Dan's choice, refines D13/D14)
+
+**Decision**:
+1. A change in a menu to the other player's hero is undone at once on both PCs (up to build 112 the second player kept it on that PC alone). A weapon
+   or picto can be on one hero only: putting on what the other player's hero wears is undone too, and the place gets back what was in it. Both players
+   taking the same free one at the same time: the host's hero keeps it. An item spent on the other player's hero comes back.
+2. Heroes belong to a player by name (`heroes_tick`), no longer by their place in the team. A new hero goes to the player with the fewest. The host's
+   choice (F5/F6, Coop panel) is kept in `heroes.txt` in the mod's folder. In `Owners` with battle 0, `spot` now is the hero's place in the host's
+   team, from 1 (0: not in it), so the second player's team follows the host's outside fights as well. With `-e33owners` everything is as before.
+3. Gold, items and weapon levels stay shared (D13).
+
+**Look again if**: `coop_build_undone` with ok false, `coop_build_diff`, or `coop_party_applied` repeated in a session. Test: `tools/dev/hero-builds.ps1`.
