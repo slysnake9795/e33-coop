@@ -35,9 +35,11 @@ struct Body {
     bool in_air = false;
     bool far_ok = true;                  // just taken over: may be put in place at once
     int no_walk = 0;                     // times in a row that it had to be freed without having walked in between
+    bool woken = false;                  // its movement has been switched on since it was taken over
+    double slow_since = -1, glide_until = -1, blocked_log_at = 0;   // held up by something on a way the player walked: see steer
     bool placing = false;                // it can't walk here (seen in the camp): put where the player is, frame by frame
     // Measures since the last line in the log
-    int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0;
+    int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0, glides = 0;
     double off_sum = 0, off_max = 0, top = 0, lag_at = 0;   // top: its fastest speed
 };
 
@@ -103,6 +105,7 @@ bool stop_mind(UObject* brain, UObject* controller)
 // In the camp a body stood still whatever it was told (build 92): its movement is switched on, and what it was like before goes in the log.
 void wake(Body& b)
 {
+    b.woken = true;
     UObject* cmc = ue::get_object(b.pawn, STR("CharacterMovement"));
     auto ask = [](UObject* o, const wchar_t* fn) { ue::Call c(o, fn); return o && c && c.invoke() ? (c.out_bool(STR("ReturnValue")) ? 1 : 0) : -1; };
     game::MoveInfo mi;
@@ -115,6 +118,41 @@ void wake(Body& b)
     if (ue::Call c(cmc, STR("SetComponentTickEnabled")); cmc && c) c.set_bool(STR("bEnabled"), true).invoke();
     if (ue::Call c(cmc, STR("SetActive")); cmc && c) c.set_bool(STR("bNewActive"), true).set_bool(STR("bReset"), false).invoke();
     if (mi.move == 0) game::set_movement_mode(b.pawn, 1);   // none -> walking
+}
+
+// The body gets the player's own feet: the same height of a step and the same slopes. Bodies were held up for seconds on ground the player
+// had just walked over (build 102: rough ground in Spring Meadows). What else differs goes in the log.
+void same_feet(Body& b, UObject* me)
+{
+    UObject* mine_ = ue::get_object(me, STR("CharacterMovement"));
+    UObject* its = ue::get_object(b.pawn, STR("CharacterMovement"));
+    if (!mine_ || !its) return;
+    const float* step = ue::value_ptr<float>(mine_, STR("MaxStepHeight"));
+    float* its_step = ue::value_ptr<float>(its, STR("MaxStepHeight"));
+    auto number = [](UObject* o, const wchar_t* fn) { ue::Call c(o, fn); return o && c && c.invoke() ? c.out_double(STR("ReturnValue"), -1) : -1.0; };
+    const double slope = number(mine_, STR("K2_GetWalkableFloorAngle")), its_slope = number(its, STR("K2_GetWalkableFloorAngle"));
+    UObject* capsule = ue::get_object(me, STR("CapsuleComponent"));
+    UObject* its_capsule = ue::get_object(b.pawn, STR("CapsuleComponent"));
+    auto touches = [](UObject* o) {   // per channel: 0 ignores, 1 overlaps, 2 blocks; then its own channel
+        std::string v;
+        for (int ch = 0; ch < 32; ++ch) {
+            ue::Call c(o, STR("GetCollisionResponseToChannel"));
+            v += o && c && c.set_int(STR("Channel"), ch).invoke() ? std::to_string(c.out_int(STR("ReturnValue"), 9)) : std::string("?");
+        }
+        ue::Call c(o, STR("GetCollisionObjectType"));
+        return v + "/" + (o && c && c.invoke() ? std::to_string(c.out_int(STR("ReturnValue"), -1)) : std::string("?"));
+    };
+    log().write("own_feet", JsonObj().add("hero", b.hero).add("step", step ? static_cast<double>(*step) : -1.0).add("its_step", its_step ? static_cast<double>(*its_step) : -1.0)
+                                .add("slope", slope).add("its_slope", its_slope)
+                                .add("radius", number(capsule, STR("GetScaledCapsuleRadius"))).add("its_radius", number(its_capsule, STR("GetScaledCapsuleRadius")))
+                                .add("half", number(capsule, STR("GetScaledCapsuleHalfHeight"))).add("its_half", number(its_capsule, STR("GetScaledCapsuleHalfHeight")))
+                                .add("touches", touches(capsule)).add("its_touches", touches(its_capsule)));
+    if (step && its_step && *step > *its_step) *its_step = *step;
+    if (slope > its_slope && slope < 90)
+        if (ue::Call c(its, STR("SetWalkableFloorAngle")); c && c.param_size(STR("InWalkableFloorAngle")) == 4) {
+            const float v = static_cast<float>(slope);
+            c.set_raw(STR("InWalkableFloorAngle"), &v).invoke();
+        }
 }
 
 bool show(Body& b)
@@ -143,12 +181,15 @@ void take(Body& b, UObject* pawn, uint8_t player)
     b.in_air = false;
     b.far_ok = true;
     b.no_walk = 0;
+    b.woken = false;
+    b.slow_since = b.glide_until = -1;
     b.placing = false;
     b.check_at = s.now + 1;
     ++b.taken;
     if (UObject* me = game::explore_pawn()) {   // the two never block each other's way
         pass_through(me, pawn, true);
         pass_through(pawn, me, true);
+        same_feet(b, me);
     }
     bump("own_heroes_taken");
     log().write("own_taken", JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("quiet", quiet).add("hidden", ue::get_bool(pawn, STR("bHidden")))
@@ -195,7 +236,7 @@ void look_up(Body& b, uint8_t player)
 void put(Body& b, const Rendered& R, const char* why, double off)
 {
     game::teleport_pawn(b.pawn, R.pos, R.yaw);
-    b.c.stuck_since = b.c.far_since = b.c.dz_since = -1;
+    b.c.stuck_since = b.c.far_since = b.c.dz_since = b.slow_since = b.glide_until = -1;
     b.c.teleport_at = s.now;
     ++b.jumps;
     bump("own_heroes_jumps");
@@ -210,6 +251,8 @@ void set_gait(Body& b, int gait)
     game::set_pawn_desired_gait(b.pawn, gait);
     b.gait = gait;
 }
+
+double sprint_pace(const Body& b) { return (b.c.speeds_ok ? b.c.speeds.sprint : 720) * kBodyCatchUp; }
 
 void steer(Body& b, double dt)
 {
@@ -253,6 +296,30 @@ void steer(Body& b, double dt)
         if (++b.no_walk == 1) wake(b);
         else if (b.no_walk >= 3) { b.placing = true; log().write("own_placing", JsonObj().add("hero", b.hero)); }
         return;
+    }
+    // Held up by something on a way the player has just walked: carried on past it at the pace it should have, still with its own steps.
+    // Without this it scraped along at a sixth of the pace for two seconds and then jumped (build 102).
+    if (lasts(b.slow_since, !air && v > 200 && off > 70 && own < 0.4 * std::min(v, sprint_pace(b)), 0.3) && s.now > b.glide_until) {
+        b.glide_until = s.now + 0.5;
+        b.slow_since = -1;
+        ++b.glides;
+        bump("own_heroes_glides");
+        if (!b.woken) wake(b);
+        if (s.now >= b.blocked_log_at) {
+            b.blocked_log_at = s.now + 1;
+            log().write("own_blocked", JsonObj().add("hero", b.hero).add("off", std::round(off)).add("speed", std::round(own)).add("want", std::round(v))
+                                           .add("x", std::round(me.pos[0])).add("y", std::round(me.pos[1])).add("z", std::round(me.pos[2]))
+                                           .add("to_x", std::round(R.pos[0])).add("to_y", std::round(R.pos[1])).add("to_z", std::round(R.pos[2])));
+        }
+    }
+    if (s.now < b.glide_until) {
+        if (off < 40 || air) b.glide_until = -1;
+        else {
+            const double pace = std::min(v, sprint_pace(b)), k = std::min(1.0, pace * dt / off);
+            const double to[3] = {me.pos[0] + ex * k, me.pos[1] + ey * k, me.pos[2] + dz * k};
+            game::teleport_pawn(b.pawn, to, me.yaw);
+            if (double* vel = ue::value_ptr<double>(ue::get_object(b.pawn, STR("CharacterMovement")), STR("Velocity"))) { vel[0] = ex / off * pace; vel[1] = ey / off * pace; }
+        }
     }
     if (!b.c.moving && (rv > 30 || off > 60)) b.c.moving = true;
     else if (b.c.moving && rv < 10 && off < 25) b.c.moving = false;
@@ -404,8 +471,8 @@ void log_tick(double dt)
     for (auto& [player, b] : bodies) {
         if (list.size() > 1) list += ",";
         list += JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("steered", b.pawn != nullptr).add("frames", b.frames).add("off", b.frames ? std::round(b.off_sum / b.frames) : -1.0)
-                    .add("off_max", std::round(b.off_max)).add("top_speed", std::round(b.top)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("taken", b.taken).str();
-        b.frames = b.jumps = b.placed = b.freed = b.taken = 0;
+                    .add("off_max", std::round(b.off_max)).add("top_speed", std::round(b.top)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("glides", b.glides).add("taken", b.taken).str();
+        b.frames = b.jumps = b.placed = b.freed = b.taken = b.glides = 0;
         b.off_sum = b.off_max = b.top = 0;
     }
     log().write("own_state", JsonObj().add("me", mine).add("leads", is_pilot()).add("fps", std::round(smooth.frames / all)).add("worst_ms", std::round(smooth.worst * 1000)).add("slow", smooth.slow)

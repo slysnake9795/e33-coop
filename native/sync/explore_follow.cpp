@@ -122,6 +122,11 @@ bool follow_render(const FollowCtl& c, double r, Rendered& out)
     auto it = std::upper_bound(c.buf.begin(), c.buf.end(), r, [](double t, const PilotSample& x) { return t < x.t; });
     const PilotSample& b = *it;
     const PilotSample& a = *std::prev(it);
+    if (std::hypot(b.pos[0] - a.pos[0], b.pos[1] - a.pos[1]) > 1500) {   // the player was put somewhere else: no way in between
+        for (int i = 0; i < 3; ++i) { out.pos[i] = b.pos[i]; out.vel[i] = b.vel[i]; }
+        out.yaw = b.yaw;
+        return true;
+    }
     const double h = std::max(1e-3, b.t - a.t), f = std::clamp((r - a.t) / h, 0.0, 1.0);
     const double h00 = 2 * f * f * f - 3 * f * f + 1, h10 = f * f * f - 2 * f * f + f, h01 = -2 * f * f * f + 3 * f * f, h11 = f * f * f - f * f;
     for (int i = 0; i < 3; ++i) {

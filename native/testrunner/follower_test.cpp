@@ -587,6 +587,7 @@ bool keys(const json::Value& st, bool first, double t, std::string& err)
 {
     static P3 from{};
     static bool held = false;
+    static double since = 0;   // when the key went down
     auto w_key = [](bool down) {
         INPUT in{};
         in.type = INPUT_KEYBOARD;
@@ -597,12 +598,13 @@ bool keys(const json::Value& st, bool first, double t, std::string& err)
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     const bool front = pid == GetCurrentProcessId();
-    if (first) {
-        held = false;
+    if (first) held = false;
+    if (!held) {   // the script brings the game to the front: waited for
+        if (!front && t < st["wait"].as_number(25)) return false;
+        if (front) { where(game::explore_pawn(), from); since = t; w_key(true); held = true; return false; }
         where(game::explore_pawn(), from);
-        if (front) { w_key(true); held = true; }
     }
-    if (t < st["s"].as_number(2) && (!held || front)) return false;
+    if (held && front && t - since < st["s"].as_number(2)) return false;
     if (held) w_key(false);
     P3 p{};
     where(game::explore_pawn(), p);

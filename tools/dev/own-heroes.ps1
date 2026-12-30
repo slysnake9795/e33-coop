@@ -118,7 +118,7 @@ try {
             Copy-Item $Saves (Join-Path $safe "saves") -Recurse
             $was = Get-Files (Join-Path $safe "saves")
         }
-        $log = $null; $ready = $false
+        $log = $null; $ready = $false; $keyed = $false
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 120) {
             Start-Sleep $PictureEvery
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
@@ -133,6 +133,11 @@ try {
                 if ($there) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; Write-Host "   The stand-in player joins now." }
             }
             if ($ready) { Save-Picture $dir }
+            # Her own W key only counts with the game in front: brought there until the test has pressed it.
+            if (-not $leader -and $ready -and -not $keyed) {
+                try { $keyed = Select-String -Path $log.FullName -Pattern '"ev":"fl_keys"' -Quiet } catch { }
+                if (-not $keyed) { try { $null = (New-Object -ComObject WScript.Shell).AppActivate([int]$game.Id) } catch { } }
+            }
             # After a crash the game stays open behind a "Fatal Error" window until someone clicks it away.
             if (Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }) { Start-Sleep 10; break }
         }
@@ -163,6 +168,8 @@ try {
         }
         Write-Host "       hidden by the mod: $((@(& $ev '"ev":"own_hidden"') | ForEach-Object { $_.data.hero } | Sort-Object -Unique) -join ', ')"
         $jumps = @(& $ev '"ev":"own_jump"')
+        $held = @(& $ev '"ev":"own_blocked"')
+        Write-Host "       held up by the ground and carried on: $(($seen | Measure-Object glides -Sum).Sum) times$(if ($held) { ', first at ' + $held[0].data.x + ', ' + $held[0].data.y })"
         if (& $ev '"ev":"own_placing"') { Write-Host "       $other could not walk somewhere and was placed instead (slides)" }
         Write-Host "       visible jumps: $($jumps.Count)$(if ($jumps) { ' (' + (($jumps | Group-Object { $_.data.why } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ') + ')' })"
         $want = if ($leader) { "Frey" } else { "Lune" }
