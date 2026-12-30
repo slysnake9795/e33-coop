@@ -1,0 +1,201 @@
+# Each player walks as their own hero and sees the other's (step 2 of free characters), tested on one PC without a second player.
+#   powershell -ExecutionPolicy Bypass -File own-heroes.ps1 -Build "...\build-NN"
+# Two launches, nothing to press:
+#   leader: the game is Dan's side (Gustave leads). First alone, for the frame rate. Then fakepeer.exe joins as Lune's player: she walks the
+#           leader's way a moment later and goes in circles when he stands still. Walk, sprint, a fight, the camp and back. Everything is recorded.
+#   joined: the game joins that recording as Lune's player. It must play Lune, walk some steps behind, and see Gustave where the leader is.
+# Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
+# end, also after an error or Ctrl+C (same way as walk-test.ps1). Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
+param(
+    [Parameter(Mandatory = $true)][string]$Build,
+    [string]$Stages = "leader,joined",
+    [int]$TimeoutSec = 600,
+    [int]$PictureEvery = 3,
+    [string]$FakePeer = "",
+    [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
+    [string]$Work = "$env:PUBLIC\e33test",
+    [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
+    [string]$SteamExe = ""
+)
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
+$proc = "SandFall-Win64-Shipping"
+$rel = "ue4ss\Mods\E33Coop\dlls\main.dll"
+$dll = Join-Path $Win64 $rel
+$new = Join-Path $Build $rel
+$keep = "$dll.before-four-heroes"   # same name as four-heroes.ps1: either script puts back what the other one left
+if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam").SteamExe }
+if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; exit 1 }
+if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; exit 1 }
+if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; exit 1 }
+if (-not $FakePeer) { $FakePeer = Get-ChildItem $PSScriptRoot -Recurse -Filter "fakepeer.exe" | Sort-Object LastWriteTime | Select-Object -Last 1 | ForEach-Object { $_.FullName } }
+if (-not $FakePeer) { Write-Host "STOP: fakepeer.exe not found under $PSScriptRoot"; exit 1 }
+foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; exit 1 } }
+if (Test-Path $keep) { Copy-Item $keep $dll -Force; Remove-Item $keep }
+$before = (Get-FileHash $dll).Hash
+
+function Save-Picture($dir) {
+    try {
+        $png = Join-Path $dir "tmp.png"
+        & (Join-Path $PSScriptRoot "screenshot.ps1") -Out $png | Out-Null
+        $img = [System.Drawing.Image]::FromFile($png)
+        $img.Save((Join-Path $dir ((Get-Date -Format "HHmmss") + ".jpg")), [System.Drawing.Imaging.ImageFormat]::Jpeg)
+        $img.Dispose()
+        Remove-Item $png
+    } catch { }   # the game is closing or loading: no picture this time
+}
+function Get-Files($root) {
+    $h = @{}
+    Get-ChildItem $root -Recurse -File | ForEach-Object { $h[$_.FullName.Substring($root.Length).TrimStart('\', '/')] = (Get-FileHash $_.FullName).Hash }
+    $h
+}
+
+function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 8)) }   # no BOM
+function Follower($op, $more = @{}) { $h = @{ do = "follower"; op = $op }; foreach ($k in $more.Keys) { $h[$k] = $more[$k] }; $h }
+
+$Saves = (Get-Item $Saves).FullName.TrimEnd('\', '/')
+$name = (Get-Date -Format "yyyyMMdd-HHmmss") + "-own"
+$batch = Join-Path $Work $name
+$safe = Join-Path $Work "$name-saves"   # not in the zip
+New-Item -ItemType Directory -Force $batch, $safe | Out-Null
+$was = $null
+$savesOk = $true
+$peer = $null
+$rec = Join-Path $batch "leader\recording.jsonl"
+$snapshot = Join-Path $safe "joined-snapshot.sav"   # a save: not in the zip either
+$wait = @{ do = "wait_world"; s = 3; timeout = 150 }
+try {
+    Copy-Item $dll $keep
+    Copy-Item $new $dll -Force
+    foreach ($stage in $Stages.Split(",")) {
+        $dir = Join-Path $batch $stage
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $leader = $stage -eq "leader"
+        $sc = [ordered]@{
+            name = "own_heroes_$stage"; timeout_s = $TimeoutSec; max_turns = 40; close_pause = $true
+            actions = @(@{ type = "attack" }); defense = @("fail"); immortal_heroes = $true; expect = @{ battle_end = "any" }
+        }
+        if ($leader) {
+            $sc.save = "e33coop-test/REPEAT"
+            $sc.enemy_hp = @(@{ turn = 1; pct = 5 })
+            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33ownheroes=1", "-e33seed=1234", "-e33updates=off")
+            $steps = @($wait, (Follower "scout" @{ far = 2500 }), (Follower "run"), (Follower "watch" @{ s = 6 }))   # alone: the frame rate to compare with
+            $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 4 }
+            $steps += (Follower "run"), (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 14 })
+            $steps += (Follower "enemies_on"), @{ do = "world_battle"; timeout = 300 }, $wait, (Follower "watch" @{ s = 3 }), (Follower "home"), (Follower "run")
+            $steps += @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 14 })
+            $steps += @{ do = "change_map"; level = "Level_SpringMeadows_Main_V2" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 3 }), (Follower "home"), (Follower "watch" @{ s = 2 })
+            $steps += (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 20 })
+            $script = Join-Path $dir "fakeclient.json"
+            Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true
+                actions = @(@{ type = "attack" }); defense = @("fail"); own_hero = @{ hero = "Lune"; behind_s = 0.6; circle = 250 } })
+            $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec, "--save-out", $snapshot)
+        } else {
+            if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
+            $sc.join = $true
+            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33updates=off")
+            $steps = @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 12 })
+            $peerArgs = @("host", "--port", "7777", "--replay", $rec, "--snapshot", $snapshot, "--paced", "1", "--pilot-rate", "20")
+        }
+        $sc.explore = $steps
+        $peerArgs += @("--timeout", "$($TimeoutSec + 120)", "--log", (Join-Path $dir "fakepeer.jsonl"))
+        $scenario = Join-Path $dir "scenario.json"
+        Save-Json $scenario $sc
+        $peer = $null
+        if (-not $leader) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
+        Write-Host "Launch '$stage': $(if ($leader) { 'you are Gustave, a stand-in plays Lune' } else { 'you are Lune, a recording plays Gustave' }). It loads by itself."
+        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
+        $t0 = Get-Date
+        $game = $null
+        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+        if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
+        if (-not $was) {
+            # Now, and not earlier: Steam may bring saves from its cloud just before the game starts.
+            Copy-Item $Saves (Join-Path $safe "saves") -Recurse
+            $was = Get-Files (Join-Path $safe "saves")
+        }
+        $log = $null; $ready = $false
+        while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 120) {
+            Start-Sleep $PictureEvery
+            if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
+            if ($log -and -not $ready) {
+                try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"tr_step"' -Quiet } catch { }
+                if ($ready) { Write-Host "   Running. The game closes by itself at the end." }
+            }
+            # The stand-in only comes once the walk alone is done.
+            if ($leader -and $ready -and -not $peer) {
+                $there = $false
+                try { $there = Select-String -Path $log.FullName -Pattern '"ev":"tr_step",.*"do":"wait_join"' -Quiet } catch { }
+                if ($there) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; Write-Host "   The stand-in player joins now." }
+            }
+            if ($ready) { Save-Picture $dir }
+        }
+        if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "BAD still open after $TimeoutSec s, closing it"; Stop-Process -Name $proc -Force }
+        Start-Sleep 6   # let Steam notice, and the stand-in finish its file
+        if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
+        Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 } | ForEach-Object { Copy-Item $_.FullName $dir; Write-Host "BAD the game crashed, crash file copied" }
+        if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
+        if (-not $log) { Write-Host "BAD the mod wrote no log"; continue }
+        $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
+        $other = if ($leader) { "Lune" } else { "Gustave" }
+        $taken = @(& $ev '"ev":"own_taken"')
+        Write-Host "   $(if ($taken.Count -ge 3) { 'OK ' } else { 'BAD' }) $other's body steered by the mod: $($taken.Count) times (start, after the fight, after each area)"
+        $states = @(& $ev '"ev":"own_state"')
+        $seen = @($states | ForEach-Object { $_.data.bodies } | Where-Object { $_.frames -gt 0 })
+        if ($seen) {
+            $avg = ($seen | Measure-Object off -Average).Average; $max = ($seen | Measure-Object off_max -Maximum).Maximum
+            Write-Host "   $(if ($avg -lt 100) { 'OK ' } else { 'BAD' }) distance between $other's body and the real place: $([Math]::Round($avg)) on average, $max at most (100 = 1 meter)"
+        } else { Write-Host "   BAD $other was never steered" }
+        $jumps = @(& $ev '"ev":"own_jump"')
+        Write-Host "       visible jumps: $($jumps.Count)$(if ($jumps) { ' (' + (($jumps | Group-Object { $_.data.why } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ') + ')' })"
+        $want = if ($leader) { "Frey" } else { "Lune" }
+        $me = @($states | ForEach-Object { $_.data.me } | Where-Object { $_ })
+        $right = @($me | Where-Object { $_ -eq $want }).Count
+        Write-Host "   $(if ($me.Count -and $right -eq $me.Count) { 'OK ' } else { 'BAD' }) this side plays $(if ($leader) { 'Gustave' } else { 'Lune' }): $right of $($me.Count) looks, set by the mod $(@(& $ev '"ev":"own_hero"').Count) times"
+        foreach ($r in @(& $ev '"ev":"fl_run"')) { Write-Host "       walk$(if ($r.data.sprint) { ' at a sprint' }): $(if ($r.data.arrived) { 'done' } else { 'did not get back' }) in $($r.data.s) s, top speed $($r.data.top_speed)" }
+        if ($states) {
+            $m = $states | ForEach-Object { $_.data } | Measure-Object fps -Average -Minimum
+            $mod = $states | ForEach-Object { $_.data } | Measure-Object mod_ms -Average
+            Write-Host "       frame rate with both heroes: $([Math]::Round($m.Average)) on average, lowest 5 seconds $($m.Minimum); the mod's share $([Math]::Round($mod.Average, 1)) ms a frame"
+        }
+        if ($leader) {
+            $joinTs = @(& $ev '"ev":"tr_step",.*"do":"wait_join"') | Select-Object -First 1 | ForEach-Object { $_.ts }
+            $alone = @(& $ev '"ev":"fl_smooth"' | Where-Object { $joinTs -and $_.ts -lt $joinTs } | ForEach-Object { $_.data.fps })
+            if ($alone) { $m = $alone | Measure-Object -Average -Minimum; Write-Host "       frame rate alone, before that: $([Math]::Round($m.Average)) on average, lowest second $($m.Minimum)" }
+        }
+        $end = @(& $ev '"ev":"tr_result"')
+        foreach ($r in $end) { Write-Host "   $(if ($r.data.reason -eq 'explore done') { 'OK ' } else { 'BAD' }) the run ended: $($r.data.reason)" }
+        if (-not $end) { Write-Host "   BAD the run did not reach its end" }
+    }
+} catch {
+    Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+    $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")
+} finally {
+    if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
+    Get-Process $proc -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 2
+    Copy-Item $keep $dll -Force
+    $back = (Get-FileHash $dll).Hash -eq $before
+    if ($back) { Remove-Item $keep }
+    if ($was) {
+        try {
+            $now = Get-Files $Saves
+            $changed = @($was.Keys | Where-Object { $now[$_] -ne $was[$_] })
+            $extra = @($now.Keys | Where-Object { -not $was.ContainsKey($_) })
+            foreach ($f in $changed) { $to = Join-Path $Saves $f; New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null; Copy-Item (Join-Path $safe "saves/$f") $to -Force }
+            foreach ($f in $extra) { $to = Join-Path "$safe-new" $f; New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null; Move-Item (Join-Path $Saves $f) $to -Force }
+            $now = Get-Files $Saves
+            $savesOk = $now.Count -eq $was.Count -and -not @($was.Keys | Where-Object { $now[$_] -ne $was[$_] })
+            Write-Host "Saves: $($was.Count) files, $($changed.Count) changed and put back, $($extra.Count) new ones moved out$(if ($changed -or $extra) { " (copy kept in $safe)" })"
+            if ($savesOk -and -not $changed -and -not $extra) { Remove-Item $safe -Recurse -Force }
+        } catch { $savesOk = $false; Write-Host "BAD could not check the saves: $($_.Exception.Message). The copy is in $safe" }
+    }
+}
+$zip = "$batch.zip"
+for ($i = 1; $i -le 10; $i++) {
+    try { Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force; break }
+    catch { if ($i -eq 10) { Write-Host "BAD no zip ($($_.Exception.Message)). Send me the files in $batch instead." } else { Start-Sleep 2 } }
+}
+Write-Host "Done, send me this file: $zip"
+Write-Host "Your normal build is back and your saves are as they were: $($back -and $savesOk)"
+Write-Host ($back -and $savesOk)

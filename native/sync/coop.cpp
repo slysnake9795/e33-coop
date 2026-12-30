@@ -1127,6 +1127,7 @@ void start_session(Role r, const char* why, bool alone)
     net.relay = [](const proto::Message& m, uint8_t origin, bool reliable) { for (auto& p : s.peers) if (p.accepted && p.player_id != origin) send_to(p, m, reliable); };
     net.bump = [](const char* c, int n) { s.counters[c] += n; };
     net.name_of = [](uint8_t id) { return player_name(id); };
+    net.owner_of = [](const std::string& hero) { return character_owner(hero); };
     net.battle_engaged = [] { return s.pending_start.has_value() || (s.battle.active && !s.battle.finalized); };
     explore::init(r == Role::Host, s.want_join, net);
     explore::set_share_tutorial(arg(L"e33tutorialpause") != L"0");   // carte de tutoriel = pause pour tous, par défaut

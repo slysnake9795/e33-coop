@@ -17,6 +17,7 @@ namespace e33::testrunner::follower_test {
 //   {"do":"follower","op":"walk","method":"input"}        the follower walks the kept path alone, waits at its end, and is given back to the game
 //        "method": input | quiet | quiet2 | moveto | place | best ; "hold_s" ; "sprint":true ; "keep":true = not given back (for a fight while away)
 //   {"do":"follower","op":"release"}                      gives the follower back to the game
+//   {"do":"follower","op":"run"}                          the player walks the kept path to its end and back ("sprint":true), whatever the followers do
 //   {"do":"follower","op":"home"}                         the player is put back at the start of the path
 //   {"do":"follower","op":"enemies_on"}                   the enemies that "scout" made harmless are given back to the game
 // True when the step is over. err: the step can't be done at all.

@@ -288,6 +288,13 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     std::optional<Inbound> inbound;
     bool session_errors = false;
     const json::Value& tp = script["take_pilot"];
+    //   "own_hero": {"hero":"Lune","behind_s":0.6,"circle":250}   the fake player walks as their own hero (-e33ownheroes=1): the leader's way,
+    //                                       behind_s later; once the leader has stood still for 3 s, circles of that radius (units).
+    const json::Value& oh = script["own_hero"];
+    std::deque<std::pair<double, proto::PilotState>> host_way;
+    double oh_next = 0, oh_last = 0, oh_x = 0, oh_y = 0, oh_moved = 0, oh_angle = 0;
+    std::string oh_level;
+    uint32_t oh_seq = 0;
     std::optional<proto::PilotState> last_host_state;
     proto::PilotState pilot_base;
     double joined_at = -1, pilot_t0 = -1, next_pilot_send = 0;
@@ -836,6 +843,11 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             } else if (auto* ps = std::get_if<proto::PilotState>(&m)) {
                 ++counts["pilot_states"];
                 last_host_state = *ps;
+                if (oh.is_object()) {
+                    if (std::hypot(ps->vx, ps->vy) > 20) oh_moved = now_s();
+                    if (!host_way.empty() && host_way.back().second.level != ps->level) host_way.clear();
+                    host_way.emplace_back(now_s(), *ps);
+                }
             } else if (std::get_if<proto::MapChange>(&m)) {
                 ++counts["map_changes"];
             } else if (std::get_if<proto::WorldInteract>(&m)) {
@@ -931,6 +943,35 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
         }
         if (narr_end_at > 0 && now_s() >= narr_end_at) { lp->send(proto::NarrativeState{my_id, narr_kind, false, ++narr_seq}); narr_end_at = 0; ++counts["narratives_echoed"]; }
         if (pause_off_at > 0 && now_s() >= pause_off_at) { lp->send(proto::PauseState{my_id, false, true}); pause_off_at = 0; ++counts["pauses_sent"]; }
+        if (oh.is_object() && joined_at >= 0 && !host_way.empty() && now_s() >= oh_next && now_s() - host_way.back().first < 2.0) {
+            const double t_now = now_s(), step = std::clamp(t_now - oh_last, 0.0, 0.2), circle = oh["circle"].as_number(0);
+            oh_next = t_now + 0.05;
+            oh_last = t_now;
+            while (host_way.size() > 1 && host_way[1].first <= t_now - oh["behind_s"].as_number(0.6)) host_way.pop_front();
+            proto::PilotState st = host_way.front().second;
+            double tx = st.x, ty = st.y;
+            const bool circling = circle > 0 && t_now - oh_moved > 3.0;
+            if (circling) {
+                oh_angle += 250.0 / circle * step;
+                tx += circle * std::cos(oh_angle);
+                ty += circle * std::sin(oh_angle);
+            }
+            if (oh_level != st.level || std::hypot(tx - oh_x, ty - oh_y) > 900) { oh_level = st.level; oh_x = tx; oh_y = ty; }   // new place, or the leader was put elsewhere
+            const double dx = tx - oh_x, dy = ty - oh_y, d = std::hypot(dx, dy);
+            const double sp = std::min(step > 0 ? d / step : 0.0, d > 150 ? 700.0 : std::max(350.0, std::hypot(st.vx, st.vy) * 1.05));
+            if (d > 1) {
+                oh_x += dx / d * sp * step; oh_y += dy / d * sp * step;
+                st.vx = dx / d * sp; st.vy = dy / d * sp; st.yaw = std::atan2(dy, dx) * 57.29578;
+            } else st.vx = st.vy = 0;
+            st.x = oh_x; st.y = oh_y;
+            if (circling) { st.vz = 0; st.move = 1; }
+            st.pilot = my_id;
+            st.seq = ++oh_seq;
+            st.chr = oh["hero"].as_string("Lune");
+            st.t_ms = 1 + static_cast<uint32_t>(std::fmod(t_now * 1000.0, 4.0e9));
+            lp->send(st, false);
+            ++counts["own_states_sent"];
+        }
         // "take_pilot" : après l'entrée, le faux client prend la main et marche en ligne droite depuis la dernière position
         // du pilote ({"after_s":8,"dir":[1,0],"speed":250,"s":5}), puis reste immobile.
         if (tp.is_object() && joined_at >= 0) {
@@ -1050,6 +1091,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
 
     bool client_left = false;
     int resyncs = 0;
+    int64_t own_states = 0;
     // --pilot-rate : interpolation entre la position enregistrée envoyée (a) et la suivante (b).
     std::optional<proto::PilotState> up_a, up_b;
     double up_a_t = 0, up_b_t = 0, up_next = 0;
@@ -1117,6 +1159,10 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     link->send(proto::Reject{proto::RejectReason::ModVersionMismatch, a.reject});
                     log.write("rejecting", JsonObj().add("detail", a.reject));
                     cursor = lines.size();
+                    continue;
+                }
+                if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero (-e33ownheroes=1): nothing waits for that
+                    if (++own_states % 100 == 1) log.write("client_position", JsonObj().add("n", own_states).add("hero", ps->chr).add("level", ps->level).add("x", std::round(ps->x)).add("y", std::round(ps->y)));
                     continue;
                 }
                 client_msgs.push_back(std::move(m));
@@ -1207,7 +1253,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                         log.write("snapshot_sent", JsonObj().add("size", static_cast<int64_t>(bytes.size())));
                     }
                     ++cursor;
-                } else if (std::holds_alternative<proto::NarrativeState>(l.msg) || std::holds_alternative<proto::PauseState>(l.msg) ||
+                } else if (std::holds_alternative<proto::PilotState>(l.msg) || std::holds_alternative<proto::NarrativeState>(l.msg) || std::holds_alternative<proto::PauseState>(l.msg) ||
                            std::holds_alternative<proto::BattleReady>(l.msg) || std::holds_alternative<proto::Pong>(l.msg) ||
                            std::holds_alternative<proto::BuildOffer>(l.msg) || std::holds_alternative<proto::BuildChunk>(l.msg) || std::holds_alternative<proto::EconomyDelta>(l.msg) ||
                            std::holds_alternative<proto::IntentPreview>(l.msg) || std::holds_alternative<proto::AimView>(l.msg) ||

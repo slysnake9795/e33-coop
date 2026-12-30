@@ -538,6 +538,38 @@ bool walk(const json::Value& st, bool first, double t, float dt, std::string& er
     return true;
 }
 
+// The player walks the kept path and comes back: something to follow for the other player's hero.
+bool run(const json::Value& st, bool first, double t, std::string& err)
+{
+    static size_t at = 0;
+    static bool back = false, sprint = false;
+    static double top = 0;
+    if (!here() || s.path.empty()) { err = "run: no path in this level"; return false; }
+    UObject* me = game::explore_pawn();
+    P3 p{};
+    if (!where(me, p)) return false;
+    if (first) {
+        at = 0; back = false; top = 0;
+        look_at(s.path.front(), s.path.back());
+        sprint = st["sprint"].as_bool(false);
+        if (sprint) { game::set_pawn_desired_gait(me, 2); game::pawn_sprint_action(me, true); }
+    }
+    if (game::PawnState ps; game::pawn_state(me, ps)) top = std::max(top, std::hypot(ps.vel[0], ps.vel[1]));
+    const bool late = t > st["max_s"].as_number(35);
+    if (!back && flat(p, s.path.back()) <= kReach) { back = true; at = s.path.size() - 1; }
+    if (late || (back && flat(p, s.path.front()) <= kReach)) {
+        if (sprint) { game::pawn_sprint_action(me, false); game::set_pawn_desired_gait(me, 1); }
+        log().write("fl_run", JsonObj().add("sprint", sprint).add("arrived", !late).add("s", std::round(t * 10) / 10).add("top_speed", std::round(top)));
+        ++s.counts[late ? "runs_late" : "runs"];
+        return true;
+    }
+    if (back) while (at > 0 && flat(p, s.path[at]) < 110) --at;
+    else while (at + 1 < s.path.size() && flat(p, s.path[at]) < 110) ++at;
+    const double dx = s.path[at][0] - p[0], dy = s.path[at][1] - p[1], d = std::max(1.0, std::hypot(dx, dy));
+    game::move_pawn(me, dx / d, dy / d, 1.0);
+    return false;
+}
+
 } // namespace
 
 int count(const std::string& name)
@@ -563,6 +595,7 @@ static bool run_step(const json::Value& st, bool first, double t, float dt, std:
     }
     if (op == "dump") { dump(); return true; }
     if (op == "scout") return scout(st, first, dt, err);
+    if (op == "run") return run(st, first, t, err);
     if (op == "play") return play(st, first, t);
     if (op == "show") return show(st, first, dt);
     if (op == "watch") return t >= st["s"].as_number(4);

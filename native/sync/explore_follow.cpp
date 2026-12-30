@@ -40,36 +40,36 @@ void gauge_max(const char* name, double v)
     if (iv > cur) { bump(name, iv - cur); cur = iv; }
 }
 
-void follow_buf_reset(const char* why)
+void follow_buf_reset(FollowCtl& c, const char* why)
 {
-    if (!fc.buf.empty()) log().write("coop_follow_buffer_reset", JsonObj().add("why", why).add("samples", static_cast<int64_t>(fc.buf.size())));
-    fc.buf.clear();
-    fc.off_high = 0;
-    fc.discontinuity_at = s.now;
+    if (!c.buf.empty()) log().write("coop_follow_buffer_reset", JsonObj().add("why", why).add("samples", static_cast<int64_t>(c.buf.size())));
+    c.buf.clear();
+    c.off_high = 0;
+    c.discontinuity_at = s.now;
 }
 
 // Suiveur : position du pilote reçue -> tampon.
-void follow_push(const proto::PilotState& p)
+void follow_push(FollowCtl& c, const proto::PilotState& p)
 {
     const bool clock = p.t_ms != 0;
-    if (p.pilot != fc.pilot || p.level != fc.level || clock != fc.clock) {
-        follow_buf_reset(p.pilot != fc.pilot ? "pilot" : p.level != fc.level ? "level" : "clock");
-        fc.pilot = p.pilot; fc.level = p.level; fc.clock = clock;
+    if (p.pilot != c.pilot || p.level != c.level || clock != c.clock) {
+        follow_buf_reset(c, p.pilot != c.pilot ? "pilot" : p.level != c.level ? "level" : "clock");
+        c.pilot = p.pilot; c.level = p.level; c.clock = clock;
     }
     PilotSample smp;
     smp.t = clock ? p.t_ms / 1000.0 : s.now;
     smp.pos[0] = p.x; smp.pos[1] = p.y; smp.pos[2] = p.z;
     smp.vel[0] = p.vx; smp.vel[1] = p.vy; smp.vel[2] = p.vz;
     smp.yaw = p.yaw;
-    if (!fc.buf.empty()) {
-        const PilotSample& last = fc.buf.back();
+    if (!c.buf.empty()) {
+        const PilotSample& last = c.buf.back();
         if (!clock && smp.t <= last.t + 0.005) smp.t = last.t + 0.01;   // deux positions lues dans la même image
         if (clock && smp.t <= last.t) {
             // En retard (réordonnée) : rangée à sa place si elle sert encore, sinon ignorée.
-            if (smp.t <= fc.buf.front().t) return;
-            auto it = std::upper_bound(fc.buf.begin(), fc.buf.end(), smp.t, [](double t, const PilotSample& x) { return t < x.t; });
-            if (it != fc.buf.begin() && std::prev(it)->t == smp.t) return;
-            fc.buf.insert(it, smp);
+            if (smp.t <= c.buf.front().t) return;
+            auto it = std::upper_bound(c.buf.begin(), c.buf.end(), smp.t, [](double t, const PilotSample& x) { return t < x.t; });
+            if (it != c.buf.begin() && std::prev(it)->t == smp.t) return;
+            c.buf.insert(it, smp);
             return;
         }
         // Trou de données (pilote en chargement, client qui recharge) ou saut du pilote (téléportation, grappin) :
@@ -80,31 +80,31 @@ void follow_push(const proto::PilotState& p)
         if (gap > 1.0 || jump > 400 || std::fabs(smp.pos[2] - last.pos[2]) > 400) {
             bump("follow_discontinuities");
             log().write("coop_follow_discontinuity", JsonObj().add("gap_ms", static_cast<int64_t>(gap * 1000.0)).add("jump", std::round(jump)));
-            follow_buf_reset("discontinuity");
+            follow_buf_reset(c, "discontinuity");
         }
     }
     // Transit minimal (horloge du pilote -> la nôtre). Une latence durablement plus haute (> 0,5 s, 3 fois de suite) ou
     // une autre horloge du pilote réinitialise la référence.
     const double o = s.now - smp.t;
-    if (fc.buf.empty()) { fc.off = o; fc.off_high = 0; }
-    else if (o < fc.off) { fc.off = o; fc.off_high = 0; }
-    else if (o > fc.off + 0.5) {
-        if (++fc.off_high >= 3) {
-            log().write("coop_follow_clock_reset", JsonObj().add("shift_ms", static_cast<int64_t>((o - fc.off) * 1000.0)));
-            fc.off = o;
-            fc.off_high = 0;
+    if (c.buf.empty()) { c.off = o; c.off_high = 0; }
+    else if (o < c.off) { c.off = o; c.off_high = 0; }
+    else if (o > c.off + 0.5) {
+        if (++c.off_high >= 3) {
+            log().write("coop_follow_clock_reset", JsonObj().add("shift_ms", static_cast<int64_t>((o - c.off) * 1000.0)));
+            c.off = o;
+            c.off_high = 0;
         }
-    } else fc.off_high = 0;
-    fc.buf.push_back(smp);
-    fc.last_arrival = s.now;
-    while (fc.buf.size() > 2 && fc.buf.back().t - fc.buf.front().t > 2.0) fc.buf.pop_front();
+    } else c.off_high = 0;
+    c.buf.push_back(smp);
+    c.last_arrival = s.now;
+    while (c.buf.size() > 2 && c.buf.back().t - c.buf.front().t > 2.0) c.buf.pop_front();
 }
 
-bool follow_render(double r, Rendered& out)
+bool follow_render(const FollowCtl& c, double r, Rendered& out)
 {
-    if (fc.buf.empty()) return false;
-    const PilotSample& front = fc.buf.front();
-    const PilotSample& back = fc.buf.back();
+    if (c.buf.empty()) return false;
+    const PilotSample& front = c.buf.front();
+    const PilotSample& back = c.buf.back();
     if (r <= front.t) {
         for (int i = 0; i < 3; ++i) { out.pos[i] = front.pos[i]; out.vel[i] = front.vel[i]; }
         out.yaw = front.yaw;
@@ -119,7 +119,7 @@ bool follow_render(double r, Rendered& out)
         out.yaw = back.yaw;
         return true;
     }
-    auto it = std::upper_bound(fc.buf.begin(), fc.buf.end(), r, [](double t, const PilotSample& x) { return t < x.t; });
+    auto it = std::upper_bound(c.buf.begin(), c.buf.end(), r, [](double t, const PilotSample& x) { return t < x.t; });
     const PilotSample& b = *it;
     const PilotSample& a = *std::prev(it);
     const double h = std::max(1e-3, b.t - a.t), f = std::clamp((r - a.t) / h, 0.0, 1.0);
@@ -298,7 +298,7 @@ void follow_tick()
     s.level_mismatch_since = -1;
     // Personnage affiché (changement de personnage en exploration, essai à deux PC du 2026-10-24) : le même que le
     // pilote. Un essai par seconde au plus ; le pion d'un personnage inconnu ici (vide) est laissé tel quel.
-    if (!p.chr.empty() && s.now >= s.next_char_fix) {
+    if (!own::on() && !p.chr.empty() && s.now >= s.next_char_fix) {   // own::on: explore_own.cpp chooses the hero
         auto it = g_char_of.find(pawn);
         if (it == g_char_of.end() || it->second != p.chr) {
             s.next_char_fix = s.now + 1.0;
@@ -341,7 +341,8 @@ void follow_tick()
     const double run_speed = fc.speeds_ok ? fc.speeds.run : 350.0, sprint_speed = fc.speeds_ok ? fc.speeds.sprint : 720.0;
     // Pilote rendu (tampon d'interpolation)
     Rendered R;
-    if (!follow_render(s.now - fc.off - (fc.clock ? kRenderDelay : kRenderDelayNoClock), R)) return;
+    if (!follow_render(fc, s.now - fc.off - (fc.clock ? kRenderDelay : kRenderDelayNoClock), R)) return;
+    own::trail(p, me.pos, R);   // each player their own hero: a few steps behind the leader, whose hero is there to be seen
     const PilotSample& last = fc.buf.back();
     const double ex_now = std::clamp(s.now - fc.off - last.t, 0.0, 0.25);
     const double pilot_now_speed = std::hypot(last.vel[0], last.vel[1]);

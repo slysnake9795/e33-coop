@@ -205,6 +205,7 @@ void on_session_end()
     s.picks.clear();
     s.last_pilot.reset();
     sprint_release();
+    own::release_all("session_end");
     follow_stats_flush(true);
     s.pilot = s.me;            // plus de pilote distant : le déplacement local est rendu (movement_lock_tick)
     mount::release("session_end");
@@ -228,6 +229,7 @@ bool pause_held(const char* reason) { return s.pause_reasons.count(reason) > 0; 
 void on_peer_left(uint8_t player)
 {
     s.peers.erase(player);
+    own::forget(player);
     s.remote_narr.erase(player);
     s.remote_narr_since.erase(player);
     s.remote_pause.erase(player);
@@ -307,7 +309,15 @@ bool handle(uint8_t from, const proto::Message& m)
         return true;
     }
     if (auto* p = std::get_if<proto::PilotState>(&m)) {
-        if (s.host) {
+        if (own::on()) {   // everybody's position counts, the leader's also steers this game's own hero below
+            if (s.host) {
+                if (p->pilot != from) return true;
+                s.net.relay(m, from, false);
+            }
+            if (p->pilot == s.me) return true;
+            if (s.host || sharing()) own::received(*p);
+            if (p->pilot != s.pilot) return true;
+        } else if (s.host) {
             if (p->pilot != s.pilot || p->pilot != from) return true;   // seul le pilote publie sa position
             s.net.relay(m, from, false);
         }
@@ -320,7 +330,7 @@ bool handle(uint8_t from, const proto::Message& m)
             else { bump("pilot_states_old_level"); return true; }
         }
         if (!s.last_pilot || p->seq > s.last_pilot->seq || p->pilot != s.last_pilot->pilot) { s.last_pilot = *p; s.last_pilot_at = s.now; }
-        follow_push(*p);
+        follow_push(fc, *p);
         if (mt.open && mt.pilot_at < 0 && p->level == mt.level && p->pilot == s.pilot) mt.pilot_at = wnow();   // pilote arrivé
         return true;
     }
@@ -407,6 +417,7 @@ void tick(double now)
 {
     if (!s.active) return;
     if (s.ended) return;
+    const double dt = std::clamp(now - s.now, 0.0, 1.0);
     s.now = now;
     { prof::Scope p("map"); map_tick(); }
     if (!s.host || !is_pilot()) pending_map_tick();
@@ -415,6 +426,7 @@ void tick(double now)
     key_tick();
     if (is_pilot()) { sprint_release(); pilot_tick(); }
     else if (!scene_test_no_follow()) { prof::Scope p("follow"); follow_tick(); }
+    { prof::Scope p("own_heroes"); own::tick(dt); }
     mount::tick(s.now);   // pion fantôme rendu si le suivi s'est arrêté
     follow_stats_flush(false);
     {   // Mouvement en cours (pilote vu d'ici, ou pion local) : pas de rechargement d'instantané (world_resync_tick).

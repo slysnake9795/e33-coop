@@ -17,6 +17,7 @@ struct Net {
     std::function<void(const proto::Message&, uint8_t origin, bool reliable)> relay;   // hôte : à tous sauf origin
     std::function<void(const char* counter, int n)> bump;
     std::function<std::string(uint8_t player)> name_of;                          // nom affiché d'un joueur
+    std::function<uint8_t(const std::string& hero)> owner_of;                    // the player who has this hero
     // Combat coop engagé ici (client : BattleStart de l'hôte reçu ou combat en cours ; hôte : combat en cours). La
     // barrière narrative ne tient plus : le démarrage coordonné (BattleReady) prend le relais.
     std::function<bool()> battle_engaged;

@@ -154,6 +154,7 @@ struct Scenario {
     std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
     json::Value setup;                    // {"<Héros>": {"hp": n, "shield": n, "dead": true}} : appliqué au tour 1, à l'identique sur chaque instance
     bool join = false;                    // client : rejoindre la partie de l'hôte (instantané) au lieu de charger "save"
+    bool close_pause = false;            // resume by itself when the game pauses (window without the focus)
     bool host_copy = false;               // hôte : "save" installée comme copie coop, puis hébergée comme avec F10 au menu (D15)
     bool new_game = false;                // hôte : nouvelle partie (une fois "wait_players" clients connectés) au lieu de charger "save"
     double join_timeout_s = 400;          // client : délai maximal pour recevoir et charger l'instantané
@@ -391,6 +392,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
         else s.hold_hp.push_back({turn, pct, enemy});
     }
     s.join = v["join"].as_bool(false);
+    s.close_pause = v["close_pause"].as_bool(false);
     s.new_game = v["new_game"].as_bool(false);
     s.host_copy = v["host_copy"].as_bool(false);
     s.join_timeout_s = v["join_timeout_s"].as_number(400);
@@ -1780,6 +1782,16 @@ void run_explore_step(float dt)
         log().write("tr_step", JsonObj().add("step", static_cast<int64_t>(g.step)).add("do", what));
     }
     if (g.step_t > timeout) { fail("explore step " + std::to_string(g.step) + " (" + what + ") timed out"); return; }
+    // "close_pause": the game opens its pause menu when its window loses the focus, and then nothing moves any more.
+    static double pause_look = 0;
+    if (g.sc.close_pause && (pause_look += dt) >= 0.25) {
+        pause_look = 0;
+        if (game::pause_menu_visible()) {
+            ue::Call c(ue::get_object(game::controller(), STR("PauseMenuWidget")), STR("OnResumeClicked"));
+            if (c) c.invoke();
+            log().write("tr_pause_closed", JsonObj());
+        }
+    }
     std::string err;
     if (what == "wait") {
         if (st["until"].is_string()) {

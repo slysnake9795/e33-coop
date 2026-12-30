@@ -442,9 +442,19 @@ void client_join_tick();
 void on_chunk(const proto::SaveChunk& c);
 void pilot_tick();
 void gauge_max(const char* name, double v);
-void follow_buf_reset(const char* why);
-void follow_push(const proto::PilotState& p);
-bool follow_render(double r, Rendered& out);
+void follow_buf_reset(FollowCtl& c, const char* why);
+void follow_push(FollowCtl& c, const proto::PilotState& p);
+bool follow_render(const FollowCtl& c, double r, Rendered& out);
+
+// Each player walks as their own hero and sees the other players' heroes (explore_own.cpp).
+namespace own {
+bool on();                                          // -e33ownheroes=1
+void received(const proto::PilotState& p);          // where another player is, leader or not
+void trail(const proto::PilotState& p, const double me[3], Rendered& R);   // not leading: the point to walk to, some steps behind the leader on the leader's own way
+void tick(double dt);
+void forget(uint8_t player);
+void release_all(const char* why);
+}
 void max_speed_restore(UObject* pawn);
 void sprint_start(UObject* pawn);
 void sprint_off(UObject* pawn);
