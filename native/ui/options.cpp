@@ -72,13 +72,6 @@ std::string value_text(const char* key, const std::string& v)
 
 bool is_client() { return coop::role() == coop::Role::Client; }
 
-// Personnages modifiables : hôte, hors combat.
-std::vector<std::string> heroes()
-{
-    if (coop::role() != coop::Role::Host || game::in_battle() || !game::controller()) return {};
-    return game::party_names();
-}
-
 void apply(const char* key)
 {
     const std::string_view k = key;
@@ -104,11 +97,9 @@ std::string previous_value(const char* key, const std::string& cur)
 std::vector<Row> rows()
 {
     std::vector<Row> out;
-    for (const auto& h : heroes()) out.push_back({h, coop::name_of(coop::hero_owner(h)), true, true, false});
     for (const auto& o : kOpts) {
         Row r;
         r.label = ui::text(o.label);
-        r.hero = false;
         if (o.host_only && is_client()) { r.value = ui::text("opt_by_host"); r.editable = false; }
         else {
             r.value = value_text(o.key, current(o.key));
@@ -137,14 +128,7 @@ bool change(int dir)
 {
     if (g_sel < 0) return false;
     g_last_key = g_now;
-    const auto hs = heroes();
-    if (g_sel < static_cast<int>(hs.size())) {
-        coop::reassign_character(static_cast<size_t>(g_sel));   // même chemin que F6 (Owners diffusé)
-        ++g_counts["panel_changes"];
-        log().write("options_owner_change", JsonObj().add("row", g_sel).add("character", hs[static_cast<size_t>(g_sel)]));
-        return true;
-    }
-    const size_t oi = static_cast<size_t>(g_sel) - hs.size();
+    const size_t oi = static_cast<size_t>(g_sel);
     if (oi >= std::size(kOpts)) return false;
     const Opt& o = kOpts[oi];
     if ((o.host_only && is_client()) || (cmdline::from_command_line(o.key) && !cmdline::test_mode())) { ++g_counts["option_refused"]; return false; }

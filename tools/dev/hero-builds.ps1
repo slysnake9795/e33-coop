@@ -6,6 +6,8 @@
 #           stand-in sends Lune as she was before (accepted) and Gustave (refused); the order of the team changes (nobody loses a hero). Recorded.
 #   joined: the game joins that recording as Lune's player. What the host did arrives; Lune's weapon goes out; Gustave's picto taken off, or taken by Lune,
 #           is undone; the team changed here goes back. Then two beeps: a person opens the menus and tries it on Lune and on Gustave. F9 ends it.
+# With -Menus, shorter, and a person plays both launches: F5 (who plays which hero) as the host and as the second player, and the other player's hero,
+# which has to be grey and closed in the game's own menus. Nothing else is tried. The mod also writes down what the hero menus are made of.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the end, also
 # after an error or Ctrl+C. Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
 param(
@@ -13,6 +15,7 @@ param(
     [int]$TimeoutSec = 600,
     [int]$HandsSec = 600,
     [int]$PictureEvery = 5,
+    [switch]$Menus,
     [string]$FakePeer = "",
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -80,7 +83,7 @@ function Show-Leader($log) {
     $off = @(& $after '"ev":"coop_build_offer"')
     & $say (@($off | Where-Object { $_.data.names -match 'Frey' -and $_.data.reason -eq 'menu' }).Count) "Gustave's new weapon went to the second player"
     $und = @(& $after '"ev":"coop_build_undone"' | Where-Object { $_.data.name -eq 'Lune' })
-    & $say ($und.Count -ge 2 -and -not @($und | Where-Object { -not $_.data.ok }).Count) "the host can't change Lune: undone $($und.Count) times (2 expected), completely $(@($und | Where-Object { $_.data.ok }).Count) times"
+    & $say ($und.Count -ge 1 -and -not @($und | Where-Object { -not $_.data.ok }).Count) "the host can't change Lune: undone $($und.Count) times, completely $(@($und | Where-Object { $_.data.ok }).Count) times"
     $item = @(& $after '"ev":"coop_build_item_worn"' | Where-Object { $_.data.guest -eq 'Frey' }) | Select-Object -First 1
     & $say ($item.data.ok) "Gustave gave back the picto he took from Lune: $($item.data.item)"
     $acc = @(& $after '"ev":"coop_build_accepted"' | Where-Object { $_.data.names -match 'Lune' })
@@ -108,7 +111,7 @@ function Show-Joined($log, $peerLog) {
     $peer = if (Test-Path $peerLog) { @(Select-String -Path $peerLog -Pattern '"ev":"recv".*"type":"BuildOffer"').Count } else { 0 }
     & $say ($off -and $peer) "Lune's new weapon went out by itself: sent $($off.Count), arrived at the host's $peer (with yours)"
     $und = @(& $alone '"ev":"coop_build_undone"' | Where-Object { $_.data.name -eq 'Frey' })
-    & $say ($und.Count -ge 2 -and -not @($und | Where-Object { -not $_.data.ok }).Count) "she can't change Gustave: undone $($und.Count) times (2 expected), completely $(@($und | Where-Object { $_.data.ok }).Count) times"
+    & $say ($und.Count -ge 1 -and -not @($und | Where-Object { -not $_.data.ok }).Count) "she can't change Gustave: undone $($und.Count) times, completely $(@($und | Where-Object { $_.data.ok }).Count) times"
     $item = @(& $alone '"ev":"coop_build_item_worn"' | Where-Object { $_.data.guest -eq 'Lune' }) | Select-Object -First 1
     & $say ($item.data.ok) "Lune gave back the picto she took from Gustave: $($item.data.item)"
     $team = @(& $alone '"ev":"coop_party_applied"' | Where-Object { $_.data.why -eq 'explore' })
@@ -145,6 +148,42 @@ function Show-Joined($log, $peerLog) {
     & $say (-not $wrong.Count) "nothing about Gustave went to the host: $(-not $wrong.Count)"
     Show-Rest $ev
 }
+function Show-Menus($log, $leader) {
+    $ev = { param($p) @(Select-String -Path $log -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    foreach ($o in @(& $ev '"ev":"tr_build_op"') | Where-Object { -not $_.data.ok }) { Write-Host "   TEST a step of the test did not work: $($o.data.op) on $($o.data.character) ($($o.data.info))" }
+    $key = @(& $ev '"ev":"tr_step",.*"do":"wait_key"') | Select-Object -First 1
+    if (-not $key) { & $say $false "the part with your hands on it was not reached"; Show-Rest $ev; return }
+    $hands = { param($p) @(& $ev $p | Where-Object { $_.ts -gt $key.ts }) }
+    $other = if ($leader) { "Lune" } else { "Frey" }
+    $name = if ($leader) { "Lune" } else { "Gustave" }
+    # F5
+    $open = @(& $hands '"ev":"hero_menu",' | Where-Object { $_.data.open })
+    $given = @(& $hands '"ev":"coop_owner_reassigned"')
+    if (-not $open) { Write-Host "       F5 was not pressed, so its menu is not tested" }
+    else {
+        & $say (-not @($open | Where-Object { -not $_.data.panel }).Count) "F5 opened the menu $($open.Count) times"
+        if ($leader) {
+            Write-Host "       heroes given away in it: $($given.Count) times$(if ($given) { ', last ' + $given[-1].data.character + ' to player ' + $given[-1].data.player + ' (0 you, 1 the second player)' })"
+        } else { & $say (-not $given.Count) "nothing could be changed in it as the second player" }
+    }
+    # The game's own menus. While the host has Lune, she is the host's own hero and doesn't count.
+    $theirs = { param($e) $last = $given | Where-Object { $_.data.character -eq $other -and $_.ts -lt $e.ts } | Select-Object -Last 1; -not $last -or $last.data.player -ne $(if ($leader) { 0 } else { 1 }) }
+    $lock = @(& $hands '"ev":"menu_lock",' | Where-Object { & $theirs $_ })
+    if (-not $lock) { Write-Host "       no menu of the game was opened, so the grey hero is not tested"; Show-Rest $ev; return }
+    $grey = @($lock | Where-Object { $_.data.greyed -match ":$other" })
+    & $say $grey.Count "$name was grey in: $((($grey | ForEach-Object { $_.data.pages }) | Sort-Object -Unique) -join '; ')"
+    $open = @($lock | Where-Object { $_.data.shows -eq $other })
+    & $say (-not $open.Count) "pages that showed ${name}: $(if ($open) { (($open | ForEach-Object { $_.data.pages }) | Sort-Object -Unique) -join '; ' } else { 'none' })"
+    $sent = @(& $hands '"ev":"menu_lock_switch"')
+    if ($sent) { Write-Host "       sent on to one's own hero: $(@($sent | Where-Object { $_.data.ok }).Count) of $($sent.Count) tries worked" }
+    Write-Host "       opening $name from the team page was refused $(@(& $hands '"ev":"menu_lock_blocked"').Count) times"
+    $changed = @(& $hands '"ev":"tr_build_seen"' | Where-Object { $_.data.hero -eq $other -and $_.data.menu -and (& $theirs $_) })
+    & $say (-not $changed.Count) "nothing on $name could be changed: $(-not $changed.Count)"
+    $slow = ($lock | ForEach-Object { $_.data.ms } | Measure-Object -Maximum).Maximum
+    Write-Host "       looking at the menus took $([math]::Round($slow, 1)) ms at most, $(@(& $ev '"ev":"menu_map"').Count) kinds of menu parts written down"
+    Show-Rest $ev
+}
 function Show-Rest($ev) {
     $bad = @(& $ev '"ev":"coop_build_equip"' | Where-Object { -not $_.data.ok })
     if ($bad) { Write-Host "       the game refused to put something on: $(($bad | ForEach-Object { "$($_.data.name) $($_.data.item)" } | Sort-Object -Unique) -join ', ')" }
@@ -166,6 +205,8 @@ $peer = $null
 $rec = Join-Path $safe "recording.jsonl"
 $snapshot = Join-Path $safe "joined-snapshot.sav"   # a save: not in the zip
 $wait = @{ do = "wait_world"; s = 3; timeout = 150 }
+$hands = @{ do = "wait_key"; watch = @("Lune", "Frey"); timeout = $HandsSec; soft = $true }, @{ do = "wait"; s = 6 }
+if ($Menus) { $PictureEvery = 2 }
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
@@ -188,6 +229,10 @@ try {
                 (Do-Build "picto" "Lune"), (Do-Build "picto" "Frey"), @{ do = "build"; op = "reset_attributes"; character = "Lune" }, @{ do = "build"; op = "reset_attributes"; character = "Frey" },
                 @{ do = "to_flag" }, @{ do = "wait"; s = 6 }, $wait
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 8 }
+            if ($Menus) {
+                $limit = $sc.timeout_s = $TimeoutSec + $HandsSec
+                $steps += $hands
+            } else {
             $steps += (Do-Build "weapon" "Frey"), (Soft "build_offers_authoritative"), @{ do = "wait"; s = 3 }
             $steps += (Do-Build "picto_off" "Lune"), (Soft "builds_reverted"), @{ do = "wait"; s = 4 }
             $steps += (Do-Build "picto_from" "Frey" "Lune"), (Soft "build_items_given_back"), @{ do = "wait"; s = 4 }
@@ -195,36 +240,46 @@ try {
             $steps += @{ do = "reassign"; index = 1 }, @{ do = "wait"; s = 3 }, (Do-Build "weapon" "Lune"), (Do-Build "picto_off" "Lune"), (Do-Build "skill_off" "Lune"), (Soft "build_offers_authoritative" 2), @{ do = "wait"; s = 5 }
             $steps += @{ do = "reassign"; index = 1 }, (Soft "builds_rejected"), @{ do = "wait"; s = 4 }
             $steps += @{ do = "set_party"; party = @("Lune", "Frey") }, @{ do = "wait"; s = 8 }
+            }
             $script = Join-Path $dir "fakeclient.json"
             Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true
                 actions = @(@{ type = "attack" }); defense = @("fail")
-                build_send = @(@{ after_ok = 2; back = "Lune"; from = 1; names = @("Lune") }, @{ after_ok = 2; back = "Lune"; names = @("Frey") }) })
+                build_send = @(if (-not $Menus) { @{ after_ok = 2; back = "Lune"; from = 1; names = @("Lune") }, @{ after_ok = 2; back = "Lune"; names = @("Frey") } }) })
             $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec, "--save-out", $snapshot)
         } else {
             if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
             # The end of that session is left out: here the host stays. The states it sent are files beside the recording.
             $play = Join-Path $safe "replay.jsonl"
-            [IO.File]::WriteAllLines($play, [string[]]@([IO.File]::ReadAllLines($rec) | Where-Object { $_ -notmatch '"type":"Bye"' }))
+            $lines = @([IO.File]::ReadAllLines($rec) | Where-Object { $_ -notmatch '"type":"Bye"' })
+            if ($Menus) {   # up to where the person began to give the heroes out: here Lune stays the second player's
+                $cut = 0..($lines.Count - 1) | Where-Object { $lines[$_] -match '"type":"Owners","battle":0' -and $lines[$_] -match '"char":"Lune","player":0' } | Select-Object -First 1
+                if ($null -ne $cut -and $cut -gt 0) { $lines = $lines[0..($cut - 1)] }
+            }
+            [IO.File]::WriteAllLines($play, [string[]]$lines)
             Get-ChildItem (Join-Path $batch "leader") -Filter "build-*.sav" | ForEach-Object { Copy-Item $_.FullName (Join-Path $safe ("joined-snapshot_" + $_.Name)) }
             $limit = $TimeoutSec + $HandsSec
             $sc.timeout_s = $limit
             $sc.join = $true
             $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=0", "-e33updates=off")
+            if ($Menus) { $steps += $wait, @{ do = "wait"; s = 10 }, @{ do = "to_flag" }, @{ do = "wait"; s = 4 }, (Do-Build "points" "Lune"), (Do-Build "report" "Lune"); $steps += $hands }
+            else {
             $steps += $wait, (Soft "parties_applied" 1 240), @{ do = "wait"; s = 6 }
             $steps += (Do-Build "weapon" "Lune"), (Soft "build_offers_sent"), @{ do = "wait"; s = 3 }
             $steps += (Do-Build "picto_off" "Frey"), (Soft "builds_reverted"), @{ do = "wait"; s = 4 }
             $steps += (Do-Build "picto_from" "Lune" "Frey"), (Soft "build_items_given_back"), @{ do = "wait"; s = 4 }
             $steps += @{ do = "set_party"; party = @("Frey", "Lune") }, (Soft "parties_applied" 2), @{ do = "to_flag" }, @{ do = "wait"; s = 4 }, (Do-Build "points" "Lune"), (Do-Build "report" "Lune")
-            $steps += @{ do = "wait_key"; watch = @("Lune", "Frey"); timeout = $HandsSec; soft = $true }, @{ do = "wait"; s = 6 }
+            $steps += $hands
+            }
             $peerArgs = @("host", "--port", "7777", "--replay", $play, "--snapshot", $snapshot, "--paced", "1", "--pilot-rate", "20")
         }
         $sc.explore = $steps
+        if ($Menus) { $sc.launch_args += "-e33menumap=1" }
         $peerArgs += @("--timeout", "$($limit + 240)", "--log", (Join-Path $dir "fakepeer.jsonl"))
         $scenario = Join-Path $dir "scenario.json"
         Save-Json $scenario $sc
         $peer = $null
         if (-not $leader) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
-        Write-Host "Launch '$stage': $(if ($leader) { 'your side, a stand-in plays Lune' } else { 'her side, a recording plays you. Come back for the two beeps' }). It loads by itself."
+        Write-Host "Launch '$stage': $(if ($leader) { "your side, a stand-in plays Lune$(if ($Menus) { '. Come back for the two beeps' })" } else { 'her side, a recording plays you. Come back for the two beeps' }). It loads by itself."
         & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
         $t0 = Get-Date
         $game = $null
@@ -249,12 +304,14 @@ try {
                 try { $there = Select-String -Path $log.FullName -Pattern '"ev":"tr_step",.*"do":"wait_join"' -Quiet } catch { }
                 if ($there) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; Write-Host "   The stand-in player joins now." }
             }
-            if (-not $leader -and $ready -and -not $yours) {
+            if (($Menus -or -not $leader) -and $ready -and -not $yours) {
                 try { $yours = Select-String -Path $log.FullName -Pattern '"ev":"tr_step",.*"do":"wait_key"' -Quiet } catch { }
                 if ($yours) {
                     try { [Console]::Beep(900, 300); [Console]::Beep(1200, 500) } catch { }
-                    Show-Bag $log.FullName
-                    Write-Host "   YOUR TURN, as Lune: change her points, skills, pictos and weapon, then try the same on Gustave. Close the menus, then press F9."
+                    if (-not $leader) { Show-Bag $log.FullName }
+                    if ($Menus -and $leader) { Write-Host "   YOUR TURN, as the host (Gustave). F5: give Lune to yourself and back. Then try to open Lune in the game's menus. Close them, then press F9." }
+                    elseif ($Menus) { Write-Host "   YOUR TURN, as Lune. F5: you can only look. Then change something on Lune, and try to open Gustave. Close the menus, then press F9." }
+                    else { Write-Host "   YOUR TURN, as Lune: change her points, skills, pictos and weapon, then try the same on Gustave. Close the menus, then press F9." }
                 }
             }
             if ($ready) { Save-Picture $dir }
@@ -267,7 +324,8 @@ try {
         Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 } | ForEach-Object { Copy-Item $_.FullName $dir; Write-Host "BAD the game crashed, crash file copied" }
         if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
         if (-not $log) { Write-Host "BAD the mod wrote no log"; continue }
-        if ($leader) { Show-Leader $log.FullName } else { Show-Joined $log.FullName (Join-Path $dir "fakepeer.jsonl") }
+        if ($Menus) { Show-Menus $log.FullName $leader }
+        elseif ($leader) { Show-Leader $log.FullName } else { Show-Joined $log.FullName (Join-Path $dir "fakepeer.jsonl") }
         Get-ChildItem $dir -Filter "build-*.sav" | Where-Object { -not $leader } | Remove-Item
     }
 } catch {

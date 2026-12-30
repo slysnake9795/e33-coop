@@ -313,30 +313,6 @@ void tick(double dt)
         }
     }
     duel_tick();   // F3
-    // Hôte, hors combat, fenêtre du jeu au premier plan : F5 choisit un personnage de l'équipe, F6 le donne au joueur
-    // suivant (menu de réattribution du brief, version touches). Diffusé aux clients ; vaut pour les builds et les
-    // combats suivants. Avant : F6 seul passait aussi au personnage suivant à chaque appui (peu pratique, Killian).
-    {
-        static bool f5_down = false, f6_down = false;
-        static size_t selected = SIZE_MAX;   // aucun : le premier F5 choisit le premier personnage
-        const bool d5 = (GetAsyncKeyState(VK_F5) & 0x8000) != 0;
-        const bool d6 = (GetAsyncKeyState(VK_F6) & 0x8000) != 0;
-        const bool press5 = d5 && !f5_down, press6 = d6 && !f6_down;
-        DWORD pid = 0;
-        if (press5 || press6) GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-        const bool ok = (press5 || press6) && pid == GetCurrentProcessId() && s.role == Role::Host && !s.battle.active;
-        if (const auto party = ok ? game::party_names() : std::vector<std::string>{}; !party.empty()) {
-            if (press5 || selected == SIZE_MAX) {   // F6 sans choix préalable : choisit d'abord
-                selected = (selected + 1) % party.size();
-                const std::string& ch = party[selected];
-                ui::toast("owner_selected", {shown_hero(ch), player_name(character_owner(ch))});
-            } else {
-                cycle_owner(selected % party.size());
-            }
-        }
-        f5_down = d5;
-        f6_down = d6;
-    }
     // Héros repris à un joueur parti : si c'est le tour de l'un d'eux, le joueur de l'hôte le joue (entrées rendues).
     if (s.takeover && s.battle.active) {
         s.takeover = false;

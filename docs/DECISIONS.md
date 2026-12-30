@@ -724,8 +724,24 @@ found false) ; ou effet visible d'un `WritePersistentFlag` écrit hors de sa bra
    or picto can be on one hero only: putting on what the other player's hero wears is undone too, and the place gets back what was in it. Both players
    taking the same free one at the same time: the host's hero keeps it. An item spent on the other player's hero comes back.
 2. Heroes belong to a player by name (`heroes_tick`), no longer by their place in the team. A new hero goes to the player with the fewest. The host's
-   choice (F5/F6, Coop panel) is kept in `heroes.txt` in the mod's folder. In `Owners` with battle 0, `spot` now is the hero's place in the host's
+   choice (F5) is kept in `heroes.txt` in the mod's folder. In `Owners` with battle 0, `spot` now is the hero's place in the host's
    team, from 1 (0: not in it), so the second player's team follows the host's outside fights as well. With `-e33owners` everything is as before.
 3. Gold, items and weapon levels stay shared (D13).
 
 **Look again if**: `coop_build_undone` with ok false, `coop_build_diff`, or `coop_party_applied` repeated in a session. Test: `tools/dev/hero-builds.ps1`.
+
+## D41 — The other player's hero is closed in the menus, heroes are given out with F5 (2026-12-30, Dan's choice, refines D25/D40)
+
+**Seen** (build 118, one PC, a person as the second player): changes to the other hero were undone, but only after the menu was closed, and a skill
+learned on that hero stayed learned on that PC (`LoadCharacterState` doesn't take back unlocked skills).
+
+**Decision**:
+1. In the game's menus the other player's hero is pale and can't be opened, on both PCs (`native/ui/menu_lock.cpp`). The names of the game's portrait row
+   aren't known, so it goes by what it finds: widgets side by side that each stand for another hero. On the team page a chosen card of the other
+   player does nothing. A page that opens on the other player's hero is sent on to one's own. The undo of D40 stays underneath.
+2. Heroes are given out in one place, the mod's own menu (`native/ui/hero_menu.cpp`, **F5**, outside fights, with the game's menus closed): arrow keys for the
+   host, the other player can only look. F6 is gone, and the Coop panel in the pause menu only shows who has whom. So the hero rows used by the
+   scenarios `p6_panel*` no longer exist: their row numbers now start at the options.
+
+**Look again if**: `menu_lock_switch` with ok false, `menu_lock` with `shows` = the other player's hero, or `hero_menu` with panel false. With `-e33menumap=1` the log
+lists what the menus are made of (`menu_map`), to go by names instead. Test: `tools/dev/hero-builds.ps1 -Menus`.

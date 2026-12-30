@@ -118,6 +118,7 @@ void toast_owners_if_changed()
     const std::string sum = owners_summary();
     if (sum.empty() || sum == last) return;   // vide : partie pas encore chargée (arrivée du client)
     last = sum;
+    if (hero_menu::open()) return;   // it is all in there
     ui::toast("owners_summary", {sum}, 8.0);
 }
 
@@ -254,26 +255,26 @@ void heroes_tick()
     else client_party_tick();
 }
 
-void cycle_owner(size_t index)
+// "hero" goes to the next (dir 1) or the previous player (-1).
+bool give_hero(const std::string& hero, int dir)
 {
-    const auto party = game::party_names();
-    if (party.empty()) return;
+    const auto known = game::character_names();
+    const auto players = present_players();
+    if (s.role != Role::Host || s.battle.active || players.size() < 2 || std::find(known.begin(), known.end(), hero) == known.end()) return false;
     std::map<std::string, uint8_t> current;
-    for (auto& c : party) current[c] = character_owner(c);
-    const std::string ch = party[index % party.size()];
-    std::vector<uint8_t> players{0};
-    for (auto& [id, n] : s.roster) if (id != 0) players.push_back(id);
-    std::sort(players.begin() + 1, players.end());
-    const auto pos = std::find(players.begin(), players.end(), current[ch]);
-    const uint8_t next = players[pos == players.end() ? 0 : static_cast<size_t>(pos - players.begin() + 1) % players.size()];
-    current[ch] = next;
-    for (auto& [c, p] : current) s.owner_overrides[c] = p;   // heroes outside the team stay with their player
+    for (auto& c : game::party_names()) current[c] = character_owner(c);
+    const auto n = static_cast<int>(players.size());
+    const auto pos = static_cast<int>(std::find(players.begin(), players.end(), character_owner(hero)) - players.begin());
+    const uint8_t next = players[pos == n ? 0 : static_cast<size_t>((pos + (dir < 0 ? n - 1 : 1)) % n)];
+    current[hero] = next;
+    for (auto& [c, p] : current) s.owner_overrides[c] = p;   // the other heroes stay with their player
     if (s.owner_overrides_arg.empty()) save_heroes();
     send_owner_map();
     bump("owner_reassignments");
-    ui::toast("owner_changed", {shown_hero(ch), player_name(next)});
+    if (!hero_menu::open()) ui::toast("owner_changed", {shown_hero(hero), player_name(next)});
     toast_owners_if_changed();
-    log().write("coop_owner_reassigned", JsonObj().add("character", ch).add("player", static_cast<int>(next)));
+    log().write("coop_owner_reassigned", JsonObj().add("character", hero).add("player", static_cast<int>(next)));
+    return true;
 }
 
 // --- Battement « occupé » --------------------------------------------------------------------------
@@ -1010,7 +1011,13 @@ void apply_options()
 
 namespace e33::coop {
 
-void reassign_character(size_t index) { if (s.role == Role::Host) cycle_owner(index); }
+void reassign_character(size_t index)
+{
+    const auto party = game::party_names();
+    if (!party.empty()) detail::give_hero(party[index % party.size()], 1);
+}
+bool give_hero(const std::string& hero, int dir) { return detail::give_hero(hero, dir); }
+std::string hero_label(const std::string& hero) { return shown_hero(hero); }
 bool neutral() { return s.neutral && s.role == Role::Solo; }
 bool ready() { return s.neutral || s.role != Role::Solo; }
 void reload_options() { s.options_dirty = true; }

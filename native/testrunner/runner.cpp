@@ -32,6 +32,8 @@
 #include "../sync/mount.hpp"
 #include "../ui/options.hpp"
 #include "../ui/owners_ui.hpp"
+#include "../ui/hero_menu.hpp"
+#include "../ui/menu_lock.hpp"
 #include "../ui/skill_texts.hpp"
 #include "../ui/ui.hpp"
 
@@ -455,6 +457,8 @@ HWND game_window();
 int metric(const std::string& name)
 {
     if (name.rfind("ui:", 0) == 0) return ui::count(name.substr(3));   // textes affichés (phase 5)
+    if (name.rfind("hero_menu:", 0) == 0) return hero_menu::count(name.substr(10));
+    if (name.rfind("menu_lock:", 0) == 0) return menu_lock::count(name.substr(10));
     if (name.rfind("owners_ui:", 0) == 0) return owners_ui::count(name.substr(10));   // losanges, panneau Coop
     if (name.rfind("options:", 0) == 0) return options::count(name.substr(8));       // panneau Coop au clavier, options
     // État du panneau navigable (valeurs, pas des compteurs) : ligne qui a le focus (-1 : aucune), ligne choisie, etc.
@@ -2266,8 +2270,13 @@ void run_explore_step(float dt)
         if (game::party_names() != names) { fail("set_party: party not applied"); return; }
         ++g.metrics["party_changes"];
         next_step("done");
-    } else if (what == "reassign") {   // réattribution d'un personnage (touche F6 de l'hôte)
+    } else if (what == "reassign") {   // réattribution d'un personnage (as in the host's menu, F5)
         coop::reassign_character(static_cast<size_t>(st["index"].as_int(0)));
+        next_step("done");
+    } else if (what == "hero_menu") {   // the mod's own menu, by the same code as its keys: {"key":"open|up|down|left|right"}
+        const std::string k = st["key"].as_string("open");
+        const bool ok = hero_menu::test_key(k);
+        log().write("tr_hero_menu", JsonObj().add("key", k).add("ok", ok).add("open", hero_menu::open()));
         next_step("done");
     } else if (what == "pause_menu") {   // ouvre / referme le menu pause (panneau Coop)
         if (st["open"].as_bool(true)) { ue::Call c(game::controller(), STR("OpenPauseMenu")); if (c) c.invoke(); }

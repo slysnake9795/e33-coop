@@ -52,6 +52,8 @@ add_library(${TARGET} SHARED
     ../remote/remote.cpp
     ../remote/remote_proto.cpp
     ../ui/owners_ui.cpp
+    ../ui/hero_menu.cpp
+    ../ui/menu_lock.cpp
     ../ui/skill_texts.cpp
     ../ui/joinbutton.cpp
 )

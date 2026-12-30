@@ -36,6 +36,7 @@
 #include "../net/transport.hpp"
 #include "../protocol/messages.hpp"
 #include "../ui/owners_ui.hpp"
+#include "../ui/hero_menu.hpp"
 #include "../ui/joinbutton.hpp"
 #include "../ui/ui.hpp"
 #include "balance.hpp"
@@ -484,7 +485,7 @@ std::string owners_summary();
 std::string shown_hero(const std::string& hero);                     // "Frey" is Gustave
 void toast_owners_if_changed();
 proto::Owners character_owner_map();
-void cycle_owner(size_t index);
+bool give_hero(const std::string& hero, int dir);                    // host: to the next (1) or the previous player (-1)
 void send_owner_map();
 void heroes_tick();                                                  // who has which hero, and the team: the host decides, the others follow
 int64_t steady_ms();
