@@ -1,4 +1,5 @@
 #include "runner.hpp"
+#include "follower_test.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -453,6 +454,7 @@ int metric(const std::string& name)
     if (name == "panel:menu_focus") return owners_ui::menu_has_focus() ? 1 : 0;
     if (name == "panel:menu_visible") return game::pause_menu_visible() ? 1 : 0;
     if (name == "game:foreground") return game_window() && GetForegroundWindow() == game_window() ? 1 : 0;   // avant de vraies entrées
+    if (name.rfind("follower:", 0) == 0) return follower_test::count(name.substr(9));   // the game's own followers
     if (name.rfind("mount:", 0) == 0) return mount::count(name.substr(6));            // banc d'essai de la monture (Esquie)
     if (auto it = g.metrics.find(name); it != g.metrics.end()) return it->second;
     return coop::counter(name);
@@ -1659,6 +1661,7 @@ void subscribe()
 //                                         panneau Coop navigable par les fonctions du jeu (row -1 : menu du jeu) ;
 //                                         état lisible par "panel:focused_row", "panel:selected", "panel:menu_focus"…
 //   {"do":"mount","op":"diag|trace|interact|call|move|watch|wait_mount",…}   monture d'Esquie (mount.cpp)
+//   {"do":"follower","op":"dump|scout|watch|walk|release|home"}   the game's own followers (follower_test.hpp)
 //   {"do":"request_pilot"} | {"do":"end"}
 // "check" (facultatif, sur toute étape) : {"<compteur>":"<attente>"} vérifié à la fin de l'étape.
 UObject* find_interactable(const std::string& prefix)
@@ -2075,6 +2078,10 @@ void run_explore_step(float dt)
     } else if (what == "mount") {   // banc d'essai de la monture : diagnostic, appels, déplacement du pion possédé (mount.cpp)
         if (mount::test_step(st, g.step_t, first, err)) next_step("done");
         else if (!err.empty()) { fail(err); return; }
+    } else if (what == "follower") {   // the game's own followers (follower_test.hpp)
+        const bool over = follower_test::step(st, first, g.step_t, dt, err);
+        if (!err.empty()) { fail(err); return; }
+        if (over) next_step("done");
     } else if (what == "request_pilot") {
         explore::request_pilot();
         next_step("requested");

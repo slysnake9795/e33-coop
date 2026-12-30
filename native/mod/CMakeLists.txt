@@ -8,6 +8,7 @@ add_library(${TARGET} SHARED
     ../hooks/game.cpp
     ../hooks/reflect.cpp
     ../testrunner/runner.cpp
+    ../testrunner/follower_test.cpp
     ../sync/coop.cpp
     ../sync/coop_draws.cpp
     ../sync/duel.cpp
