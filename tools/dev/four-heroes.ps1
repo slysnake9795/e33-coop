@@ -17,7 +17,7 @@
 # the same on both sides. Boss launches (-Balance -Stages) are played as usual. Heroes always start a turn with 5 AP, the first three hits of Thunderfall and Electrify always crit. Overcharge was checked before and is left out.
 # -AllSkills: every changed skill and picto that hadn't been in the game by build 83, seven launches, only the host's side: Maelle (two), Sciel (two), the nine pictos, Lune's Wildfire, Rockslide and
 # Rebirth, and one without F7 with Gustave's six later skills. In the first five each turn of a hero starts with what the skill needs (Get-Plan).
-# -Rest: one more launch for what those seven left open: Gustave's five skills after Powerful, Rebirth, Fortune's Fury, Intervention, SOS Shell, Perilous Parry's AP, Swift Stride and the lost parry count.
+# -Rest: two more launches. One measures the Twilight bonus on Sciel's own basic attack; the other is for what those seven left open: Gustave's five skills after Powerful, Rebirth, Fortune's Fury, Intervention, SOS Shell, Perilous Parry's AP, Swift Stride and the lost parry count.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Takes a picture of the game window every few seconds. Close the game first; Steam open.
 param(
@@ -29,7 +29,7 @@ param(
     [switch]$Gauntlet,         # the thorough fight (see above)
     [switch]$Balance,          # the stronger enemies for four heroes (see above)
     [switch]$HeroSkills,       # the co-op effects of the starting skills (see above)
-    [switch]$Rest,             # what the first -AllSkills run (build 84) could not show: one launch, only the host's side
+    [switch]$Rest,             # what the first -AllSkills run (build 84) could not show, and the size of the Twilight bonus: two launches, only the host's side
     [switch]$AllSkills,        # every changed skill and picto that hasn't been in the game yet: seven launches, only the host's side
     [string]$Moves = "parry:parry,parry:fail,fail:parry,dodge:fail,fail:dodge,parry:dodge,dodge:parry,dodge:dodge",   # the next one comes after a group attack
     [string]$GroupEncounter = "MM_MirrorRenoir",
@@ -51,7 +51,7 @@ param(
     [string]$SteamExe = ""
 )
 $ErrorActionPreference = "Stop"
-if ($Rest) { $AllSkills = $true; if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "rest-host" } }
+if ($Rest) { $AllSkills = $true; if (-not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "rest-host,twilight-host" } }
 if ($AllSkills) {
     $HeroSkills = $true
     if (-not $Rest -and -not $PSBoundParameters.ContainsKey("Stages")) { $Stages = "maelle1-host,maelle2-host,sciel1-host,sciel2-host,pictos-host,new-host,solo-host" }
@@ -413,6 +413,16 @@ function Get-Plan($name) {
                     @{ then = (& $low "Maelle" 2 "parry" @{ ap = 5 }) },
                     @{ parries = 5; then = (& $low "Maelle" 3 "fail" @{ shields = @{ Maelle = 0 }; hp = @{ Lune = 100; Sciel = 100; Maelle = 300 } }) })   # twice a hit of up to 130 must not take Maelle down
                 Sciel = @(@{}, @{}, @{}, @{ statuses = @(, (Plan-Status "E0" "Foretell" "H3" 8 99)) }) } } }
+        "twilight" {
+            # Cards given at the start of one turn bring Twilight at the start of the next, and it is over at the start of the one after that. So: a hit without, a hit with, and so on.
+            $calm3 = @{ clear = @("Foretell"); raise = $true; then = (& $guard "Frey" 0 "dodge" @{ Lune = 100; Sciel = 100 }) }
+            $with = { param($n) $t = @{} + $calm3; $t.cards = @($n); $t }
+            @{
+            text = "how big the Twilight bonus is: Sciel's same basic attack without Twilight, and in Twilight from 1 Sun and 1 Moon, 3 Suns and 1 Moon, 1 Sun and 3 Moons"; ap = 5; done = @{ Sciel = 8 }; limit = 85
+            acts = @((Plan-Skill "Frey" "Combo1_Gustave"), (Plan-Skill "Lune" "Immolation"), (Plan-Skill "Maelle" "Spark"), @{ hero = "Sciel"; type = "attack"; combo = @("perfect", "success") })
+            prep = @{
+                start = $calm3.then
+                Sciel = @((& $with @("Sun", "Moon")), $calm3, $calm3, (& $with @("Sun", "Sun", "Sun", "Moon")), $calm3, $calm3, (& $with @("Sun", "Moon", "Moon", "Moon")), $calm3) } } }
         "pictos" {
             $tint = @{ hero = "Frey"; type = "item"; item = "Consumable_Health_Level0"; target = "hero:Lune" }
             $marked = @{ clear = @("Marked"); statuses = @(, (Plan-Status "E0" "Marked" "H0")); hp = @{ Lune = 30 }; raise = $true }
@@ -453,6 +463,22 @@ function Show-Plan($ev, $turns, $def, $name, $plan) {
     $swift = { $s = @(& $get "hs_swift_ap"); & $say ($s -and -not @($s | Where-Object { $_.data.after -ne [math]::Min(9, $_.data.before + [math]::Max(0, 2 - $_.data.game_gave)) }).Count) "Swift Stride on an ally's Burn: $(if ($s) { @($s | ForEach-Object { "the game gave $($_.data.game_gave) AP back, then $($_.data.before) to $($_.data.after)" }) -join '; ' } else { 'never' })" }
     $perilous = { $g = @(& $get "pi_parry_ap"); & $say (@($g | Where-Object { $_.data.game -gt $_.data.now }).Count -and (& $good $g)) "   Perilous Parry's own AP taken away: $(@($g | ForEach-Object { "$($_.data.before) to $($_.data.now), the game had made it $($_.data.game)" }) -join '; ')$(& $why $g)" }
     switch ($name) {
+        "twilight" {
+            # Critical hits are left out, and hits are compared by their place in the attack.
+            $hits = @(& $get "tr_hero_hit" | Where-Object { $_.data.by -eq "Sciel" -and $_.data.dealt -gt 0 }); $base = @{}; $rows = @()
+            foreach ($t in @($hits | Group-Object turn)) {
+                $i = 0; $list = @($t.Group | ForEach-Object { $i++; @{ place = $i; dealt = [double]$_.data.dealt; crit = $_.data.critical } })
+                $d = $t.Group[0].data; $rows += @{ turn = $t.Name; twilight = $d.twilight -gt 0; sun = $d.sun; moon = $d.moon; hits = $list }
+            }
+            foreach ($r in $rows) { if (-not $r.twilight) { foreach ($h in $r.hits) { if (-not $h.crit) { $base[$h.place] = @($base[$h.place] | Where-Object { $_ }) + @($h.dealt) } } } }
+            foreach ($r in $rows) {
+                $x = @($r.hits | Where-Object { -not $_.crit -and $base[$_.place] } | ForEach-Object { $_.dealt / ($base[$_.place] | Measure-Object -Average).Average })
+                Write-Host "      turn $($r.turn), $(if ($r.twilight) { "Twilight ($($r.sun) Sun, $($r.moon) Moon still there)" } else { 'no Twilight' }): $(@($r.hits | ForEach-Object { "$([math]::Round($_.dealt))$(if ($_.crit) { ' critical' })" }) -join ', ')$(if ($x) { ", times $([math]::Round(($x | Measure-Object -Average).Average, 2))" })"
+            }
+            $in = @($rows | Where-Object { $_.twilight }); & $say ($in.Count -ge 3 -and $base.Count) "Sciel's own hits: $($in.Count) turns in Twilight (wanted: 3), $(@($rows).Count - $in.Count) without"
+            foreach ($m in @($hits | Where-Object { $_.data.twilight -gt 0 } | Group-Object turn)) { Write-Host "      what the game multiplied by in turn $($m.Name): $($m.Group[0].data.modifiers | ConvertTo-Json -Compress)" }
+            foreach ($t in @(& $get "hs_twilight" | Where-Object { $_.data.on })) { Write-Host "      the mod gave allies $([math]::Round(100 * $t.data.bonus))% in turn $($t.turn)" }
+        }
         "rest" {
             & $words @("skill_marking_shot", "skill_recovery", "skill_from_fire", "skill_shatter", "skill_strike_storm", "skill_swift_stride", "skill_intervention", "skill_fortunes_fury", "picto_SosShell", "picto_ManOfParry")
             Show-Gustave $ev $null 0
@@ -695,8 +721,8 @@ try {
         $hostDir = Join-Path $batch ($stage -replace "client$", "host")
         $rec = Join-Path $hostDir "recording.jsonl"
         # Short launches of -HeroSkills, on the host's side only: Lune's first skill is Mayhem with four Stains of one kind, or ("skills") the other new skills one after another.
-        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap|new|solo|maelle1|maelle2|sciel1|sciel2|pictos|rest)-host$') { $Matches[1] } else { "" })
-        $plan = $(if ($only -match '^(maelle|sciel|pictos|rest)') { Get-Plan $only })
+        $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap|new|solo|maelle1|maelle2|sciel1|sciel2|pictos|rest|twilight)-host$') { $Matches[1] } else { "" })
+        $plan = $(if ($only -match '^(maelle|sciel|pictos|rest|twilight)') { Get-Plan $only })
         $limit = $(if ($plan) { $plan.limit } elseif ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "new") { 34 } elseif ($only -eq "solo") { 50 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
         $useActs = $skillActs
         if ($plan) { $useActs = $plan.acts }

@@ -1596,6 +1596,45 @@ void subscribe()
         log().write("tr_damage", JsonObj().add("target", game::char_class(owner)).add("hp_after", ue::get_double(ctx.Context, STR("CurrentHP"), -1)), g.turn);
     });
 
+    // "prep": every hit of a hero with all that the game multiplied it by, each with the game's own reason. For Sciel also what they had at that moment:
+    // Suns, Moons, Twilight, and once per turn in Twilight the fields of that status (its bonus has never shown in the mechanic's own field).
+    bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, RC::Unreal::UFunction* f) {
+        if (g.phase != Phase::Battle || !g.sc.prep.is_object()) return;
+        UObject* damages = ue::read_out_object(ctx, f, STR("BattleDamages"));
+        UObject* by_stats = damages ? ue::get_object(damages, STR("SourceCharacter")) : nullptr;
+        UObject* by = by_stats ? ue::component_owner(by_stats) : nullptr;
+        UObject* target = ue::component_owner(ctx.Context);
+        if (!by || !game::is_player(by) || !target || game::is_player(target)) return;
+        auto json_of = [](const reflect::Leaves& leaves) {
+            JsonObj o;
+            for (const auto& [k, v] : leaves) o.add(k.c_str(), v);
+            return o.str();
+        };
+        const auto* dealt = static_cast<const double*>(ue::out_param_address(ctx, f, STR("DamageDealt")));
+        JsonObj o;
+        o.add("by", game::hardcoded_name(by)).add("target", game::spot(target)).add("dealt", dealt ? *dealt : -1).add("base", ue::get_double(damages, STR("DamageBaseBeforeTargetHPClamp"), -1))
+         .add("critical", ue::get_bool(damages, STR("IsCriticalHit"))).add("input_mult", ue::get_double(damages, STR("InputDamageMultiplier"), -1)).raw("modifiers", json_of(reflect::field(damages, STR("ActiveModifiers"))));
+        if (game::hardcoded_name(by) == "Sciel") {
+            int sun = 0, moon = 0, twilight = 0;
+            UObject* status = nullptr;
+            for (const auto& b : game::buffs(by_stats)) {
+                if (b.cls == "BP_BattleBuff_Foretell_Charge_Sun_C") sun += std::max(1, b.stacks);
+                if (b.cls == "BP_BattleBuff_Foretell_Charge_Moon_C") moon += std::max(1, b.stacks);
+                if (b.cls == "BP_BattleBuff_Foretell_Charge_Twilight_C") { twilight += std::max(1, b.stacks); status = b.instance; }
+            }
+            int foretell = 0;
+            for (const auto& b : game::buffs(ctx.Context)) if (b.cls == "BP_BattleBuff_Foretell_C") foretell += std::max(1, b.stacks);
+            o.add("sun", sun).add("moon", moon).add("twilight", twilight).add("foretell_after", foretell);
+            static uint32_t told = 0;
+            if (status && told != g.turn) {
+                told = g.turn;
+                log().write("tr_twilight_status", JsonObj().raw("fields", json_of(reflect::object_fields(status))), g.turn);
+                log().write("tr_twilight_mechanic", JsonObj().raw("fields", json_of(reflect::object_fields(hero_part(by, "UniqueMechanic_Foretell")))), g.turn);
+            }
+        }
+        log().write("tr_hero_hit", o, g.turn);
+    });
+
     // QTE offensifs d'un héros d'ici avec un plan : vrai appui (OnComboPressed) à un instant choisi de la fenêtre.
     // Fenêtre parfaite = dernier quart (GAME-INTERNALS §8.1) : « perfect » à 85 %, « success » à 30 %, « fail » sans appui.
     // L appui part à l image suivante (jusqu à +30 ‰ à 60 i/s) ; au-delà de ~900 ‰, Combo1 porte un coup de plus
