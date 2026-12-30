@@ -14,6 +14,7 @@
 
 #include "../common/jsonlog.hpp"
 #include "../common/pictos.hpp"
+#include "../common/prof.hpp"
 #include "../common/skill_text.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/log.hpp"
@@ -30,45 +31,45 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
-struct Entry { const char* key; const wchar_t* asset; };
+struct Entry { const char* key; const char* asset; };
 constexpr Entry kSkills[] = {
-    {"skill_lumiere_assault", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_Combo1.DA_Skill_Gustave_Combo1"},
-    {"skill_overcharge", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_UnleashCharge.DA_Skill_Gustave_UnleashCharge"},
-    {"skill_powerful", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_Powerful.DA_Skill_Gustave_Powerful"},
-    {"skill_marking_shot", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_MarkingShot.DA_Skill_Gustave_MarkingShot"},
-    {"skill_recovery", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_PerfectRecovery.DA_Skill_Gustave_PerfectRecovery"},
-    {"skill_from_fire", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_FromFire.DA_Skill_Gustave_FromFire"},
-    {"skill_shatter", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_PerfectBreak.DA_Skill_Gustave_PerfectBreak"},
-    {"skill_strike_storm", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_Strikestorm.DA_Skill_Gustave_Strikestorm"},
-    {"skill_offensive_switch", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_OffensiveSwitch.DA_Skill_Maelle_OffensiveSwitch"},
-    {"skill_spark", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW18_Spark.DA_Skill_Maelle_NEW18_Spark"},
-    {"skill_swift_stride", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW4_FireRise.DA_Skill_Maelle_NEW4_FireRise"},
-    {"skill_guard_up", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_GuardUp.DA_Skill_Maelle_GuardUp"},
-    {"skill_mezzo_forte", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW11_MezzoForte.DA_Skill_Maelle_NEW11_MezzoForte"},
-    {"skill_egide", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW7_Egide.DA_Skill_Maelle_NEW7_Egide"},
-    {"skill_percee", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW14_Percee.DA_Skill_Maelle_NEW14_Percee"},
-    {"skill_fleuret_fury", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_FleuretFury.DA_Skill_Maelle_FleuretFury"},
-    {"skill_momentum_strike", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_MomentumStrike.DA_Skill_Maelle_MomentumStrike"},
-    {"skill_payback", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW13_Payback.DA_Skill_Maelle_NEW13_Payback"},
-    {"skill_focused_foretell", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_new2_Foretelling2.DA_Skill_Sciel_new2_Foretelling2"},
-    {"skill_marking_card", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_new14_ShadowTargeting.DA_Skill_Sciel_new14_ShadowTargeting"},
-    {"skill_searing_bond", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_SearingBond.DA_Skill_Sciel_SearingBond"},
-    {"skill_spectral_sweep", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_SpectralSweep.DA_Skill_Sciel_SpectralSweep"},
-    {"skill_twilight_slash", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_new3_GrimPrediction.DA_Skill_Sciel_new3_GrimPrediction"},
-    {"skill_sciel_rush", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_SpeedUp.DA_Skill_Sciel_SpeedUp"},
-    {"skill_intervention", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_Intervention.DA_Skill_Sciel_Intervention"},
-    {"skill_fortunes_fury", L"/Game/Gameplay/SkillTree/Content/Sciel/Skills/DA_Skill_Sciel_FortunesFury.DA_Skill_Sciel_FortunesFury"},
-    {"skill_immolation", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Immolation.DA_Skill_Lune_Immolation"},
-    {"skill_wildfire", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Wildfire.DA_Skill_Lune_Wildfire"},
-    {"skill_rockslide", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthSpike.DA_Skill_Lune_EarthSpike"},
-    {"skill_rebirth", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Rebirth.DA_Skill_Lune_Rebirth"},
-    {"skill_ice_lance", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_IceGust.DA_Skill_Lune_IceGust"},
-    {"skill_healing_light", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_HealingLight.DA_Skill_Lune_HealingLight"},
-    {"skill_thunderfall", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Thunderfall.DA_Skill_Lune_Thunderfall"},
-    {"skill_electrify", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Electrify.DA_Skill_Lune_Electrify"},
-    {"skill_thermal_transfer", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_ThermalTransfer.DA_Skill_Lune_ThermalTransfer"},
-    {"skill_mayhem", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Mayhem.DA_Skill_Lune_Mayhem"},
-    {"skill_earth_rising", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthQuake.DA_Skill_Lune_EarthQuake"},
+    {"skill_lumiere_assault", "DA_Skill_Gustave_Combo1"},
+    {"skill_overcharge", "DA_Skill_Gustave_UnleashCharge"},
+    {"skill_powerful", "DA_Skill_Gustave_Powerful"},
+    {"skill_marking_shot", "DA_Skill_Gustave_MarkingShot"},
+    {"skill_recovery", "DA_Skill_Gustave_PerfectRecovery"},
+    {"skill_from_fire", "DA_Skill_Gustave_FromFire"},
+    {"skill_shatter", "DA_Skill_Gustave_PerfectBreak"},
+    {"skill_strike_storm", "DA_Skill_Gustave_Strikestorm"},
+    {"skill_offensive_switch", "DA_Skill_Maelle_OffensiveSwitch"},
+    {"skill_spark", "DA_Skill_Maelle_NEW18_Spark"},
+    {"skill_swift_stride", "DA_Skill_Maelle_NEW4_FireRise"},
+    {"skill_guard_up", "DA_Skill_Maelle_GuardUp"},
+    {"skill_mezzo_forte", "DA_Skill_Maelle_NEW11_MezzoForte"},
+    {"skill_egide", "DA_Skill_Maelle_NEW7_Egide"},
+    {"skill_percee", "DA_Skill_Maelle_NEW14_Percee"},
+    {"skill_fleuret_fury", "DA_Skill_Maelle_FleuretFury"},
+    {"skill_momentum_strike", "DA_Skill_Maelle_MomentumStrike"},
+    {"skill_payback", "DA_Skill_Maelle_NEW13_Payback"},
+    {"skill_focused_foretell", "DA_Skill_Sciel_new2_Foretelling2"},
+    {"skill_marking_card", "DA_Skill_Sciel_new14_ShadowTargeting"},
+    {"skill_searing_bond", "DA_Skill_Sciel_SearingBond"},
+    {"skill_spectral_sweep", "DA_Skill_Sciel_SpectralSweep"},
+    {"skill_twilight_slash", "DA_Skill_Sciel_new3_GrimPrediction"},
+    {"skill_sciel_rush", "DA_Skill_Sciel_SpeedUp"},
+    {"skill_intervention", "DA_Skill_Sciel_Intervention"},
+    {"skill_fortunes_fury", "DA_Skill_Sciel_FortunesFury"},
+    {"skill_immolation", "DA_Skill_Lune_Immolation"},
+    {"skill_wildfire", "DA_Skill_Lune_Wildfire"},
+    {"skill_rockslide", "DA_Skill_Lune_EarthSpike"},
+    {"skill_rebirth", "DA_Skill_Lune_Rebirth"},
+    {"skill_ice_lance", "DA_Skill_Lune_IceGust"},
+    {"skill_healing_light", "DA_Skill_Lune_HealingLight"},
+    {"skill_thunderfall", "DA_Skill_Lune_Thunderfall"},
+    {"skill_electrify", "DA_Skill_Lune_Electrify"},
+    {"skill_thermal_transfer", "DA_Skill_Lune_ThermalTransfer"},
+    {"skill_mayhem", "DA_Skill_Lune_Mayhem"},
+    {"skill_earth_rising", "DA_Skill_Lune_EarthQuake"},
 };
 constexpr const wchar_t* kFields[] = {L"Description", L"ShortDescription"};
 
@@ -221,13 +222,21 @@ void tick(double dt)
     static double now = 0, next = 0;
     now += dt;
     if (now < next) return;
-    next = now + 0.5;
+    // One look at the loaded skills, by class. Looking up each one by its path (37 times, twice a second, until build 92) took 160 to 316 ms
+    // each time, because a skill that isn't loaded is searched among all objects of the game, and it crashed there after an area change.
+    if (!prof::claim_heavy("skill_texts")) return;
+    next = now + 1.0;
     const bool on = balance::skills_planned();   // also before the game is open for co-op (Dan's choice, 2026-12-29)
     if (!on && g_slots.empty()) return;
     bool changed = false;
-    for (const Entry& e : kSkills)
-        if (UObject* skill = ue::find_object(e.asset))
-            for (const wchar_t* field : kFields) changed |= apply(skill, e, field, on);
+    std::vector<UObject*> loaded;
+    UObjectGlobals::FindAllOf(STR("BP_DataAsset_Skill_C"), loaded);
+    for (UObject* skill : loaded) {
+        const std::string name = skill ? ue::to_utf8(skill->GetName()) : std::string();
+        for (const Entry& e : kSkills)
+            if (name == e.asset)
+                for (const wchar_t* field : kFields) changed |= apply(skill, e, field, on);
+    }
     if (changed) refresh_tree();
     if (apply_pictos(on)) refresh_pictos(on);
 }

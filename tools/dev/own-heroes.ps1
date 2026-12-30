@@ -129,8 +129,10 @@ try {
                 if ($there) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; Write-Host "   The stand-in player joins now." }
             }
             if ($ready) { Save-Picture $dir }
+            # After a crash the game stays open behind a "Fatal Error" window until someone clicks it away.
+            if (Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }) { Start-Sleep 10; break }
         }
-        if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "BAD still open after $TimeoutSec s, closing it"; Stop-Process -Name $proc -Force }
+        if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "BAD still open (crash or timeout), closing it"; Stop-Process -Name $proc -Force }
         Start-Sleep 6   # let Steam notice, and the stand-in finish its file
         if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
         Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 } | ForEach-Object { Copy-Item $_.FullName $dir; Write-Host "BAD the game crashed, crash file copied" }
@@ -147,6 +149,7 @@ try {
             Write-Host "   $(if ($avg -lt 100) { 'OK ' } else { 'BAD' }) distance between $other's body and the real place: $([Math]::Round($avg)) on average, $max at most (100 = 1 meter)"
         } else { Write-Host "   BAD $other was never steered" }
         $jumps = @(& $ev '"ev":"own_jump"')
+        if (& $ev '"ev":"own_placing"') { Write-Host "       $other could not walk somewhere and was placed instead (slides)" }
         Write-Host "       visible jumps: $($jumps.Count)$(if ($jumps) { ' (' + (($jumps | Group-Object { $_.data.why } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ') + ')' })"
         $want = if ($leader) { "Frey" } else { "Lune" }
         $me = @($states | ForEach-Object { $_.data.me } | Where-Object { $_ })
@@ -157,6 +160,8 @@ try {
             $m = $states | ForEach-Object { $_.data } | Measure-Object fps -Average -Minimum
             $mod = $states | ForEach-Object { $_.data } | Measure-Object mod_ms -Average
             Write-Host "       frame rate with both heroes: $([Math]::Round($m.Average)) on average, lowest 5 seconds $($m.Minimum); the mod's share $([Math]::Round($mod.Average, 1)) ms a frame"
+            $slow = ($states | ForEach-Object { $_.data } | Measure-Object slow -Sum).Sum
+            Write-Host "       stutters (frames over 50 ms): $([Math]::Round($slow / $states.Count / 5, 1)) a second (build 92: 2 a second)"
         }
         if ($leader) {
             $joinTs = @(& $ev '"ev":"tr_step",.*"do":"wait_join"') | Select-Object -First 1 | ForEach-Object { $_.ts }
@@ -191,6 +196,7 @@ try {
         } catch { $savesOk = $false; Write-Host "BAD could not check the saves: $($_.Exception.Message). The copy is in $safe" }
     }
 }
+[IO.File]::WriteAllText((Join-Path $batch "restored.txt"), "normal build back: $back`r`nsaves as they were: $savesOk`r`n")
 $zip = "$batch.zip"
 for ($i = 1; $i -le 10; $i++) {
     try { Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force; break }

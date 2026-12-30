@@ -2141,13 +2141,23 @@ std::vector<std::pair<std::string, uint8_t*>> table_rows(UObject* dt, UStruct*& 
 
 std::vector<PassiveRow> passive_rows()
 {
-    static std::vector<std::wstring> paths;   // of the tables; looked up anew each time, since the game may throw one away
+    static std::vector<std::string> known;    // names of the tables; looked up anew each time, since the game may throw one away
     static std::chrono::steady_clock::time_point next{};
     std::vector<UObject*> tables;
-    for (const auto& p : paths) if (UObject* t = ue::find_object(p.c_str())) tables.push_back(t);
+    if (!known.empty())   // by class: a look by path goes through every object of the game and its owners, slow and once a crash (build 92)
+        for (const wchar_t* cls : {STR("DataTable"), STR("CompositeDataTable")}) {
+            std::vector<UObject*> all;
+            UObjectGlobals::FindAllOf(cls, all);
+            for (UObject* t : all)
+                if (t && std::find(known.begin(), known.end(), ue::to_utf8(t->GetName())) != known.end() && std::find(tables.begin(), tables.end(), t) == tables.end()) {
+                    auto** rs = ue::value_ptr<UStruct*>(t, STR("RowStruct"));
+                    if (rs && *rs && ue::struct_member(*rs, STR("BattleBuffs")) && ue::struct_member(*rs, STR("Description"))) tables.push_back(t);
+                }
+        }
     if (tables.empty() && std::chrono::steady_clock::now() >= next) {
         next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        paths.clear();
+        known.clear();
+        std::string names;
         for (const wchar_t* cls : {STR("DataTable"), STR("CompositeDataTable")}) {
             std::vector<UObject*> all;
             UObjectGlobals::FindAllOf(cls, all);
@@ -2156,12 +2166,10 @@ std::vector<PassiveRow> passive_rows()
                 if (!rs || !*rs || std::find(tables.begin(), tables.end(), t) != tables.end()) continue;
                 if (!ue::struct_member(*rs, STR("BattleBuffs")) || !ue::struct_member(*rs, STR("LuminaCost")) || !ue::struct_member(*rs, STR("Description"))) continue;
                 tables.push_back(t);
-                const std::string full = ue::full_name(t);   // "Class /Game/..."
-                paths.push_back(ue::from_utf8(full.substr(full.find(' ') + 1)));
+                known.push_back(ue::to_utf8(t->GetName()));
+                names += (names.empty() ? "" : " ") + ue::full_name(t);
             }
         }
-        std::string names;
-        for (const auto& p : paths) names += (names.empty() ? "" : " ") + ue::to_utf8(p);
         if (!tables.empty()) log().write("passive_tables", JsonObj().add("tables", names));
     }
     std::vector<PassiveRow> out;

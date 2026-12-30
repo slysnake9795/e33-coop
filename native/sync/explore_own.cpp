@@ -31,6 +31,8 @@ struct Body {
     int gait = -1;
     bool in_air = false;
     bool far_ok = true;                  // just taken over: may be put in place at once
+    int no_walk = 0;                     // times in a row that it had to be freed without having walked in between
+    bool placing = false;                // it can't walk here (seen in the camp): put where the player is, frame by frame
     // Measures since the last line in the log
     int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0;
     double off_sum = 0, off_max = 0;
@@ -90,6 +92,23 @@ bool stop_mind(UObject* brain, UObject* controller)
     return brain && l && l.set_string(STR("Reason"), STR("E33Coop")).invoke();
 }
 
+// In the camp a body stood still whatever it was told (build 92): its movement is switched on, and what it was like before goes in the log.
+void wake(Body& b)
+{
+    UObject* cmc = ue::get_object(b.pawn, STR("CharacterMovement"));
+    auto ask = [](UObject* o, const wchar_t* fn) { ue::Call c(o, fn); return o && c && c.invoke() ? (c.out_bool(STR("ReturnValue")) ? 1 : 0) : -1; };
+    game::MoveInfo mi;
+    game::move_info(b.pawn, mi);
+    const float* top = game::pawn_max_walk_speed(b.pawn);
+    log().write("own_wake", JsonObj().add("hero", b.hero).add("mode", mi.move).add("attached", mi.attached).add("active", ask(cmc, STR("IsActive")))
+                                .add("ticks", ask(cmc, STR("IsComponentTickEnabled"))).add("actor_ticks", ask(b.pawn, STR("IsActorTickEnabled")))
+                                .add("input_ignored", ask(b.pawn, STR("IsMoveInputIgnored"))).add("max_walk", top ? static_cast<double>(*top) : -1.0));
+    if (ue::Call c(b.pawn, STR("SetActorTickEnabled")); c) c.set_bool(STR("bEnabled"), true).invoke();
+    if (ue::Call c(cmc, STR("SetComponentTickEnabled")); cmc && c) c.set_bool(STR("bEnabled"), true).invoke();
+    if (ue::Call c(cmc, STR("SetActive")); cmc && c) c.set_bool(STR("bNewActive"), true).set_bool(STR("bReset"), false).invoke();
+    if (mi.move == 0) game::set_movement_mode(b.pawn, 1);   // none -> walking
+}
+
 void take(Body& b, UObject* pawn, uint8_t player)
 {
     b.pawn = pawn;
@@ -102,6 +121,8 @@ void take(Body& b, UObject* pawn, uint8_t player)
     b.gait = -1;
     b.in_air = false;
     b.far_ok = true;
+    b.no_walk = 0;
+    b.placing = false;
     b.check_at = s.now + 1;
     ++b.taken;
     if (UObject* me = game::explore_pawn()) {   // the two never block each other's way
@@ -181,7 +202,8 @@ void steer(Body& b, double dt)
     b.off_max = std::max(b.off_max, off);
     // Ropes, holds, grapple, flying, swimming: the body has no such moves here, it is put where the player is, frame by frame.
     const uint8_t mode = b.last.move;
-    if ((mode >= 4 && mode != proto::kMoveUnknown) || (b.last.flags & proto::kPilotAttached)) {
+    if (own > 100) b.no_walk = 0;
+    if (b.placing || (mode >= 4 && mode != proto::kMoveUnknown) || (b.last.flags & proto::kPilotAttached)) {
         game::teleport_pawn(b.pawn, R.pos, R.yaw);
         ++b.placed;
         b.c.stuck_since = b.c.far_since = b.c.dz_since = -1;
@@ -201,7 +223,14 @@ void steer(Body& b, double dt)
     if (lasts(b.c.dz_since, std::fabs(dz) > 250 && !air, 0.7)) { put(b, R, "height", off); return; }
     double vx = R.vel[0] + kFollowGain * ex, vy = R.vel[1] + kFollowGain * ey;
     double v = std::hypot(vx, vy);
-    if (lasts(b.c.stuck_since, v > 100 && own < 40 && off > 60, 1.2)) { ++b.freed; bump("own_heroes_freed"); put(b, R, "stuck", off); return; }
+    if (lasts(b.c.stuck_since, v > 100 && own < 40 && off > 60, 1.2)) {
+        ++b.freed;
+        bump("own_heroes_freed");
+        put(b, R, "stuck", off);
+        if (++b.no_walk == 1) wake(b);
+        else if (b.no_walk >= 3) { b.placing = true; log().write("own_placing", JsonObj().add("hero", b.hero)); }
+        return;
+    }
     if (!b.c.moving && (rv > 30 || off > 60)) b.c.moving = true;
     else if (b.c.moving && rv < 10 && off < 25) b.c.moving = false;
     const double walk = b.c.speeds_ok ? b.c.speeds.walk : 175, run = b.c.speeds_ok ? b.c.speeds.run : 350, sprint = b.c.speeds_ok ? b.c.speeds.sprint : 720;
@@ -239,11 +268,12 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
         }
         if (!ue::get_bool(b.pawn, STR("bHidden"))) b.hidden_since = -1;
         else if (b.hidden_since < 0) b.hidden_since = s.now;
-        else if (s.now - b.hidden_since > 1.5) {
+        else if (s.now - b.hidden_since > 0.7) {
             b.hidden_since = -1;
             const bool ok = game::set_pawn_visible(b.pawn, true);
             if (ue::Call a(b.pawn, STR("MakeCompanionAppear")); a) a.invoke();
             b.far_ok = true;
+            wake(b);
             bump("own_heroes_shown");
             log().write("own_shown", JsonObj().add("hero", b.hero).add("ok", ok));
         }
