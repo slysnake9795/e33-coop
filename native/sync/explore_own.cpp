@@ -303,7 +303,7 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
 void hide_others(UObject* me)
 {
     if (s.now < next_sweep || !prof::claim_heavy("own_heroes")) return;
-    next_sweep = sweep_all > 0 ? s.now : s.now + 0.5;
+    next_sweep = sweep_all > 0 ? s.now : s.now + 1;
     if (sweep_all > 0) --sweep_all;
     const std::string hero = kFollowers[sweep_at++ % std::size(kFollowers)];
     if (hero == mine) return;   // the game hides that one itself
