@@ -35,6 +35,7 @@ struct Body {
     bool in_air = false;
     bool far_ok = true;                  // just taken over: may be put in place at once
     int no_walk = 0;                     // times in a row that it had to be freed without having walked in between
+    bool was_nav = false;                // walked on the navmesh when it was taken over: given back that way
     bool woken = false;                  // its movement has been switched on since it was taken over
     double slow_since = -1, glide_until = -1, blocked_log_at = 0;   // held up by something on a way the player walked: see steer
     bool placing = false;                // it can't walk here (seen in the camp): put where the player is, frame by frame
@@ -120,39 +121,19 @@ void wake(Body& b)
     if (mi.move == 0) game::set_movement_mode(b.pawn, 1);   // none -> walking
 }
 
-// The body gets the player's own feet: the same height of a step and the same slopes. Bodies were held up for seconds on ground the player
-// had just walked over (build 102: rough ground in Spring Meadows). What else differs goes in the log.
-void same_feet(Body& b, UObject* me)
+// The game walks its followers in "navmesh walking": they can only be where the ground is marked for its own pathfinding, and get stuck for
+// seconds at the edge of that, on ground a player walks over (builds 95 to 103, taken for a slow catch-up). Real walking, like the player's.
+constexpr int kWalking = 1, kNavWalking = 2;
+
+void walk_for_real(Body& b)
 {
-    UObject* mine_ = ue::get_object(me, STR("CharacterMovement"));
-    UObject* its = ue::get_object(b.pawn, STR("CharacterMovement"));
-    if (!mine_ || !its) return;
-    const float* step = ue::value_ptr<float>(mine_, STR("MaxStepHeight"));
-    float* its_step = ue::value_ptr<float>(its, STR("MaxStepHeight"));
-    auto number = [](UObject* o, const wchar_t* fn) { ue::Call c(o, fn); return o && c && c.invoke() ? c.out_double(STR("ReturnValue"), -1) : -1.0; };
-    const double slope = number(mine_, STR("K2_GetWalkableFloorAngle")), its_slope = number(its, STR("K2_GetWalkableFloorAngle"));
-    UObject* capsule = ue::get_object(me, STR("CapsuleComponent"));
-    UObject* its_capsule = ue::get_object(b.pawn, STR("CapsuleComponent"));
-    auto touches = [](UObject* o) {   // per channel: 0 ignores, 1 overlaps, 2 blocks; then its own channel
-        std::string v;
-        for (int ch = 0; ch < 32; ++ch) {
-            ue::Call c(o, STR("GetCollisionResponseToChannel"));
-            v += o && c && c.set_int(STR("Channel"), ch).invoke() ? std::to_string(c.out_int(STR("ReturnValue"), 9)) : std::string("?");
-        }
-        ue::Call c(o, STR("GetCollisionObjectType"));
-        return v + "/" + (o && c && c.invoke() ? std::to_string(c.out_int(STR("ReturnValue"), -1)) : std::string("?"));
-    };
-    log().write("own_feet", JsonObj().add("hero", b.hero).add("step", step ? static_cast<double>(*step) : -1.0).add("its_step", its_step ? static_cast<double>(*its_step) : -1.0)
-                                .add("slope", slope).add("its_slope", its_slope)
-                                .add("radius", number(capsule, STR("GetScaledCapsuleRadius"))).add("its_radius", number(its_capsule, STR("GetScaledCapsuleRadius")))
-                                .add("half", number(capsule, STR("GetScaledCapsuleHalfHeight"))).add("its_half", number(its_capsule, STR("GetScaledCapsuleHalfHeight")))
-                                .add("touches", touches(capsule)).add("its_touches", touches(its_capsule)));
-    if (step && its_step && *step > *its_step) *its_step = *step;
-    if (slope > its_slope && slope < 90)
-        if (ue::Call c(its, STR("SetWalkableFloorAngle")); c && c.param_size(STR("InWalkableFloorAngle")) == 4) {
-            const float v = static_cast<float>(slope);
-            c.set_raw(STR("InWalkableFloorAngle"), &v).invoke();
-        }
+    game::MoveInfo mi;
+    if (!game::move_info(b.pawn, mi) || mi.move != kNavWalking) return;
+    b.was_nav = true;
+    ue::set_int(ue::get_object(b.pawn, STR("CharacterMovement")), STR("DefaultLandMovementMode"), kWalking);   // also after a jump
+    const bool ok = game::set_movement_mode(b.pawn, kWalking);
+    bump("own_heroes_walking");
+    log().write("own_walking", JsonObj().add("hero", b.hero).add("ok", ok));
 }
 
 bool show(Body& b)
@@ -181,7 +162,7 @@ void take(Body& b, UObject* pawn, uint8_t player)
     b.in_air = false;
     b.far_ok = true;
     b.no_walk = 0;
-    b.woken = false;
+    b.woken = b.was_nav = false;
     b.slow_since = b.glide_until = -1;
     b.placing = false;
     b.check_at = s.now + 1;
@@ -189,11 +170,11 @@ void take(Body& b, UObject* pawn, uint8_t player)
     if (UObject* me = game::explore_pawn()) {   // the two never block each other's way
         pass_through(me, pawn, true);
         pass_through(pawn, me, true);
-        same_feet(b, me);
     }
     bump("own_heroes_taken");
     log().write("own_taken", JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("quiet", quiet).add("hidden", ue::get_bool(pawn, STR("bHidden")))
                                  .add("walk", b.c.speeds.walk).add("run", b.c.speeds.run).add("sprint", b.c.speeds.sprint));
+    walk_for_real(b);
     if (hidden.count(b.hero) && shown_hero(game::explore_pawn()) != b.hero) show(b);   // hidden by this file while that player was away
 }
 
@@ -203,6 +184,10 @@ void drop(Body& b, const char* why, bool alive)
     if (!b.pawn) return;
     if (alive) {
         if (b.c.speeds_ok) game::set_pawn_sprint_speed(b.pawn, b.c.speeds.sprint);
+        if (b.was_nav) {
+            ue::set_int(ue::get_object(b.pawn, STR("CharacterMovement")), STR("DefaultLandMovementMode"), kNavWalking);
+            game::set_movement_mode(b.pawn, kNavWalking);
+        }
         if (UObject* me = game::explore_pawn()) { pass_through(me, b.pawn, false); pass_through(b.pawn, me, false); }
         if (ue::Call l(b.brain, STR("RestartLogic")); b.brain && l) l.invoke();
     }
@@ -366,6 +351,7 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
             bump("own_heroes_quieted");
             log().write("own_quieted", JsonObj().add("hero", b.hero).add("ok", ok));
         }
+        walk_for_real(b);
         if (!ue::get_bool(b.pawn, STR("bHidden"))) b.hidden_since = -1;
         else if (b.hidden_since < 0) b.hidden_since = s.now;
         else if (s.now - b.hidden_since > 0.7) {

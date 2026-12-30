@@ -596,11 +596,36 @@ bool keys(const json::Value& st, bool first, double t, std::string& err)
         SendInput(1, &in, sizeof in);
     };
     DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    HWND top = GetForegroundWindow();
+    const DWORD thread = GetWindowThreadProcessId(top, &pid);
     const bool front = pid == GetCurrentProcessId();
+    static double ask_at = 0;
+    static int asks = 0;
+    if (first) { ask_at = 0; asks = 0; }
+    if (!front && !held && t >= ask_at) {   // Windows only lets the program that was used last come to the front: a tap on Alt counts as that
+        ask_at = t + 1;
+        ++asks;
+        HWND mine = nullptr;
+        EnumThreadWindows(GetCurrentThreadId(), [](HWND h, LPARAM lp) -> BOOL {
+            wchar_t cls[64]{};
+            GetClassNameW(h, cls, 64);
+            if (std::wstring(cls) != L"UnrealWindow" || !IsWindowVisible(h)) return TRUE;
+            *reinterpret_cast<HWND*>(lp) = h;
+            return FALSE;
+        }, reinterpret_cast<LPARAM>(&mine));
+        if (mine) {
+            const bool joined = thread && thread != GetCurrentThreadId() && AttachThreadInput(GetCurrentThreadId(), thread, TRUE);
+            keybd_event(VK_MENU, 0, 0, 0);
+            if (IsIconic(mine)) ShowWindow(mine, SW_RESTORE);
+            BringWindowToTop(mine);
+            SetForegroundWindow(mine);
+            keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+            if (joined) AttachThreadInput(GetCurrentThreadId(), thread, FALSE);
+        }
+    }
     if (first) held = false;
     if (!held) {   // the script brings the game to the front: waited for
-        if (!front && t < st["wait"].as_number(25)) return false;
+        if (!front && t < st["wait"].as_number(12)) return false;
         if (front) { where(game::explore_pawn(), from); since = t; w_key(true); held = true; return false; }
         where(game::explore_pawn(), from);
     }
@@ -608,7 +633,7 @@ bool keys(const json::Value& st, bool first, double t, std::string& err)
     if (held) w_key(false);
     P3 p{};
     where(game::explore_pawn(), p);
-    log().write("fl_keys", JsonObj().add("pressed", held).add("still_in_front", front).add("moved", std::round(flat(from, p))).add("leads", explore::is_pilot()));
+    log().write("fl_keys", JsonObj().add("pressed", held).add("still_in_front", front).add("asked", asks).add("moved", std::round(flat(from, p))).add("leads", explore::is_pilot()));
     ++s.counts[flat(from, p) > 150 ? "keys_moved" : "keys_still"];
     held = false;
     return true;
@@ -625,7 +650,12 @@ int count(const std::string& name)
 static bool run_step(const json::Value& st, bool first, double t, float dt, std::string& err)
 {
     const std::string op = st["op"].as_string("");
-    if (first) { s.sample_at = 0; s.known_at = 3; look_up(); }
+    // Not called during a fight or a loading: the bodies are new ones afterwards, and reading an old one crashed the game (build 103 test).
+    static Smooth::Clock::time_point last{};
+    const auto now = Smooth::Clock::now();
+    const bool gap = Smooth::ms(last, now) > 500;
+    last = now;
+    if (first || gap) { s.sample_at = 0; s.known_at = t + 3; look_up(); }
     else if (t >= s.known_at) { s.known_at = t + 3; look_up(); }
     // The game opens its pause menu when its window loses the focus: closed, or nothing moves.
     if (t >= s.sample_at) {

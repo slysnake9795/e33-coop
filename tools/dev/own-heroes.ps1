@@ -12,6 +12,7 @@ param(
     [string]$Stages = "leader,joined",
     [int]$TimeoutSec = 600,
     [int]$PictureEvery = 3,
+    [string]$From = "",      # folder of an earlier run: its recording of the leader's side is used again, only 'joined' runs
     [string]$FakePeer = "",
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -64,6 +65,11 @@ $savesOk = $true
 $peer = $null
 $rec = Join-Path $batch "leader\recording.jsonl"
 $snapshot = Join-Path $safe "joined-snapshot.sav"   # a save: not in the zip either
+if ($From) {
+    $old = Join-Path $From "leader\recording.jsonl"; $oldSave = Join-Path $From "leader\snapshot.sav"
+    if ((Test-Path $old) -and (Test-Path $oldSave)) { $rec = $old; $snapshot = $oldSave; $Stages = "joined"; Write-Host "Only her side this time: your side was recorded in $From" }
+    else { Write-Host "No recording in $From, both sides run." }
+}
 $wait = @{ do = "wait_world"; s = 3; timeout = 150 }
 try {
     Copy-Item $dll $keep
@@ -118,7 +124,7 @@ try {
             Copy-Item $Saves (Join-Path $safe "saves") -Recurse
             $was = Get-Files (Join-Path $safe "saves")
         }
-        $log = $null; $ready = $false; $keyed = $false
+        $log = $null; $ready = $false
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 120) {
             Start-Sleep $PictureEvery
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
@@ -133,11 +139,6 @@ try {
                 if ($there) { $peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; Write-Host "   The stand-in player joins now." }
             }
             if ($ready) { Save-Picture $dir }
-            # Her own W key only counts with the game in front: brought there until the test has pressed it.
-            if (-not $leader -and $ready -and -not $keyed) {
-                try { $keyed = Select-String -Path $log.FullName -Pattern '"ev":"fl_keys"' -Quiet } catch { }
-                if (-not $keyed) { try { $null = (New-Object -ComObject WScript.Shell).AppActivate([int]$game.Id) } catch { } }
-            }
             # After a crash the game stays open behind a "Fatal Error" window until someone clicks it away.
             if (Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }) { Start-Sleep 10; break }
         }
@@ -169,6 +170,7 @@ try {
         Write-Host "       hidden by the mod: $((@(& $ev '"ev":"own_hidden"') | ForEach-Object { $_.data.hero } | Sort-Object -Unique) -join ', ')"
         $jumps = @(& $ev '"ev":"own_jump"')
         $held = @(& $ev '"ev":"own_blocked"')
+        Write-Host "       set to walk like a player: $(@(& $ev '"ev":"own_walking"').Count) times"
         Write-Host "       held up by the ground and carried on: $(($seen | Measure-Object glides -Sum).Sum) times$(if ($held) { ', first at ' + $held[0].data.x + ', ' + $held[0].data.y })"
         if (& $ev '"ev":"own_placing"') { Write-Host "       $other could not walk somewhere and was placed instead (slides)" }
         Write-Host "       visible jumps: $($jumps.Count)$(if ($jumps) { ' (' + (($jumps | Group-Object { $_.data.why } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ') + ')' })"
