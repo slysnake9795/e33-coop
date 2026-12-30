@@ -1303,6 +1303,7 @@ void stains_spent(UObject* hero)
 } // namespace
 
 bool from_burn(HookCtx& ctx) { return frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
+int parry_stance_ap(UObject* hero) { return hero && is(hero, "Maelle") && stance_of(hero) == Defensive ? 1 : 0; }
 void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
 void gift_shell(UObject* hero) { give_shell(hero); }
 void gift_powerful(UObject* hero) { give_status(game::stats(hero), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful"); }
@@ -1541,7 +1542,7 @@ void init(HookBus& bus)
         const bool other = frames.find("BP_LU_") != std::string::npos || frames.find("BP_BattleBuff_") != std::string::npos;   // a picto's or a status's
         log().write("hs_ap_seen", JsonObj().add("skill", g.skill).add("amount", amount).add("reason", reason).add("counted", !other).add("frames", frames), turn());
         if (other) return;
-        g.regained += static_cast<int>(amount);
+        if (frames.rfind("BP_StanceMechanicComponent", 0) != 0) g.regained += static_cast<int>(amount);   // the AP for changing stance isn't the skill's
         if (g.encore && !g.again) { g.again = true; play_again(); }   // while the skill still runs, as with Mayhem
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {

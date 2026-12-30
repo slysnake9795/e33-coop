@@ -44,7 +44,8 @@ Fight g;
 bool g_busy = false;                // inside something this file does itself
 struct Blow { UObject* target; UObject* builder; double had; };
 std::vector<Blow> g_blows;
-std::vector<int64_t> g_parry_gain;  // APGainParry before a status is taken in
+struct Parry { UObject* stats = nullptr; int64_t ap = 0; };
+Parry g_parry;                      // Perilous Parry: its wearer and their AP, while the game gives the AP of a parry
 
 uint32_t turn() { return coop::s.battle.turn; }
 
@@ -199,16 +200,7 @@ double times_for(UObject* hero, std::string& why)
 void init(HookBus& bus)
 {
     using game::path::fn;
-    // Perilous Parry's AP, if the picto raises what a parry gives instead of giving it each time. Its AP given each time: see GainAP.
-    bus.pre(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction*) { g_parry_gain.push_back(ue::get_int(ctx.Context, STR("APGainParry"), 0)); if (g_parry_gain.size() > 64) g_parry_gain.clear(); });
-    bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction* f) {
-        if (g_parry_gain.empty()) return;
-        const int64_t before = g_parry_gain.back(), now = ue::get_int(ctx.Context, STR("APGainParry"), 0);
-        g_parry_gain.pop_back();
-        if (now > before && (balance::skills_on() || balance::skills_planned()) && same(game::char_class(ue::read_param_object(ctx, f, STR("BuffInstance"))), effect_class(kPerilousParry))) {
-            ue::set_int(ctx.Context, STR("APGainParry"), before);
-            log().write("pi_parry_gain", JsonObj().add("hero", game::char_class(ue::component_owner(ctx.Context))).add("game", now).add("now", before));
-        }
+    bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction*) {
         if (g_busy || !on() || !caller(ctx, {kSosShell})) return;   // SOS Shell gives its Shell
         UObject* hero = ue::component_owner(ctx.Context);
         if (!hero || !game::is_player(hero)) return;
@@ -218,13 +210,27 @@ void init(HookBus& bus)
         Busy busy;
         hero_skills::gift_shell(game::find_unit(true, to));
     });
-    bus.pre(fn(game::path::Stats, L"GainAP"), [](HookCtx& ctx, UFunction* f) {
-        if (g_busy || !on() || !caller(ctx, {kPerilousParry})) return;
-        int size = 0;
-        auto* amount = static_cast<int32*>(ue::param_address(ctx, f, STR("Amount"), &size));
-        if (!amount || size != sizeof(int32) || *amount <= 0 || *amount > 20) return;
-        log().write("pi_parry_ap", JsonObj().add("hero", game::char_class(ue::component_owner(ctx.Context))).add("game", static_cast<int64_t>(*amount)), turn());
-        *amount = 0;
+    // Perilous Parry's AP. It comes while the game gives the AP of the parry, by a way no hook sees (build 84: 5 AP, 1 for the parry, then 7), so it is
+    // taken off again once that is over. In Defensive the game gives 1 AP more in the same way: that one stays.
+    bus.pre(fn(game::path::Stats, L"GainAP"), [](HookCtx& ctx, UFunction*) {
+        if (g_busy || !on()) return;
+        FFrame* from = ctx.TheStack.PreviousFrame();
+        UObject* hero = from && ue::short_name(from->Node()) == "OnParrySuccess" ? ue::component_owner(ctx.Context) : nullptr;
+        if (hero && game::is_player(hero) && has(ctx.Context, kPerilousParry)) g_parry = {ctx.Context, std::llround(ue::get_double(ctx.Context, STR("CurrentAP")))};
+    });
+    bus.post(fn(game::path::Stats, L"GainAP"), [](HookCtx& ctx, UFunction* f) {
+        if (g_busy || !g_parry.stats || g_parry.stats != ctx.Context) return;
+        UObject* hero = ue::component_owner(ctx.Context);
+        const int64_t had = g_parry.ap, game_now = std::llround(ue::get_double(ctx.Context, STR("CurrentAP")));
+        g_parry = {};
+        const int64_t right = had + ue::read_param_int(ctx, f, STR("Amount")).value_or(0) + hero_skills::parry_stance_ap(hero);
+        if (game_now > right) {
+            Busy busy;
+            ue::Call c(ctx.Context, STR("SetAP"));
+            if (c) c.set_int(STR("NewAP"), right).invoke();
+        }
+        const int64_t now = std::llround(ue::get_double(ctx.Context, STR("CurrentAP")));
+        log().write("pi_parry_ap", JsonObj().add("hero", game::char_class(hero)).add("before", had).add("game", game_now).add("now", now).add("ok", now <= right), turn());
     });
     bus.post(fn(game::path::Stats, L"GainAP"), [](HookCtx& ctx, UFunction*) {
         if (g_busy || !on()) return;

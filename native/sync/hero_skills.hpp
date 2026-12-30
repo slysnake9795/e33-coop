@@ -18,6 +18,7 @@ void tick();                            // hooks on classes whose path is read f
 
 int parry_count(int& spot);             // Maelle's parry count and place, for the tag on screen; -1: nothing to show
 // The same gifts as those of the skills, for pictos.cpp.
+int parry_stance_ap(RC::Unreal::UObject* hero);   // what the game adds to a parry's AP for Maelle's Defensive stance
 void gift_ap(RC::Unreal::UObject* hero, const char* event);
 void gift_shell(RC::Unreal::UObject* hero);
 void gift_powerful(RC::Unreal::UObject* hero);
