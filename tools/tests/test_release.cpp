@@ -312,7 +312,7 @@ static void test_hero_skills()
     CHECK(omen_plants(kFocusedForetell, true, true, false, false, false) == 2 && omen_plants(kFocusedForetell, true, false, false, false, false) == 1 && omen_plants(kFocusedForetell, false, true, false, false, false) == 0);
     CHECK(omen_plants(kMarkingCard, false, true, true, false, false) == 5 && omen_plants(kMarkingCard, true, true, false, false, false) == 1 && omen_plants(kMarkingCard, true, false, true, false, false) == 1);
     CHECK(omen_plants(kSearingBond, true, true, false, true, false) == 2 && omen_plants(kSearingBond, true, true, false, false, true) == 1 && omen_plants(kSpectralSweep, true, false, false, false, true) == 3 && omen_plants("BadOmen", true, true, false, true, true) == 1);
-    CHECK(twilight_share(0.5) == 0.5 && twilight_share(50) == 0.5 && twilight_share(75) == 0.75 && twilight_share(1.5) == 1 && twilight_share(0) == kTwilightDefault);
+    CHECK(twilight_share(2) == 0.5 && twilight_share(3) == 0.75 && twilight_share(4) == 1 && twilight_share(9) == 1 && twilight_share(0) == kTwilightDefault);
     CHECK(missing_card(0, 0) == "Sun" && missing_card(1, 0) == "Moon" && missing_card(0, 2) == "Sun" && missing_card(1, 1) == "Sun");
 }
 

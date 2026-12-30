@@ -115,7 +115,7 @@ inline constexpr double kOmenHeal = 0.03;                   // share of the ally
 inline constexpr double kOmenDamage = 0.2;                  // more damage for a hit that uses one up
 inline constexpr double kInterventionTimes = 2;             // that much of it for the first one of the ally whom Intervention sent
 inline constexpr int kFocusedPlants = 2, kMarkPlants = 5, kFirePlants = 2, kCritPlants = 3;
-inline constexpr double kTwilightDefault = 0.5, kTwilightMost = 1;   // the allies' share of Sciel's bonus: what the game starts with, and at most
+inline constexpr double kTwilightPerCard = 0.25, kTwilightDefault = 0.5, kTwilightMost = 1;   // the allies' share of Sciel's bonus: per card that went into it, with one Sun and one Moon, and at most
 inline constexpr int kForetellTurns = 99;                   // as the game's own
 inline constexpr int kForetellMost = 10;                    // if the game doesn't say
 
@@ -198,11 +198,10 @@ inline int omen_plants(std::string_view sun_skill, bool skill_hit, bool on_its_t
     return 1;
 }
 
-// The allies' share of Twilight, from the game's own number: 0.5 or 50 both mean half as much again.
-inline double twilight_share(double game)
+// The allies' share of Twilight, from the number of Sun and Moon cards that went into it. Measured on Sciel's own hits (build 89): 2 cards 1.5 times, 4 cards twice, whichever they are.
+inline double twilight_share(int64_t cards)
 {
-    const double v = game > 5 ? game / 100 : game;
-    return std::clamp(v > 0 ? v : kTwilightDefault, 0.0, kTwilightMost);
+    return cards > 0 ? std::min(kTwilightPerCard * static_cast<double>(cards), kTwilightMost) : kTwilightDefault;
 }
 
 // Stains that are in "before" and no longer in "after".

@@ -1119,7 +1119,14 @@ bool in_twilight(UObject* hero)
     return cards(game::stats(hero), kTwilight) > 0 || foretell_field(hero, "CurrentTwilightDuration", 0) > 0;
 }
 
-double twilight_bonus(UObject* hero) { return twilight_share(foretell_field(hero, "CurrentTwilighDamageBonusPercent", 0)); }   // the game's own spelling
+// How many cards went into it: the status keeps that. The mechanic's own CurrentTwilighDamageBonusPercent always reads 0.
+int64_t twilight_cards(UObject* hero)
+{
+    for (const auto& b : game::buffs(game::stats(hero))) if (b.cls == kTwilight) return ue::get_int(b.instance, STR("Multiplier"), 0);
+    return 0;
+}
+
+double twilight_bonus(UObject* hero) { return twilight_share(twilight_cards(hero)); }
 
 int plant(UObject* stats, int n, const char* why)
 {
@@ -1219,7 +1226,7 @@ void show_twilight()
     if (now == g.twilight_shown) return;
     g.twilight_shown = now;
     const double bonus = now ? twilight_bonus(she) : 0;
-    log().write("hs_twilight", JsonObj().add("on", now).add("bonus", bonus).add("game_says", foretell_field(she, "CurrentTwilighDamageBonusPercent", -1)).add("duration", foretell_field(she, "CurrentTwilightDuration", -1)), turn());
+    log().write("hs_twilight", JsonObj().add("on", now).add("bonus", bonus).add("cards", now ? twilight_cards(she) : 0), turn());
     if (now) ui::toast("twilight_start", {std::to_string(std::lround(100 * bonus))}, 5);
 }
 
