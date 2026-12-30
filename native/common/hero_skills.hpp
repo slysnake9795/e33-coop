@@ -140,6 +140,53 @@ inline int omen_after(std::string_view skill, bool sun_given, bool moon_given)
     return skill == kIntervention ? Moon : NoOmen;
 }
 
+// The one of these skills that omen_plants() treats differently, as a number for the other PC. 0: any other.
+inline int omen_skill_id(std::string_view skill)
+{
+    return skill == kFocusedForetell ? 1 : skill == kMarkingCard ? 2 : skill == kSearingBond ? 3 : skill == kSpectralSweep ? 4 : 0;
+}
+inline std::string omen_skill_of(int id)
+{
+    return std::string(id == 1 ? kFocusedForetell : id == 2 ? kMarkingCard : id == 3 ? kSearingBond : id == 4 ? kSpectralSweep : std::string_view{});
+}
+
+// What these effects remember between turns (parry count, taunt, Sun and Moon...) travels with each fighter's own numbers in StateSync, under names
+// that start like this. Only what isn't 0 is sent, sorted by name, after the game's own numbers.
+inline constexpr std::string_view kSharedPrefix = "Coop.";
+inline bool is_shared(std::string_view name) { return name.substr(0, kSharedPrefix.size()) == kSharedPrefix; }
+
+template <class Field>
+std::vector<Field> shared_only(const std::vector<Field>& all)
+{
+    std::vector<Field> out;
+    for (const auto& f : all) if (is_shared(f.name)) out.push_back(f);
+    return out;
+}
+
+template <class Field>
+bool same_shared(const std::vector<Field>& a, const std::vector<Field>& b)
+{
+    const auto x = shared_only(a), y = shared_only(b);
+    return std::equal(x.begin(), x.end(), y.begin(), y.end(), [](const Field& p, const Field& q) { return p.name == q.name && p.value == q.value; });
+}
+
+// The host's state, for a turn that is checked a moment after it began here: what changed here since then stays, the rest is the host's.
+template <class Field>
+void merge_shared(std::vector<Field>& host, const std::vector<Field>& start, const std::vector<Field>& now)
+{
+    auto value = [](const std::vector<Field>& v, const std::string& name) -> int64_t { for (const auto& f : v) if (f.name == name) return f.value; return 0; };
+    std::vector<std::string> names;
+    for (const std::vector<Field>* v : {static_cast<const std::vector<Field>*>(&host), &start, &now})
+        for (const auto& f : *v) if (is_shared(f.name) && std::find(names.begin(), names.end(), f.name) == names.end()) names.push_back(f.name);
+    std::sort(names.begin(), names.end());
+    const std::vector<Field> theirs = shared_only(host);
+    host.erase(std::remove_if(host.begin(), host.end(), [](const Field& f) { return is_shared(f.name); }), host.end());
+    for (const auto& n : names) {
+        const int64_t before = value(start, n), here = value(now, n), v = here != before ? here : value(theirs, n);
+        if (v != 0) host.push_back(Field{n, v});
+    }
+}
+
 // How many Foretell an ally's hit applies to the enemy it hits while the Sun is up. "sun_skill": the skill that brought it.
 inline int omen_plants(std::string_view sun_skill, bool skill_hit, bool on_its_target, bool used_mark, bool fire, bool critical)
 {

@@ -9,6 +9,8 @@
 #include "../hooks/game.hpp"
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
+#include "../common/hero_skills.hpp"
+#include "hero_skills.hpp"
 
 using RC::Unreal::UObject;
 
@@ -58,10 +60,13 @@ bool same_details(const std::vector<proto::BuffState>& a, const std::vector<prot
     return true;
 }
 
+const char* const kForetell = "BP_BattleBuff_Foretell_C";
+
 proto::BuffState buff_state(const game::Buff& b)
 {
     proto::BuffState x{b.cls, b.stacks, b.turns, b.permanent};
     if (UObject* src = game::buff_source(b.instance)) x.source = unit_of(src);
+    if (b.cls == kForetell) return x;   // compared by its number; what its own fields mean isn't known
     for (auto& [name, value] : game::buff_fields(b.instance)) if (x.fields.size() < proto::kMaxBuffFields) x.fields.push_back({name, value});
     return x;
 }
@@ -84,7 +89,7 @@ bool same_mech(const std::vector<proto::MechField>& a, const std::vector<proto::
 // État propre d'un ennemi (phase d'un boss, compteurs d'attaque…) : comparé seulement si les deux côtés l'envoient.
 bool mech_compared(const proto::UnitState& local, const proto::UnitState& host)
 {
-    return host.unit.kind == proto::ActorKind::Hero || (!local.mech.empty() && !host.mech.empty());
+    return host.unit.kind == proto::ActorKind::Hero || (!local.mech.empty() && !host.mech.empty()) || !hero_skills::same_shared(local.mech, host.mech);
 }
 
 // Champs de a absents de b ou de valeur différente (log court).
@@ -292,6 +297,7 @@ proto::StateSync snapshot(uint32_t battle_id, uint32_t turn)
             u.parts = read_parts(c);   // zones de visée libre (D37)
             if (!u.dead) for (auto& [name, value] : game::enemy_shared_fields(c)) u.mech.push_back({name, value});
         }
+        if (!u.dead) for (auto& [name, value] : hero_skills::shared_fields(c)) u.mech.push_back({name, value});   // co-op effects of the skills
         st.units.push_back(std::move(u));
     };
     auto heroes = game::players();
@@ -462,10 +468,16 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host,
             if (c) c.set_int(STR("NewValue"), hu.shield).set_string(STR("DebugReason"), STR("E33Coop resync")).invoke();
             else ue::set_int(st, STR("CurrentShieldPoints"), hu.shield);
         }
-        if (!hu.mech.empty() && mech_compared(*lu, hu) && !same_mech(lu->mech, hu.mech)) {
+        if (mech_compared(*lu, hu) && !same_mech(lu->mech, hu.mech)) {
             const bool hero = hu.unit.kind == proto::ActorKind::Hero;
             std::vector<std::pair<std::string, int64_t>> want;
-            for (auto& f : hu.mech) want.emplace_back(f.name, f.value);
+            for (auto& f : hu.mech) if (!hero_skills::is_shared(f.name)) want.emplace_back(f.name, f.value);
+            if (!hero_skills::same_shared(lu->mech, hu.mech)) {
+                ++r.shared;
+                std::vector<std::pair<std::string, int64_t>> ours;
+                for (auto& f : hero_skills::shared_only(hu.mech)) ours.emplace_back(f.name, f.value);
+                hero_skills::set_shared(ch, ours);
+            }
             int failed = 0;
             // Ennemi : la réparation des PV ne déclenche pas le changement de phase du jeu (il part d'un coup reçu) ; sans
             // ces champs, un boss changeait d'attaques sur un seul PC (Sakapatate ultime, 2 coups d'un côté, 7 de l'autre).
@@ -494,6 +506,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host,
             return b.source.spot == proto::kAutoSpot ? nullptr : game::stats(game::find_unit(b.source.kind == proto::ActorKind::Hero, b.source.spot));
         };
         auto set_fields = [&](UObject* inst, const proto::BuffState& w) {
+            if (w.cls == kForetell) return;   // not sent (buff_state)
             if (w.fields.size() >= proto::kMaxBuffFields) return;   // liste coupée : un champ absent n'est pas forcément à sa valeur par défaut
             std::vector<std::pair<std::string, int64_t>> fields;
             for (auto& f : w.fields) fields.emplace_back(f.name, f.value);
@@ -557,7 +570,7 @@ RepairStats repair(const proto::StateSync& before, const proto::StateSync& host,
 std::string repair_json(const RepairStats& r)
 {
     return JsonObj().add("hp", r.hp).add("ap", r.ap).add("shield", r.shield).add("break", r.breakbar).add("death", r.death)
-        .add("buffs", r.buffs).add("details", r.details).add("mech", r.mech).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("party", r.party).add("initiative", r.initiative).add("failed", r.failed).str();
+        .add("buffs", r.buffs).add("details", r.details).add("mech", r.mech).add("shared", r.shared).add("enemy", r.enemy).add("gradient", r.gradient).add("parts", r.parts).add("party", r.party).add("initiative", r.initiative).add("failed", r.failed).str();
 }
 
 } // namespace e33::sync

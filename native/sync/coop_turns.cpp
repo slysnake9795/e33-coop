@@ -1,6 +1,7 @@
 // Synchro des tours : début de tour hôte / client, vérification d'état, entrées, alignement des tours ennemis (D28), parade en duo (D16).
 #include "coop_internal.hpp"
 #include "../common/duel.hpp"
+#include "../common/hero_skills.hpp"
 
 namespace e33::coop::detail {
 
@@ -335,6 +336,7 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
         }
         // Mécanique propre : écarts d'ici reportés champ par champ.
         for (auto& f : h.mech) {
+            if (hero_skills::is_shared(f.name)) continue;
             const proto::MechField* fa = nullptr;
             const proto::MechField* fc = nullptr;
             for (auto& x : a->mech) if (x.name == f.name) { fa = &x; break; }
@@ -343,6 +345,7 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
             if (h.unit.kind == proto::ActorKind::Hero) f.value += fc->value - fa->value;
             else if (fc->value != fa->value) f.value = fc->value;   // phases et bascules : valeur d'ici, pas une somme
         }
+        hero_skills::merge_shared(h.mech, a->mech, c->mech);   // co-op effects of the skills
         // Zones de visée libre (D37) : zone changée ici pendant l'attente (tir d'ici) -> état d'ici.
         if (a->parts.size() == c->parts.size() && h.parts.size() == c->parts.size())
             for (size_t i = 0; i < h.parts.size(); ++i)
@@ -525,6 +528,7 @@ void client_turn_finish(UObject* actor)
         if (order_off) bump("raw_initiative_diffs");
         if (details_off) bump("raw_buff_detail_diffs");
         bump("repaired_buff_details", r.details);
+        bump("repaired_skill_effects", r.shared);   // co-op effects of the skills (parry count, taunt, Sun and Moon...)
         bump("repaired_enemy_fields", r.enemy);   // état propre des ennemis (phase d'un boss…)
         bump("repaired_parts", r.parts);   // zones de visée libre remises (D37)
         // Différé : réussi si l'état actuel égale l'état de l'hôte décalé des effets d'ici ; on annonce alors le hash de

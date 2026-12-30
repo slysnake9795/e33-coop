@@ -778,7 +778,9 @@ std::vector<Buff> buffs(UObject* st)
     return out;
 }
 
-bool is_helper_buff(const Buff& b) { return b.type == 3 || b.cls.find("Aggregator") != std::string::npos; }
+// Foretell has type 3 too, but it is no helper: Sciel's hits (and the allies', hero_skills.cpp) use it up for damage. Left out of the comparison, a
+// difference between the PCs was never seen nor corrected (logs of 2026-12-29: applied, but in no StateSync).
+bool is_helper_buff(const Buff& b) { return (b.type == 3 && b.cls != "BP_BattleBuff_Foretell_C") || b.cls.find("Aggregator") != std::string::npos; }
 
 bool remove_buff(UObject* st, UObject* instance)
 {

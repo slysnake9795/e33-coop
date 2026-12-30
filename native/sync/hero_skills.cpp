@@ -1331,6 +1331,65 @@ int parry_count(int& spot)
     return spot < 0 ? -1 : g.parries;
 }
 
+// Not on(): also read and set while the state of the fight is being corrected.
+std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
+{
+    std::vector<std::pair<std::string, int64_t>> out;
+    if (!character || g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) return out;   // nothing yet, or left by an earlier fight
+    const int spot = game::spot(character);
+    auto add = [&](const char* name, int64_t v) { if (v) out.emplace_back(name, v); };   // in the order of the names
+    if (game::is_player(character)) {
+        const bool she = is(character, "Sciel");
+        add("Coop.DoubledFor", g.doubled_for == spot);
+        if (she) {
+            add("Coop.Omen", g.omen);
+            add("Coop.OmenSkill", omen_skill_id(g.omen_skill));
+        }
+        if (is(character, "Maelle")) add("Coop.Parries", g.parries);
+        if (she) add("Coop.Sent", g.sent);
+        if (g.taunter == spot) add("Coop.TauntTo", g.taunt_to + 1);
+        return out;
+    }
+    UObject* st = game::stats(character);
+    auto by = [&](const std::map<UObject*, int>& m) { const auto it = m.find(st); return it == m.end() ? 0 : it->second + 1; };
+    add("Coop.CritMark", g.marked.count(st));
+    add("Coop.Exposed", by(g.exposed));
+    add("Coop.OmenTarget", g.omen_targets.count(st));
+    add("Coop.Shot", by(g.shot));
+    return out;
+}
+
+void set_shared(UObject* character, const std::vector<std::pair<std::string, int64_t>>& wanted)
+{
+    if (!character) return;
+    if (g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) { g = {}; g.id = coop::s.battle.id; }
+    auto value = [&](const char* name) { for (const auto& [n, v] : wanted) if (n == name) return static_cast<int>(v); return 0; };
+    const int spot = game::spot(character);
+    if (game::is_player(character)) {
+        if (value("Coop.DoubledFor")) g.doubled_for = spot;
+        else if (g.doubled_for == spot) g.doubled_for = -1;
+        if (is(character, "Sciel")) {
+            g.omen = std::clamp(value("Coop.Omen"), static_cast<int>(NoOmen), static_cast<int>(Moon));
+            if (omen_skill_id(g.omen_skill) != value("Coop.OmenSkill")) g.omen_skill = omen_skill_of(value("Coop.OmenSkill"));
+            g.sent = value("Coop.Sent") != 0;
+        }
+        if (is(character, "Maelle")) g.parries = std::clamp(value("Coop.Parries"), 0, kMaxParries);
+        if (const int to = value("Coop.TauntTo")) {
+            g.taunter = spot;
+            g.taunt_owner = coop::detail::owner_of_spot(spot);
+            g.taunt_to = to - 1;
+        } else if (g.taunter == spot) g.taunter = -1;
+        return;
+    }
+    UObject* st = game::stats(character);
+    auto put = [&](std::set<UObject*>& in, const char* name) { if (value(name)) in.insert(st); else in.erase(st); };
+    auto put_by = [&](std::map<UObject*, int>& in, const char* name) { if (const int v = value(name)) in[st] = v - 1; else in.erase(st); };
+    put(g.marked, "Coop.CritMark");
+    put_by(g.exposed, "Coop.Exposed");
+    put(g.omen_targets, "Coop.OmenTarget");
+    put_by(g.shot, "Coop.Shot");
+}
+
 int taunted_spot() { return on() && g.taunter >= 0 ? keep_target(team(), g.taunt_to, g.taunt_owner, g.taunter) : -1; }
 
 void tick()

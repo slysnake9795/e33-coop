@@ -1,7 +1,9 @@
 // Co-op effects added to the heroes' starting skills (Dan's choices, 2026-12-29). The skills keep everything they do in the game.
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../hooks/hookbus.hpp"
@@ -21,6 +23,11 @@ void gift_shell(RC::Unreal::UObject* hero);
 void gift_powerful(RC::Unreal::UObject* hero);
 void gift_heal(RC::Unreal::UObject* hero, RC::Unreal::UObject* by, double share, const char* event);
 bool from_burn(HookCtx& ctx);           // Burn that takes its damage, not a hit
+
+// What these effects remember about one fighter between turns, for the comparison between the PCs (state.cpp): names that start with "Coop.",
+// only what isn't 0, sorted by name. set_shared: takes over the host's.
+std::vector<std::pair<std::string, int64_t>> shared_fields(RC::Unreal::UObject* character);
+void set_shared(RC::Unreal::UObject* character, const std::vector<std::pair<std::string, int64_t>>& wanted);
 
 int taunted_spot();                     // the hero that a running taunt sends the attacks to, -1: no taunt
 

@@ -257,6 +257,22 @@ static void test_hero_skills()
     CHECK(skill_name("ThunderFall") == kThunderfall && skill_name("Thunderfall") == kThunderfall && skill_name("EarthQuake") == kEarthRising && skill_name("Thunder") == "Thunder" && skill_name("").empty());
     CHECK(stain_effect(kMayhem, {Ice, Ice, Ice, Ice}) && !stain_effect(kMayhem, {Ice, Ice, Ice}) && !stain_effect(kMayhem, {Fire, Fire, Ice, Ice}) && !stain_effect(kMayhem, {}));
     CHECK(!stain_effect(kHealingLight, {Light}) && !stain_effect(kHealingLight, {Ice, Light}) && !stain_effect(kHealingLight, {}));
+    {   // what the effects remember between turns, shared between the PCs
+        struct F { std::string name; int64_t value = 0; };
+        using L = std::vector<F>;
+        auto text = [](const L& v) { std::string s; for (const auto& f : v) s += f.name + "=" + std::to_string(f.value) + " "; return s; };
+        CHECK(is_shared("Coop.Parries") && !is_shared("CurrentPhase") && !is_shared("Coop") && !is_shared(""));
+        CHECK(same_shared(L{{"A", 1}, {"Coop.Omen", 2}}, L{{"A", 5}, {"Coop.Omen", 2}}) && !same_shared(L{{"Coop.Omen", 2}}, L{}) && !same_shared(L{{"Coop.Omen", 2}}, L{{"Coop.Omen", 1}}) && same_shared(L{{"A", 1}}, L{}));
+        L host{{"Own", 7}, {"Coop.Omen", 1}, {"Coop.Parries", 4}};
+        merge_shared(host, L{{"Own", 7}, {"Coop.Parries", 3}}, L{{"Own", 7}, {"Coop.Parries", 3}});   // nothing happened here meanwhile: the host's
+        CHECK(text(host) == "Own=7 Coop.Omen=1 Coop.Parries=4 ");
+        merge_shared(host, L{{"Coop.Parries", 4}}, L{{"Coop.Parries", 5}, {"Coop.Exposed", 2}});   // one more here, and something new
+        CHECK(text(host) == "Own=7 Coop.Exposed=2 Coop.Omen=1 Coop.Parries=5 ");
+        merge_shared(host, L{{"Coop.Omen", 1}, {"Coop.Parries", 5}}, L{{"Coop.Omen", 1}});   // gone here meanwhile
+        CHECK(text(host) == "Own=7 Coop.Exposed=2 Coop.Omen=1 ");
+        for (auto k : {kFocusedForetell, kMarkingCard, kSearingBond, kSpectralSweep}) CHECK(omen_skill_id(k) > 0 && omen_skill_of(omen_skill_id(k)) == k);
+        CHECK(omen_skill_id("BadOmen") == 0 && omen_skill_id("") == 0 && omen_skill_of(0).empty() && omen_skill_of(9).empty());
+    }
     // Lune (0) and Sciel (3) are the second player's (1), Maelle (1) and Gustave (2) the host's (0).
     std::vector<Hero> t = {{0, 1, true, 900}, {1, 0, true, 100}, {2, 0, true, 160}, {3, 1, true, 900}};
     CHECK(taunt_target(t, 1) == 2);
