@@ -1,5 +1,6 @@
 #include "skill_texts.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -219,15 +220,27 @@ void refresh_tree()
 
 void tick(double dt)
 {
-    static double now = 0, next = 0;
+    static double now = 0, next_look = 0, next = 0, busy_until = 0;
+    static UObject* level = nullptr;
+    static bool was_on = false, was_menu = false, was_battle = false;
     now += dt;
-    if (now < next) return;
-    // One look at the loaded skills, by class. Looking up each one by its path (37 times, twice a second, until build 92) took 160 to 316 ms
-    // each time, because a skill that isn't loaded is searched among all objects of the game, and it crashed there after an area change.
-    if (!prof::claim_heavy("skill_texts")) return;
-    next = now + 1.0;
+    if (now < next_look) return;
+    next_look = now + 0.25;
+    UObject* controller = game::controller();
+    if (!controller || game::map_change_in_progress()) { level = nullptr; return; }   // no search while the game throws a level away (it crashed there)
+    // The texts stay in place until the game loads a skill anew: with a level, a fight or a menu. Then one look a second for a few seconds; otherwise
+    // one every 15 s, for what comes another way. (Until build 92 each of 37 skills was looked up by path twice a second: 160 to 316 ms each time.)
     const bool on = balance::skills_planned();   // also before the game is open for co-op (Dan's choice, 2026-12-29)
+    const bool menu = game::pause_menu_visible(), battle = game::in_battle();
+    if (controller != level || on != was_on || menu != was_menu || battle != was_battle) {
+        level = controller; was_on = on; was_menu = menu; was_battle = battle;
+        busy_until = now + 8.0;
+        next = std::min(next, now);
+    }
     if (!on && g_slots.empty()) return;
+    if (now < next) return;
+    if (!prof::claim_heavy("skill_texts")) { next_look = now; return; }
+    next = now + (menu || now < busy_until ? 1.0 : 15.0);
     bool changed = false;
     std::vector<UObject*> loaded;
     UObjectGlobals::FindAllOf(STR("BP_DataAsset_Skill_C"), loaded);
