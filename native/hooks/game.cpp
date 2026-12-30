@@ -2395,9 +2395,27 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
     if (op == "levels") {
         ue::Call c(cd, STR("SetLevel"));
         const int64_t was = ue::get_int(cd, STR("CurrentLevel"), -1);
-        const bool ok = c && was > 0 && c.set_int(STR("NewLevel"), was + 3).invoke();
+        const bool ok = c && was > 0 && c.set_int(STR("NewLevel"), was + 10).invoke();
         info = "level " + std::to_string(was) + " -> " + std::to_string(ue::get_int(cd, STR("CurrentLevel"), -1)) + ", skill points "
              + std::to_string(ue::get_int(ue::get_object(cd, STR("SkillGraphSystem")), STR("SkillPointsFromLeveling"), -1));
+        return ok;
+    }
+    if (op == "learn" || op == "points") {   // learned without a place among the equipped ones (other: the skill's asset); points: at least six to spend
+        UObject* graph = ue::get_object(cd, STR("SkillGraphSystem"));
+        if (!graph) { info = "no skill graph"; return false; }
+        const int64_t have = ue::get_int(graph, STR("SkillPointsFromLeveling"));
+        if (op == "points") {
+            if (have < 6) ue::set_int(graph, STR("SkillPointsFromLeveling"), 6);
+            info = "skill points " + std::to_string(have) + " -> " + std::to_string(ue::get_int(graph, STR("SkillPointsFromLeveling")));
+            return ue::get_int(graph, STR("SkillPointsFromLeveling")) >= 6;
+        }
+        UObject* skill = load_asset(ue::from_utf8(other).c_str());
+        if (!skill) { info = "skill not found: " + other; return false; }
+        ue::set_int(graph, STR("SkillPointsFromLeveling"), have + 10);
+        ue::Call un(graph, STR("TryUnlockSkill"));
+        const bool ok = un && un.set_object(STR("Skill"), skill).invoke() && un.out_bool(STR("Success"));
+        ue::set_int(graph, STR("SkillPointsFromLeveling"), have);   // what it cost is the test's, not the hero's
+        info = ue::short_name(skill) + (ok ? " learned" : " not learned") + ", equipped " + std::to_string(ue::get_object_array(graph, STR("EquippedSkills")).size());
         return ok;
     }
     if (op == "skill_off") {
@@ -2466,6 +2484,32 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
         for (auto& [n, o] : item_instances()) now.insert(lower(n));
         info += "; items that can be worn " + std::to_string(have.size()) + " -> " + std::to_string(now.size());
         return pictos > 2 && now.size() > have.size();
+    }
+    if (op == "report") {   // what a person can change on this hero right now
+        reflect::Leaves leaves;
+        character_build(hero, h, nullptr, nullptr, &leaves);
+        int64_t assigned = 0;
+        std::string names;
+        for (auto& [path, v] : leaves) {
+            if (path.rfind(".AssignedAttributePoints", 0) == 0) assigned += std::atoll(v.c_str());
+            if (path.rfind(".UnlockedSkills", 0) == 0 || path.rfind(".EquippedSkills", 0) == 0) names += (names.empty() ? "" : ", ") + path.substr(1) + "=" + v;
+        }
+        int weapons = 0, pictos = 0;
+        for (auto& [item, o] : item_instances()) {
+            const int k = kind(item);
+            pictos += k == picto;
+            weapons += k == weapon && item.size() > 2 && lower(item).substr(item.size() - 2) == (hero == "Lune" ? "im" : "am");
+        }
+        UObject* graph = ue::get_object(cd, STR("SkillGraphSystem"));
+        std::string about;   // where the game keeps the attribute points, for the log
+        for (const auto& f : function_names(cd, {"attribute"}, 20)) about += (about.empty() ? "" : "; ") + function_signature(cd, f);
+        info = "level " + std::to_string(ue::get_int(cd, STR("CurrentLevel"), -1)) + ", weapons " + std::to_string(weapons) + ", pictos " + std::to_string(pictos)
+             + ", equipped skills " + std::to_string(ue::get_object_array(graph, STR("EquippedSkills")).size()) + ", skill points " + std::to_string(ue::get_int(graph, STR("SkillPointsFromLeveling"), -1))
+             + ", attribute points assigned " + std::to_string(assigned);
+        log().write("tr_build_report", JsonObj().add("hero", hero).add("level", ue::get_int(cd, STR("CurrentLevel"), -1)).add("weapons", weapons).add("pictos", pictos)
+                                           .add("equipped", static_cast<int64_t>(ue::get_object_array(graph, STR("EquippedSkills")).size()))
+                                           .add("skill_points", ue::get_int(graph, STR("SkillPointsFromLeveling"), -1)).add("assigned", assigned).add("skills", names).add("functions", about));
+        return true;
     }
     std::set<std::string> taken;
     for (const auto& n : character_names()) {

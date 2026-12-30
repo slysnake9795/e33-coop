@@ -305,7 +305,7 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
                            std::vector<std::string>& applied, std::string& err);
 // --- Ressources communes (D13) : or, quantités d'objets ("item:<id>"), niveaux d'équipement ("level:<id>") ---
 UObject* inventory_manager();
-// Test only. op: stock (pictos and weapons in the bag), levels (three more), picto, picto_from (the one `other` wears), picto_off, weapon, skill_off.
+// Test only. op: stock (pictos and weapons in the bag), levels (ten more), learn (the skill asset `other`), points, report, picto, picto_from (the one `other` wears), picto_off, weapon, skill_off.
 bool build_test(const std::string& op, const std::string& hero, const std::string& other, std::string& info);
 
 // The game's table of picto and Lumina effects, as loaded now (more than one copy of it may be): the effect's name, its status class

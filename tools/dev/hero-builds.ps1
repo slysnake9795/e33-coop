@@ -1,7 +1,7 @@
 # Each player builds only their own hero (level, pictos, weapon, skills), and only the host picks who has which hero. Tested on one PC.
 #   powershell -ExecutionPolicy Bypass -File hero-builds.ps1 -Build "...\build-NN"
 # Two launches of about 3 minutes, then a person plays:
-#   leader: the game is Dan's side. More pictos and weapons in the bag, both heroes three levels up, beside an expedition flag. A stand-in joins as Lune's
+#   leader: the game is Dan's side. More pictos and weapons in the bag, both heroes ten levels up, seven more skills learned by Lune, beside an expedition flag. A stand-in joins as Lune's
 #           player. Gustave changes his weapon; Lune's picto is taken off and taken by Gustave (both must be undone); Lune goes to the host and back; the
 #           stand-in sends Lune as she was before (accepted) and Gustave (refused); the order of the team changes (nobody loses a hero). Recorded.
 #   joined: the game joins that recording as Lune's player. What the host did arrives; Lune's weapon goes out; Gustave's picto taken off, or taken by Lune,
@@ -56,6 +56,16 @@ function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | Convert
 function Soft($until, $n = 1, $timeout = 40) { @{ do = "wait"; until = $until; is = ">=$n"; timeout = $timeout; soft = $true } }
 function Do-Build($op, $hero, $other = "") { @{ do = "build"; op = $op; character = $hero; other = $other } }
 # What the log of one side says.
+function Show-Bag($log) {
+    $b = @(Select-String -Path $log -Pattern '"ev":"tr_build_report"' | ForEach-Object { $_.Line | ConvertFrom-Json }) | Select-Object -Last 1
+    if (-not $b) { Write-Host "   TEST not known what Lune had to change"; return }
+    $d = $b.data
+    $learned = @("$($d.skills)" -split ', ' | Where-Object { $_ -like 'UnlockedSkills*' }).Count
+    Write-Host "   $(if ($d.weapons -ge 2) { 'OK ' } else { 'TEST' }) Lune has $($d.weapons) weapons to choose from"
+    Write-Host "   $(if ($d.pictos -ge 3) { 'OK ' } else { 'TEST' }) and $($d.pictos) pictos"
+    Write-Host "   $(if ($learned -gt $d.equipped -or $d.skill_points -gt 0) { 'OK ' } else { 'TEST' }) and $learned learned skills, $($d.equipped) of them equipped, $($d.skill_points) skill points"
+    Write-Host "       and is level $($d.level) with $($d.assigned) attribute points spent, so the rest should be free"
+}
 function Show-Leader($log) {
     $ev = { param($p) @(Select-String -Path $log -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
     $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
@@ -105,6 +115,7 @@ function Show-Joined($log, $peerLog) {
     & $say ($team.Count -ge 2 -and -not @($team | Where-Object { -not $_.data.ok }).Count) "the team follows the host's: $($team.Count) times (2 expected: changed there, changed here)"
     # By hand
     if (-not $key) { & $say $false "the part with your hands on it was not reached"; Show-Rest $ev; return }
+    Show-Bag $log
     $seen = @(& $hands '"ev":"tr_build_seen"')
     $kinds = [ordered]@{ "attribute points" = "Attribute"; "skills" = "Skill|CharacterActions"; "Luminas" = "PassiveEffect|Lumina"; "weapon" = "WEAPON"; "pictos" = "PICTO" }
     foreach ($who in "Lune", "Frey") {
@@ -117,6 +128,10 @@ function Show-Joined($log, $peerLog) {
             }
         }
         Write-Host "       you changed on ${name}: $(if ($did.Count) { ($did.Keys | Sort-Object) -join ', ' } else { 'nothing' })"
+        if ($who -eq "Lune") {
+            $not = @("attribute points", "skills", "weapon", "pictos" | Where-Object { -not $did[$_] })
+            if ($not) { Write-Host "       not changed on Lune, so not tested: $($not -join ', ')" }
+        }
         if (-not $did.Count) { continue }
         if ($who -eq "Lune") {
             $sent = @(& $hands '"ev":"coop_build_offer"' | Where-Object { $_.data.names -match 'Lune' })
@@ -167,7 +182,9 @@ try {
         if ($leader) {
             $sc.save = "e33coop-test/REPEAT"
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=0", "-e33seed=1234", "-e33updates=off")
-            $steps += $wait, @{ do = "set_party"; party = @("Frey", "Lune") }, (Do-Build "stock" "Lune"), (Do-Build "levels" "Lune"), (Do-Build "levels" "Frey"),
+            $steps += $wait, @{ do = "set_party"; party = @("Frey", "Lune") }, (Do-Build "stock" "Lune"), (Do-Build "levels" "Lune"), (Do-Build "levels" "Frey")
+            $steps += @("HealingLight", "EarthQuake", "Thunderfall", "Electrify", "ThermalTransfer", "Wildfire", "Mayhem" | ForEach-Object { Do-Build "learn" "Lune" "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" })
+            $steps +=
                 (Do-Build "picto" "Lune"), (Do-Build "picto" "Frey"), @{ do = "build"; op = "reset_attributes"; character = "Lune" }, @{ do = "build"; op = "reset_attributes"; character = "Frey" },
                 @{ do = "to_flag" }, @{ do = "wait"; s = 6 }, $wait
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 8 }
@@ -197,7 +214,7 @@ try {
             $steps += (Do-Build "weapon" "Lune"), (Soft "build_offers_sent"), @{ do = "wait"; s = 3 }
             $steps += (Do-Build "picto_off" "Frey"), (Soft "builds_reverted"), @{ do = "wait"; s = 4 }
             $steps += (Do-Build "picto_from" "Lune" "Frey"), (Soft "build_items_given_back"), @{ do = "wait"; s = 4 }
-            $steps += @{ do = "set_party"; party = @("Frey", "Lune") }, (Soft "parties_applied" 2), @{ do = "to_flag" }, @{ do = "wait"; s = 4 }
+            $steps += @{ do = "set_party"; party = @("Frey", "Lune") }, (Soft "parties_applied" 2), @{ do = "to_flag" }, @{ do = "wait"; s = 4 }, (Do-Build "points" "Lune"), (Do-Build "report" "Lune")
             $steps += @{ do = "wait_key"; watch = @("Lune", "Frey"); timeout = $HandsSec; soft = $true }, @{ do = "wait"; s = 6 }
             $peerArgs = @("host", "--port", "7777", "--replay", $play, "--snapshot", $snapshot, "--paced", "1", "--pilot-rate", "20")
         }
@@ -236,6 +253,7 @@ try {
                 try { $yours = Select-String -Path $log.FullName -Pattern '"ev":"tr_step",.*"do":"wait_key"' -Quiet } catch { }
                 if ($yours) {
                     try { [Console]::Beep(900, 300); [Console]::Beep(1200, 500) } catch { }
+                    Show-Bag $log.FullName
                     Write-Host "   YOUR TURN, as Lune: change her points, skills, pictos and weapon, then try the same on Gustave. Close the menus, then press F9."
                 }
             }
