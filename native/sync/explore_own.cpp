@@ -40,7 +40,7 @@ struct Body {
     double slow_since = -1, glide_until = -1, blocked_log_at = 0;   // held up by something on a way the player walked: see steer
     bool placing = false;                // it can't walk here (seen in the camp): put where the player is, frame by frame
     // Measures since the last line in the log
-    int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0, glides = 0;
+    int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0, glides = 0, navs = 0;
     double off_sum = 0, off_max = 0, top = 0, lag_at = 0;   // top: its fastest speed
 };
 
@@ -125,15 +125,16 @@ void wake(Body& b)
 // seconds at the edge of that, on ground a player walks over (builds 95 to 103, taken for a slow catch-up). Real walking, like the player's.
 constexpr int kWalking = 1, kNavWalking = 2;
 
+// Every frame: the game puts them back on the navmesh within a second (build 104 test).
 void walk_for_real(Body& b)
 {
-    game::MoveInfo mi;
-    if (!game::move_info(b.pawn, mi) || mi.move != kNavWalking) return;
+    UObject* cmc = ue::get_object(b.pawn, STR("CharacterMovement"));
+    const uint8_t* mode = ue::value_ptr<uint8_t>(cmc, STR("MovementMode"));
+    if (!mode || *mode != kNavWalking) return;
+    if (!b.was_nav) ue::set_int(cmc, STR("DefaultLandMovementMode"), kWalking);   // also after a jump
     b.was_nav = true;
-    ue::set_int(ue::get_object(b.pawn, STR("CharacterMovement")), STR("DefaultLandMovementMode"), kWalking);   // also after a jump
-    const bool ok = game::set_movement_mode(b.pawn, kWalking);
-    bump("own_heroes_walking");
-    log().write("own_walking", JsonObj().add("hero", b.hero).add("ok", ok));
+    ++b.navs;
+    game::set_movement_mode(b.pawn, kWalking);
 }
 
 bool show(Body& b)
@@ -247,6 +248,7 @@ void steer(Body& b, double dt)
     if (!game::pawn_state(b.pawn, me)) return;
     const double ex = R.pos[0] - me.pos[0], ey = R.pos[1] - me.pos[1], dz = R.pos[2] - me.pos[2];
     const double off = std::hypot(ex, ey), rv = std::hypot(R.vel[0], R.vel[1]), own = std::hypot(me.vel[0], me.vel[1]);
+    walk_for_real(b);
     ++b.frames;
     b.off_sum += off;
     b.off_max = std::max(b.off_max, off);
@@ -351,7 +353,6 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
             bump("own_heroes_quieted");
             log().write("own_quieted", JsonObj().add("hero", b.hero).add("ok", ok));
         }
-        walk_for_real(b);
         if (!ue::get_bool(b.pawn, STR("bHidden"))) b.hidden_since = -1;
         else if (b.hidden_since < 0) b.hidden_since = s.now;
         else if (s.now - b.hidden_since > 0.7) {
@@ -457,8 +458,8 @@ void log_tick(double dt)
     for (auto& [player, b] : bodies) {
         if (list.size() > 1) list += ",";
         list += JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("steered", b.pawn != nullptr).add("frames", b.frames).add("off", b.frames ? std::round(b.off_sum / b.frames) : -1.0)
-                    .add("off_max", std::round(b.off_max)).add("top_speed", std::round(b.top)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("glides", b.glides).add("taken", b.taken).str();
-        b.frames = b.jumps = b.placed = b.freed = b.taken = b.glides = 0;
+                    .add("off_max", std::round(b.off_max)).add("top_speed", std::round(b.top)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("glides", b.glides).add("navs", b.navs).add("taken", b.taken).str();
+        b.frames = b.jumps = b.placed = b.freed = b.taken = b.glides = b.navs = 0;
         b.off_sum = b.off_max = b.top = 0;
     }
     log().write("own_state", JsonObj().add("me", mine).add("leads", is_pilot()).add("fps", std::round(smooth.frames / all)).add("worst_ms", std::round(smooth.worst * 1000)).add("slow", smooth.slow)

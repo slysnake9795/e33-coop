@@ -86,7 +86,7 @@ try {
             $sc.save = "e33coop-test/REPEAT"
             $sc.enemy_hp = @(@{ turn = 1; pct = 5 })
             $sc.add_heroes = @("Maelle", "Sciel"); $sc.party = @("Frey", "Lune", "Maelle", "Sciel")   # their followers must not be seen
-            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33ownheroes=1", "-e33freewalk=1", "-e33seed=1234", "-e33updates=off")
+            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=1", "-e33seed=1234", "-e33updates=off")
             $steps = @($wait, (Follower "scout" @{ far = 2500 }), (Follower "run"), (Follower "watch" @{ s = 6 }))   # alone: the frame rate to compare with
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 4 }
             $steps += (Follower "run"), (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 14 })
@@ -102,7 +102,7 @@ try {
         } else {
             if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
             $sc.join = $true
-            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33freewalk=1", "-e33updates=off")
+            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=1", "-e33updates=off")
             # She walks by herself: the real W key, a walk of her own and back, standing still, and the lead for a moment. Then she stays where she is.
             $steps = @($wait, (Follower "keys" @{ s = 2 }), (Follower "scout" @{ far = 800 }), (Follower "run"), (Follower "watch" @{ s = 5 }), (Follower "claim"), (Follower "watch" @{ s = 8 }))
             $steps += @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 8 }, (Follower "enemies_on"), (Follower "fight"))   # last: an enemy has to catch her
@@ -171,7 +171,7 @@ try {
         Write-Host "       hidden by the mod: $((@(& $ev '"ev":"own_hidden"') | ForEach-Object { $_.data.hero } | Sort-Object -Unique) -join ', ')"
         $jumps = @(& $ev '"ev":"own_jump"')
         $held = @(& $ev '"ev":"own_blocked"')
-        Write-Host "       set to walk like a player: $(@(& $ev '"ev":"own_walking"').Count) times"
+        Write-Host "       put back on marked ground by the game: $(($seen | Measure-Object navs -Sum).Sum) of $(($seen | Measure-Object frames -Sum).Sum) frames"
         Write-Host "       held up by the ground and carried on: $(($seen | Measure-Object glides -Sum).Sum) times$(if ($held) { ', first at ' + $held[0].data.x + ', ' + $held[0].data.y })"
         if (& $ev '"ev":"own_placing"') { Write-Host "       $other could not walk somewhere and was placed instead (slides)" }
         Write-Host "       visible jumps: $($jumps.Count)$(if ($jumps) { ' (' + (($jumps | Group-Object { $_.data.why } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ') + ')' })"
