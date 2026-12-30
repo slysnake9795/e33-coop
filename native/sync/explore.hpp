@@ -54,7 +54,6 @@ bool enemies_here();          // the world's enemies hunt in this player's game
 bool shared();                // exploration partagée (hôte : un client entré ; client : entré dans la partie)
 void request_pilot();         // demande la main (touche F8, test runner)
 bool narrative_active();      // dialogue ou cinématique en cours ici
-std::string last_touched();   // the last person or thing that this player talked to or used (path in the level)
 bool choice_pending();        // question de dialogue posée ici, sans réponse
 bool sequence_playing();      // séquence de cinématique en cours (OnSequenceStarted … OnSequenceFinished)
 double last_event_age();     // secondes depuis le dernier événement d'exploration (interaction, choix, transition, combat, narration)
