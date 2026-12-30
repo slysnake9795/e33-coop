@@ -1410,7 +1410,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     st = p;
                     st.pilot = stood->pilot; st.chr = stood->chr; st.pawn = stood->pawn;
                 };
-                if (st.level != her.level) { take(her); way.erase(way.begin(), way.end() - 1); log.write("came_along", JsonObj().add("level", her.level)); }
+                if (st.level != her.level || std::hypot(st.x - her.x, st.y - her.y) > 3000) { take(her); way.erase(way.begin(), way.end() - 1); log.write("came_along", JsonObj().add("level", her.level)); }
                 while (way.size() > 1 && now_s() - way.front().first > 1.2 && std::hypot(way.front().second.x - her.x, way.front().second.y - her.y) > 200) {
                     take(way.front().second);
                     way.pop_front();

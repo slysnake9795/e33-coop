@@ -1805,18 +1805,61 @@ void next_step(const char* why)
     g.step_started = false;
 }
 
-// {"do":"wait","until":..,"exit_key":true}: a person plays. F9 puts their hero in front of the closest way out of the area, to walk the last steps.
-void to_exit_on_key(bool first)
+// {"do":"wait","until":..,"exit_key":true}: a person plays. Only to places the game itself says one can stand on (build 109 put Lune beside the level):
+//   F9    loads this area again at its own arrival point beside the way out, the one a player gets who comes in there
+//   Home  beside the closest item lying around, on ground that the game marks as walkable; pressed again: the next one
+bool walkable(const double around[3], double out[3])
 {
-    static bool was = false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    const bool down = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F9) & 0x8000), pressed = down && !was;
-    was = down;
-    UObject* pawn = game::explore_pawn();
-    if ((!first && !pressed) || !pawn || game::in_battle() || game::map_change_in_progress()) return;
-    double me[3]{}, best = 1e18;
-    game::location(pawn, me);
+    UObject* nav = ue::find_object(STR("/Script/NavigationSystem.Default__NavigationSystemV1"));
+    ue::Call c(nav, STR("K2_ProjectPointToNavigation"));
+    auto* at = c ? static_cast<double*>(c.param_ptr(STR("Point"))) : nullptr;
+    auto* ext = c ? static_cast<double*>(c.param_ptr(STR("QueryExtent"))) : nullptr;
+    if (!at || !ext) return false;
+    std::copy(around, around + 3, at);
+    ext[0] = ext[1] = 60; ext[2] = 200;
+    c.set_object(STR("WorldContextObject"), game::controller());
+    if (!c.invoke() || !c.out_bool(STR("ReturnValue"))) return false;
+    const auto* got = static_cast<const double*>(c.param_ptr(STR("ProjectedLocation")));
+    if (!got) return false;
+    std::copy(got, got + 3, out);
+    return true;
+}
+
+void to_next_item(UObject* pawn, const double me[3])
+{
+    static std::vector<std::string> seen;
+    std::vector<std::pair<double, UObject*>> all;
+    for (UObject* o : game::actor_instances(STR("BP_Chest_Regular_C"))) {
+        double p[3]{};
+        if (!game::location(o, p)) continue;
+        const std::string name = ue::short_name(o);
+        const double off = std::hypot(p[0] - me[0], p[1] - me[1]);
+        const bool hidden = ue::get_bool(o, STR("bHidden")), again = std::find(seen.begin(), seen.end(), name) != seen.end();
+        log().write("tr_item", JsonObj().add("name", name).add("off", std::round(off)).add("x", std::round(p[0])).add("y", std::round(p[1])).add("z", std::round(p[2])).add("hidden", hidden).add("seen", again));
+        if (!hidden && !again && off < 12000) all.emplace_back(off, o);
+    }
+    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (auto& [off, o] : all) {
+        double p[3]{};
+        game::location(o, p);
+        seen.push_back(ue::short_name(o));
+        for (int i = 0; i < 16; ++i) {
+            const double a = i * 3.14159265358979 / 4, r = i < 8 ? 150 : 250;
+            const double want[3] = {p[0] + r * std::cos(a), p[1] + r * std::sin(a), p[2]};
+            double g3[3]{};
+            if (!walkable(want, g3) || std::abs(g3[2] - p[2]) > 150) continue;
+            g3[2] += 95;
+            const bool ok = game::teleport_pawn(pawn, g3, std::atan2(p[1] - g3[1], p[0] - g3[0]) * 180.0 / 3.14159265358979);
+            log().write("tr_item_key", JsonObj().add("ok", ok).add("item", seen.back()).add("off", std::round(off)).add("tries", i + 1));
+            return;
+        }
+    }
+    log().write("tr_item_key", JsonObj().add("ok", false).add("items", static_cast<int64_t>(all.size())));
+}
+
+void to_way_out(const double me[3], bool go, bool led)
+{
+    double best = 1e18;
     const auto pts = game::teleport_points();
     const game::TeleportPoint* pick = nullptr;
     for (const auto& t : pts) {
@@ -1824,12 +1867,44 @@ void to_exit_on_key(bool first)
         log().write("tr_way_out", JsonObj().add("name", t.name).add("row", t.row).add("x", std::round(t.box[0])).add("y", std::round(t.box[1])).add("z", std::round(t.box[2])).add("off", std::round(d)));
         if (d < best) { best = d; pick = &t; }
     }
-    if (!pressed || !pick || best < 700) return;
-    const double ux = (me[0] - pick->box[0]) / best, uy = (me[1] - pick->box[1]) / best;
-    const double pos[3] = {pick->box[0] + ux * 700, pick->box[1] + uy * 700, pick->box[2] + 50};
-    const bool ok = game::teleport_pawn(pawn, pos, std::atan2(-uy, -ux) * 180.0 / 3.14159265358979);
-    ++g.metrics["exit_keys"];
-    log().write("tr_exit_key", JsonObj().add("ok", ok).add("point", pick->name).add("off", std::round(best)));
+    if (!pick) return;
+    std::string tag;
+    double beside = 1e18;
+    for (UObject* o : game::actor_instances(STR("BP_jRPG_MapSpawnPoint_C"))) {
+        double p[3]{};
+        const auto* name = ue::value_ptr<RC::Unreal::FName>(o, STR("SpawnPointTag"));
+        if (!name || !game::location(o, p)) continue;
+        const std::string n = ue::to_utf8(name->ToString());
+        const double d = std::hypot(p[0] - pick->box[0], p[1] - pick->box[1]);
+        log().write("tr_spawn_point", JsonObj().add("tag", n).add("x", std::round(p[0])).add("y", std::round(p[1])).add("z", std::round(p[2])).add("from_way_out", std::round(d)));
+        if (n != "None" && d < beside) { beside = d; tag = n; }
+    }
+    if (!go) return;
+    // Not while this player leads or just has: the other game would be told to load the area again too.
+    const bool ok = beside < 6000 && !led && game::change_map(ue::from_utf8(game::current_level()), ue::from_utf8(tag));
+    log().write("tr_exit_key", JsonObj().add("ok", ok).add("tag", tag).add("from_way_out", std::round(beside)).add("led", led));
+}
+
+void person_keys(bool first)
+{
+    static bool was[2]{};
+    static double led_at = -100;
+    if (explore::is_pilot()) led_at = g.t;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    bool hit[2]{};
+    const int keys[2] = {VK_F9, VK_HOME};
+    for (int i = 0; i < 2; ++i) {
+        const bool down = pid == GetCurrentProcessId() && (GetAsyncKeyState(keys[i]) & 0x8000);
+        hit[i] = down && !was[i];
+        was[i] = down;
+    }
+    UObject* pawn = game::explore_pawn();
+    if ((!first && !hit[0] && !hit[1]) || !pawn || game::in_battle() || game::map_change_in_progress()) return;
+    double me[3]{};
+    if (!game::location(pawn, me)) return;
+    if (hit[1]) to_next_item(pawn, me);
+    else to_way_out(me, hit[0], g.t - led_at < 8);
 }
 
 bool world_stable(double need)
@@ -1878,7 +1953,7 @@ void run_explore_step(float dt)
     if (what == "wait") {
         if (st["until"].is_string()) {
             if (satisfies(metric(st["until"].as_string()), expect_string(st["is"]))) { next_step("condition"); return; }
-            if (st["exit_key"].as_bool(false)) to_exit_on_key(first);
+            if (st["exit_key"].as_bool(false)) person_keys(first);
         } else if (g.step_t >= st["s"].as_number(1)) next_step("time");
     } else if (what == "wait_world") {
         if (world_stable(st["s"].as_number(3))) next_step("world ready");

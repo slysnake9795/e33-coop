@@ -6,7 +6,7 @@
 #   joined: the game joins that recording as Lune's player. It must play Lune, walk where she wants (-e33freewalk=1: the real W key, a
 #           walk, standing still, the lead for a moment, brought over when far away), and see Gustave where the leader is.
 # -Hands with -From: only her side, and a person plays her: items, a fight (the recorded one begins when hers does and plays by itself, once), and the
-#   way out of the area (F9 puts her in front of it). A stand-in Gustave walks behind her. The game closes after she left the area, or earlier by hand.
+#   way out of the area (Home puts her beside an item, F9 loads the area at its arrival point beside the way out). A stand-in Gustave walks behind her. The game closes after she left the area, or earlier by hand.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
 # end, also after an error or Ctrl+C (same way as walk-test.ps1). Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
 param(
@@ -146,7 +146,7 @@ try {
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
             if ($log -and -not $ready) {
                 try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"tr_step"' -Quiet } catch { }
-                if ($ready) { Write-Host "   $(if ($Hands) { 'You are Lune now: click into the game and walk. F9 puts you in front of the way out. It closes by itself after you left the area.' } else { 'Running. The game closes by itself at the end.' })" }
+                if ($ready) { Write-Host "   $(if ($Hands) { 'You are Lune now: click into the game and walk. Home key = beside an item, F9 = beside the way out. It closes by itself after you left the area.' } else { 'Running. The game closes by itself at the end.' })" }
             }
             # The stand-in only comes once the walk alone is done.
             if ($leader -and $ready -and -not $peer) {
