@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <set>
@@ -55,6 +56,32 @@ struct S {
     double way_t = 0;
     std::map<std::string, int> score;   // method -> 0 failed, 1 arrived with jumps, 2 clean
 } s;
+
+// How smooth the game runs, by the real clock: one line a second with the frames, the longest one, and the time this file itself took.
+// The same line for standing and walking steps, so the two can be compared.
+struct Smooth {
+    using Clock = std::chrono::steady_clock;
+    static double ms(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); }
+    Clock::time_point since{}, last{};
+    int frames = 0, slow = 0;       // slow: over 50 ms
+    double worst = 0, own = 0, own_worst = 0;
+    void frame(Clock::time_point now, const std::string& what)
+    {
+        const double gap = ms(last, now);
+        if (last == Clock::time_point{} || gap > 2000) { *this = {}; since = last = now; return; }   // after a fight or loading: a new start
+        last = now;
+        ++frames;
+        worst = std::max(worst, gap);
+        if (gap > 50) ++slow;
+        const double all = ms(since, now);
+        if (all < 1000) return;
+        log().write("fl_smooth", JsonObj().add("what", what).add("stage", s.stage).add("fps", std::round(frames * 1000 / all)).add("worst_ms", std::round(worst)).add("slow", slow)
+                                     .add("own_ms", std::round(own * 10) / 10).add("own_worst_ms", std::round(own_worst * 10) / 10));
+        *this = {};
+        since = last = now;
+    }
+    void took(double t_ms) { own += t_ms; own_worst = std::max(own_worst, t_ms); }
+} smooth;
 
 double flat(const P3& a, const P3& b) { return std::hypot(a[0] - b[0], a[1] - b[1]); }
 
@@ -519,7 +546,7 @@ int count(const std::string& name)
     return it == s.counts.end() ? 0 : it->second;
 }
 
-bool step(const json::Value& st, bool first, double t, float dt, std::string& err)
+static bool run_step(const json::Value& st, bool first, double t, float dt, std::string& err)
 {
     const std::string op = st["op"].as_string("");
     if (first) { s.sample_at = 0; s.known_at = 3; look_up(); }
@@ -555,6 +582,15 @@ bool step(const json::Value& st, bool first, double t, float dt, std::string& er
     if (op == "enemies_on") { game::restore_world_enemies(); return true; }
     err = "unknown follower op: " + op;
     return false;
+}
+
+bool step(const json::Value& st, bool first, double t, float dt, std::string& err)
+{
+    const auto from = Smooth::Clock::now();
+    smooth.frame(from, st["op"].as_string(""));
+    const bool over = run_step(st, first, t, dt, err);
+    smooth.took(Smooth::ms(from, Smooth::Clock::now()));
+    return over;
 }
 
 } // namespace e33::testrunner::follower_test
