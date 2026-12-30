@@ -8,7 +8,10 @@
 # -Hands with -From: only her side, and a person plays her: items, a fight (the recorded one begins when hers does and plays by itself, once), and the
 #   way out of the area (Home puts her beside an item, F9 sets off the way out from anywhere). A stand-in Gustave walks behind her. The game closes after she left the area, or earlier by hand.
 # -Hands -Scenes with -From: the same, but for talks and cutscenes. Home puts her beside someone to talk to (nobody around: to the camp, then Home
-#   again), F9 where a cutscene starts. The game closes a moment after one of each is over, or earlier by hand.
+#   again), F9 where a cutscene starts, from any area. The game closes a moment after a cutscene is over, or earlier by hand. Then a second launch by
+#   itself: the leader's side. The stand-in Lune sends what her game sent for that cutscene, and for a talk with the gramophone in an earlier run (-Talk),
+#   and last both touch the gramophone in the same moment.
+# -From latest: the newest run in -Work that has a recording of the leader's side.
 # -Errand: only the leader's side, nothing to press. The stand-in Lune picks up an item 69 m from Gustave, then leaves the area by the way out, with the
 #   messages her game sent in the build 110 test. His game has to get the item and come along to the world map, where Lune doesn't walk freely.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
@@ -23,6 +26,7 @@ param(
     [switch]$Hands,
     [switch]$Scenes,
     [switch]$Errand,
+    [string]$Talk = "",      # recording-client.jsonl with the gramophone talk; empty: the newest one in -Work
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -74,6 +78,11 @@ $savesOk = $true
 $peer = $null
 $rec = Join-Path $batch "leader\recording.jsonl"
 $snapshot = Join-Path $safe "joined-snapshot.sav"   # a save: not in the zip either
+if ($From -eq "latest") {
+    $From = Get-ChildItem $Work -Directory -Filter "*-own" | Where-Object { (Test-Path (Join-Path $_.FullName "leader/recording.jsonl")) -and (Test-Path (Join-Path $_.FullName "leader/snapshot.sav")) } |
+        Sort-Object Name | Select-Object -Last 1 | ForEach-Object { $_.FullName }
+    if (-not $From) { Write-Host "STOP: no earlier run with a recording in $Work"; exit 1 }
+}
 if ($From) {
     $old = Join-Path $From "leader\recording.jsonl"; $oldSave = Join-Path $From "leader\snapshot.sav"
     if ((Test-Path $old) -and (Test-Path $oldSave)) { $rec = $old; $snapshot = $oldSave; $Stages = "joined"; Write-Host "Only her side this time: your side was recorded in $From" }
@@ -85,6 +94,15 @@ if ($Hands) {
     $PictureEvery = [Math]::Max($PictureEvery, 10)   # each picture costs frames
 }
 if ($Errand) { $Stages = "leader" }
+$gramophone = '"dir":"c2h","type":"SceneStart".*BP_Dialogue_Gramophone'
+if ($Hands -and $Scenes) {
+    $Stages = "joined,scenes"
+    if (-not $Talk) {
+        $Talk = Get-ChildItem (Join-Path $Work "*-own/joined/recording-client.jsonl") | Where-Object { Select-String -Path $_.FullName -Pattern $gramophone -Quiet } |
+            Sort-Object FullName | Select-Object -Last 1 | ForEach-Object { $_.FullName }
+    }
+    if (-not $Talk) { Write-Host "No earlier run has the gramophone talk: the second launch only plays the cutscene." }
+}
 $wait = @{ do = "wait_world"; s = 3; timeout = 150 }
 try {
     Copy-Item $dll $keep
@@ -92,7 +110,15 @@ try {
     foreach ($stage in $Stages.Split(",")) {
         $dir = Join-Path $batch $stage
         New-Item -ItemType Directory -Force $dir | Out-Null
-        $leader = $stage -eq "leader"
+        $replay = $stage -eq "scenes"   # the leader's side of what a person started as Lune
+        $leader = $stage -eq "leader" -or $replay
+        if ($replay) {
+            $mine = Join-Path $batch "joined/recording-client.jsonl"
+            $cut = (Test-Path $mine) -and (Select-String -Path $mine -Pattern '"dir":"c2h","type":"SceneStart".*"kind":1' -Quiet)
+            if ((Test-Path $mine) -and (Select-String -Path $mine -Pattern $gramophone -Quiet)) { $Talk = $mine }
+            if (-not $cut) { Write-Host "BAD no cutscene was sent in the first launch, so your side only gets the talk" }
+            if (-not $cut -and -not $Talk) { continue }
+        }
         $sc = [ordered]@{
             name = "own_heroes_$stage"; timeout_s = $TimeoutSec; max_turns = 40; close_pause = $true
             actions = @(@{ type = "attack" }); defense = @("fail"); immortal_heroes = $true; expect = @{ battle_end = "any" }
@@ -119,10 +145,32 @@ try {
                     @{ after_s = 12; at = @(-9104, 11047, -333); interact = "/Game/Levels/SpringMeadows/Level_SpringMeadows_Main_V2.Level_SpringMeadows_Main_V2:PersistentLevel.BP_Chest_Regular3_6" },
                     @{ after_s = 30; at = @(-53605, 14463, 4928); level = "Level_WorldMap_Main_V2"; spawn = "Level.SpawnPoint.WorldMap.SpringMeadowsEntry" })
             }
+            if ($replay) {
+                $hero.Remove("fight_after_still_s"); $hero.circle = 0
+                $camp = @(@{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait)
+                $until = { param($what, $n) @{ do = "wait"; until = $what; is = ">=$n"; timeout = 60; soft = $true } }
+                $over = @(@{ do = "wait_dialogue_end"; timeout = 400 }, @{ do = "wait"; s = 12 }, @{ do = "wait_dialogue_end"; timeout = 400 })
+                $steps = @(@{ do = "wait_join"; players = 1; timeout = 200 }, $wait); $hero.plan = @()
+                if ($Talk) {
+                    $steps += $camp + @((& $until "scenes_received" 1), (& $until "narratives_started" 1)) + $over
+                    $hero.plan += @{ replay = $Talk; part = "talk"; in_level = "Level_Camp_Main"; after_s = 8 }
+                }
+                if ($cut) {
+                    $n = $hero.plan.Count + 1
+                    if ($Talk) { $steps += @{ do = "change_map"; level = "Level_SpringMeadows_Main_V2" }, @{ do = "wait"; s = 5 }, $wait }
+                    $steps += @((& $until "scenes_received" $n), (& $until "narratives_started" $n)) + $over
+                    $hero.plan += @{ replay = $mine; part = "cutscene"; in_level = "Level_SpringMeadows_Main_V2"; after_s = 8 }
+                }
+                if ($Talk) {
+                    if ($cut) { $steps += $camp }
+                    $steps += @(@{ do = "wait"; s = 15 }, @{ do = "interact"; actor = "BP_GPE_Manor_Gramophone_C" }, @{ do = "wait"; s = 3 }) + $over
+                    $hero.plan += @{ replay = $Talk; part = "talk"; in_level = "Level_Camp_Main"; after_s = 5; at_once = $true }
+                }
+            }
             $script = Join-Path $dir "fakeclient.json"
             Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true
                 actions = @(@{ type = "attack" }); defense = @("fail"); own_hero = $hero })
-            $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec, "--save-out", $snapshot)
+            $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $(if ($replay) { Join-Path $dir "recording.jsonl" } else { $rec }), "--save-out", $(if ($replay) { Join-Path $safe "scenes-snapshot.sav" } else { $snapshot }))
         } else {
             if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
             $sc.join = $true
@@ -138,7 +186,7 @@ try {
                 $steps = @($wait, @{ do = "wait"; until = "map_changes_published"; is = ">=1"; timeout = $TimeoutSec - 60; encounter = "$fight"; exit_key = $true }, @{ do = "wait"; s = 2 }, $wait, @{ do = "wait"; s = 6 })   # F9: to the closest way out
                 if ($Scenes) {
                     $keys = { param($what, $n) @{ do = "wait"; until = $what; is = ">=$n"; timeout = $TimeoutSec - 60; encounter = "$fight"; exit_key = $true; keys = "scenes" } }
-                    $steps = @($wait, (& $keys "dialogues_published" 1), (& $keys "scenes_published" 1), @{ do = "wait"; s = 3 }, @{ do = "wait_dialogue_end"; timeout = $TimeoutSec }, @{ do = "wait"; s = 6 })
+                    $steps = @($wait, (& $keys "scenes_published" 1), @{ do = "wait"; s = 3 }, @{ do = "wait_dialogue_end"; timeout = $TimeoutSec }, @{ do = "wait"; s = 6 })
                 }
                 $peerArgs += @("--fight-on-request", "1", "--walk-along", "1")
             }
@@ -166,7 +214,7 @@ try {
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
             if ($log -and -not $ready) {
                 try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"tr_step"' -Quiet } catch { }
-                if ($ready) { Write-Host "   $(if ($Scenes) { 'You are Lune now: click into the game. Home key = someone to talk to, F9 = a cutscene. It closes by itself after one of each, or close it yourself.' } elseif ($Hands) { 'You are Lune now: click into the game and walk. Home key = beside an item, F9 = leave the area. It closes by itself after you left the area.' } else { 'Running. The game closes by itself at the end.' })" }
+                if ($ready) { Write-Host "   $(if ($replay) { 'Running, nothing to press.' } elseif ($Scenes) { 'You are Lune now: click into the game. F9 = a cutscene. It closes by itself after it, then the game starts once more and plays by itself.' } elseif ($Hands) { 'You are Lune now: click into the game and walk. Home key = beside an item, F9 = leave the area. It closes by itself after you left the area.' } else { 'Running. The game closes by itself at the end.' })" }
             }
             # The stand-in only comes once the walk alone is done.
             if ($leader -and $ready -and -not $peer) {
@@ -186,11 +234,34 @@ try {
         if (-not $log) { Write-Host "BAD the mod wrote no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
         $other = if ($leader) { "Lune" } else { "Gustave" }
-        if ($Scenes) {
+        if ($replay) {
+            $began = @(& $ev '"ev":"coop_narrative"' | Where-Object { $_.data.active })
+            $sent = @(& $ev '"ev":"coop_scene_remote"'); $res = @(& $ev '"ev":"coop_scene_sync_result"')
+            $said = @(& $ev '"ev":"coop_dialogue_trigger"'); $played = @(& $ev '"ev":"coop_cinematic_trigger"')
+            $tie = @(& $ev '"ev":"tr_step",.*"do":"interact"') | Select-Object -First 1
+            $near = { param($list, $m) $m -and @($list | Where-Object { $_.ts -ge $m.ts - 1 -and $_.ts -lt $m.ts + 30 }).Count -gt 0 }
+            if ($Talk) {
+                $m = $sent | Where-Object { $_.data.sequence -like "*BP_Dialogue_*" } | Select-Object -First 1
+                Write-Host "   $(if (& $near $said $m) { 'OK ' } else { 'BAD' }) she started a talk: arrived $([bool]$m), the same talk started for Gustave: $([bool](& $near $said $m))"
+            }
+            if ($cut) {
+                $m = $sent | Where-Object { $_.data.sequence -notlike "*BP_Dialogue_*" } | Select-Object -First 1
+                Write-Host "   $(if (& $near $played $m) { 'OK ' } else { 'BAD' }) she started a cutscene: arrived $([bool]$m), it started for Gustave: $([bool](& $near $played $m)) $($played.data.scene | Select-Object -Unique)"
+            }
+            if ($res) { Write-Host "       the mod's own look: $(@($res | Where-Object { $_.data.ok }).Count) of $($res.Count) started here" }
+            Write-Host "       talks and cutscenes seen by Gustave: $($began.Count), brought over to her: $(@(& $ev '"ev":"free_brought"').Count)"
+            if ($Talk -and $tie) {
+                $twice = @($said | Where-Object { $_.ts -ge $tie.ts }).Count
+                $took = @(& $ev '"ev":"coop_pilot_change"' | Where-Object { $_.ts -ge $tie.ts -and $_.data.to -ne 0 }).Count
+                Write-Host "   $(if ($twice -eq 1 -and -not $took) { 'OK ' } else { 'BAD' }) both touched the gramophone at once: the talk started $twice time(s), Gustave kept the lead: $(-not $took)"
+            } elseif ($Talk) { Write-Host "   BAD both touching the gramophone at once was not reached" }
+            $lead = @(& $ev '"ev":"coop_pilot_change"') | Select-Object -Last 1
+            Write-Host "   $(if ($lead -and $lead.data.to -eq 0) { 'OK ' } else { 'BAD' }) Gustave leads again at the end: $([bool]($lead -and $lead.data.to -eq 0))"
+        } elseif ($Scenes) {
             $peerLog = Join-Path $dir "fakepeer.jsonl"
             $told = { param($p) if (Test-Path $peerLog) { @(Select-String -Path $peerLog -Pattern $p).Count } else { "no log" } }
             $talks = @(& $ev '"ev":"coop_dialogue_trigger"'); $cuts = @(& $ev '"ev":"coop_cinematic_trigger"')
-            Write-Host "   $(if ($talks | Where-Object { $_.data.published }) { 'OK ' } else { 'BAD' }) she started a talk while Gustave led: $($talks.Count), told to your game: $(@($talks | Where-Object { $_.data.published }).Count)"
+            Write-Host "   $(if ($talks | Where-Object { $_.data.published }) { 'OK ' } elseif (-not $talks) { '   ' } else { 'BAD' }) she started a talk while Gustave led: $($talks.Count), told to your game: $(@($talks | Where-Object { $_.data.published }).Count)"
             Write-Host "       answers she picked: $(@(& $ev '"ev":"coop_choice"').Count), picks that did not count: $(@(& $ev '"ev":"coop_follower_choice"').Count)"
             Write-Host "   $(if ($cuts | Where-Object { $_.data.published }) { 'OK ' } else { 'BAD' }) she started a cutscene while Gustave led: $($cuts.Count), told to your game: $(@($cuts | Where-Object { $_.data.published }).Count)"
             Write-Host "       talks and cutscenes that arrived at your game: $(& $told '"ev":"recv".*"type":"SceneStart"')"
@@ -237,7 +308,7 @@ try {
             }
         }
         $taken = @(& $ev '"ev":"own_taken"')
-        Write-Host "   $(if ($taken.Count -ge 3 -or $Hands -or ($Errand -and $taken)) { 'OK ' } else { 'BAD' }) $other's body steered by the mod: $($taken.Count) times (start, after the fight, after each area)"
+        Write-Host "   $(if ($taken.Count -ge 3 -or $Hands -or (($Errand -or $replay) -and $taken)) { 'OK ' } else { 'BAD' }) $other's body steered by the mod: $($taken.Count) times (start, after the fight, after each area)"
         $states = @(& $ev '"ev":"own_state"')
         $seen = @($states | ForEach-Object { $_.data.bodies } | Where-Object { $_.frames -gt 0 })
         if ($seen) {
@@ -293,7 +364,7 @@ try {
             $slow = ($states | ForEach-Object { $_.data } | Measure-Object slow -Sum).Sum
             Write-Host "       stutters (frames over 50 ms): $([Math]::Round($slow / $states.Count / 5, 1)) a second (build 92: 2 a second)"
         }
-        if ($leader -and -not $Errand) {
+        if ($leader -and -not $Errand -and -not $replay) {
             $rq = @(& $ev '"ev":"coop_battle_request_received"') | Select-Object -First 1
             Write-Host "   $(if ($rq.data.started) { 'OK ' } else { 'BAD' }) she asked for a fight and it started here: $(if ($rq) { "$($rq.data.started) $($rq.data.why)" } else { 'never asked' })"
             $joinTs = @(& $ev '"ev":"tr_step",.*"do":"wait_join"') | Select-Object -First 1 | ForEach-Object { $_.ts }

@@ -1937,7 +1937,7 @@ void to_next_cutscene(UObject* pawn, const double me[3], bool go)
     for (const auto& z : zones) {
         const double off = std::hypot(z.pos[0] - me[0], z.pos[1] - me[1]);
         const bool scene = z.actions.find("inematic") != std::string::npos || z.actions.find("DA_SEQ") != std::string::npos;
-        if (list) log().write("tr_zone", JsonObj().add("name", z.name).add("scene", scene).add("done", z.done).add("off", std::round(off)).add("actions", z.actions)
+        if (list) log().write("tr_zone", JsonObj().add("name", z.name).add("path", ue::full_name(z.actor)).add("scene", scene).add("done", z.done).add("off", std::round(off)).add("actions", z.actions)
                                            .add("x", std::round(z.pos[0])).add("y", std::round(z.pos[1])).add("z", std::round(z.pos[2]))
                                            .add("half_x", std::round(z.half[0])).add("half_y", std::round(z.half[1])).add("half_z", std::round(z.half[2])));
         if (scene) all.push_back({off, z});
@@ -1952,13 +1952,20 @@ void to_next_cutscene(UObject* pawn, const double me[3], bool go)
         last.clear();
         return;
     }
-    // Those that haven't played in this save first: the others only start when they may play again.
-    std::sort(all.begin(), all.end(), [](const Place& a, const Place& b) { return a.z.done != b.z.done ? b.z.done : a.off < b.off; });
+    // The jar quest first: short, and no fight comes after it. Then the others without a fight, the closest first.
+    const auto rank = [](const Place& p) { return p.z.actions.find("JarQuest") != std::string::npos ? 0 : p.z.actions.find("TriggerBattle") == std::string::npos ? 1 : 2; };
+    std::sort(all.begin(), all.end(), [&](const Place& a, const Place& b) { return rank(a) != rank(b) ? rank(a) < rank(b) : a.off < b.off; });
     for (const auto& p : all) {
         if (std::find(seen.begin(), seen.end(), p.z.name) != seen.end()) continue;
         seen.push_back(p.z.name);
         double g3[3]{};
-        if (!walkable(p.z.pos, g3, std::max(200.0, p.z.half[2]))) { log().write("tr_scene_key", JsonObj().add("ok", false).add("how", "no ground").add("zone", p.z.name)); continue; }
+        if (!walkable(p.z.pos, g3, std::max(200.0, p.z.half[2]))) {   // that part of the level isn't loaded: started from here
+            ue::Call c(p.z.actor, STR("TryExecuteGameActionOnOverlap"));
+            const bool ok = c && c.invoke();
+            log().write("tr_scene_key", JsonObj().add("ok", ok).add("how", "no ground, told").add("zone", p.z.name).add("actions", p.z.actions));
+            say("TEST: told the game to start a cutscene. Nothing? Press F9 for the next one");
+            return;
+        }
         g3[2] += 95;
         const bool ok = game::teleport_pawn(pawn, g3, 0);
         last = p.z.name;
@@ -1966,8 +1973,11 @@ void to_next_cutscene(UObject* pawn, const double me[3], bool go)
         say("TEST: put you where a cutscene starts. Nothing? Press F9 again");
         return;
     }
-    log().write("tr_scene_key", JsonObj().add("ok", false).add("how", "none left").add("zones", static_cast<int64_t>(zones.size())).add("scenes", static_cast<int64_t>(all.size())));
-    say("TEST: no cutscene left in this area");
+    seen.clear();
+    const bool meadows = game::current_level() == "Level_SpringMeadows_Main_V2";
+    const bool ok = !meadows && game::change_map(L"Level_SpringMeadows_Main_V2", L"");
+    log().write("tr_scene_key", JsonObj().add("ok", ok).add("how", meadows ? "none left" : "to Spring Meadows").add("zones", static_cast<int64_t>(zones.size())).add("scenes", static_cast<int64_t>(all.size())));
+    say(meadows ? "TEST: that was the last cutscene, F9 starts over" : "TEST: no cutscene in this area, going to Spring Meadows. Press F9 again there");
 }
 
 void person_keys(bool first, bool scenes)
@@ -2036,7 +2046,9 @@ void run_explore_step(float dt)
     static double pause_look = 0;
     if (g.sc.close_pause && (pause_look += dt) >= 0.25) {
         pause_look = 0;
-        if (game::pause_menu_visible()) {
+        DWORD front = 0;   // a person plays ("exit_key") and has the game in front: their own Escape (build 116 test: it closed again at once)
+        GetWindowThreadProcessId(GetForegroundWindow(), &front);
+        if (!(st["exit_key"].as_bool(false) && front == GetCurrentProcessId()) && game::pause_menu_visible()) {
             ue::Call c(ue::get_object(game::controller(), STR("PauseMenuWidget")), STR("OnResumeClicked"));
             if (c) c.invoke();
             log().write("tr_pause_closed", JsonObj());

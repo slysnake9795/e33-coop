@@ -236,6 +236,50 @@ proto::Defense defense_of(const std::string& d, bool jumpable)
     return proto::Defense::Fail;
 }
 
+struct RecLine { std::string dir; proto::Message msg; double t = 0; };
+
+// What a player's game sent for the first talk or cutscene they started: from taking the lead to giving it back.
+struct ScenePart { std::vector<RecLine> lines; std::string name; double x = 0, y = 0, z = 0; };
+
+std::string load_scene_part(const std::string& path, bool cutscene, ScenePart& out)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return "cannot open " + path;
+    const proto::NarrativeKind want = cutscene ? proto::NarrativeKind::Cinematic : proto::NarrativeKind::Dialogue;
+    std::string line, err;
+    std::vector<RecLine> lines;
+    int player = -1;
+    double lead_at = -1;   // the lead as this player's game asked for it
+    bool found = false;
+    while (std::getline(f, line)) {
+        json::Value v;
+        if (line.empty() || !json::parse(line, v, err) || v["dir"].as_string() != "c2h") continue;
+        auto bytes = from_hex(v["hex"].as_string());
+        wire::Reader r(bytes.data(), bytes.size());
+        auto m = proto::decode(r, err);
+        if (!m) continue;   // the last line may be cut
+        const double t = v["t"].as_number(0);
+        const auto* pr = std::get_if<proto::PilotRequest>(&*m);
+        if (pr && pr->player != 0 && !found) { lines.clear(); player = pr->player; lead_at = t; }
+        if (const auto* ss = std::get_if<proto::SceneStart>(&*m); ss && ss->kind == want && !found && lead_at >= 0) {
+            found = true;
+            out.name = ss->scene.empty() || ss->scene == "None" ? ss->sequence : ss->scene;
+            out.x = ss->x; out.y = ss->y; out.z = ss->z;
+        }
+        const bool keep = pr || std::holds_alternative<proto::WorldInteract>(*m) || std::holds_alternative<proto::SceneStart>(*m) || std::holds_alternative<proto::NarrativeState>(*m) ||
+                          std::holds_alternative<proto::DialogueChoice>(*m) || std::holds_alternative<proto::SceneSkip>(*m) || std::holds_alternative<proto::FlagSet>(*m);
+        if (lead_at >= 0 && keep) lines.push_back({"c2h", std::move(*m), t - lead_at});
+        if (lead_at >= 0 && pr && pr->player != player) {
+            if (found) break;
+            lines.clear(); lead_at = -1;
+        }
+    }
+    if (!found) return std::string("no ") + (cutscene ? "cutscene" : "talk") + " in " + path;
+    if (!std::holds_alternative<proto::PilotRequest>(lines.back().msg)) lines.push_back({"c2h", proto::PilotRequest{0}, lines.back().t + 3});   // the game was closed before that
+    out.lines = std::move(lines);
+    return "";
+}
+
 int run_client(const Args& a, JsonLog& log, Recorder& rec)
 {
     std::string err;
@@ -307,8 +351,20 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     //   "own_hero": {..., "plan": [{"after_s":15,"at":[x,y,z],"interact":"<actor path>"}, {"after_s":30,"at":[..],"level":"..","spawn":".."}]}
     //                                       things she does by herself, one after the other, counted from joining: she stands at that place, takes the
     //                                       lead and picks up that item or leaves the area, and gives the lead back as the mod does.
+    //   or {"replay":"<recording-client.jsonl>","part":"talk"|"cutscene","in_level":"..","after_s":8}   what a real game sent when a person started the
+    //                                       first one of that kind, at the same pace and from the same place, once the host has been in that level so long.
     const json::Value& plan = oh["plan"];
     size_t plan_at = 0, bag_asks = 0;
+    std::vector<ScenePart> parts(plan.is_array() ? plan.size() : 0);
+    for (size_t i = 0; i < parts.size(); ++i) {
+        if (!plan[i]["replay"].is_string()) continue;
+        const std::string why = load_scene_part(plan[i]["replay"].as_string(), plan[i]["part"].as_string("talk") == "cutscene", parts[i]);
+        log.write("plan_part", JsonObj().add("step", static_cast<int64_t>(i)).add("messages", static_cast<int64_t>(parts[i].lines.size())).add("scene", parts[i].name).add("error", why));
+        if (!why.empty()) { std::fprintf(stderr, "plan step %zu: %s\n", i, why.c_str()); return 1; }
+    }
+    //                                       "at_once":true: she waits there until the host touches something, and does hers in the same moment.
+    double level_since = 0, host_interact_at = -1;
+    std::string level_was;
     double plan_t = 0, plan_acted = 0;
     std::optional<proto::PilotState> last_host_state;
     proto::PilotState pilot_base;
@@ -870,6 +926,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             } else if (std::get_if<proto::MapChange>(&m)) {
                 ++counts["map_changes"];
             } else if (std::get_if<proto::WorldInteract>(&m)) {
+                host_interact_at = now_s();
                 ++counts["interactions"];
             } else if (std::get_if<proto::DialogueChoice>(&m)) {
                 ++counts["choices"];
@@ -988,7 +1045,27 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 oh_x += dx / d * sp * step; oh_y += dy / d * sp * step;
                 st.vx = dx / d * sp; st.vy = dy / d * sp; st.yaw = std::atan2(dy, dx) * 57.29578;
             } else st.vx = st.vy = 0;
-            if (plan.is_array() && plan_at < plan.size() && t_now - joined_at >= plan[plan_at]["after_s"].as_number(0)) {
+            if (st.level != level_was || level_since == 0) { level_was = st.level; level_since = t_now; }
+            if (plan.is_array() && plan_at < plan.size() && plan[plan_at]["replay"].is_string()) {
+                const ScenePart& part = parts[plan_at];
+                if (st.level == plan[plan_at]["in_level"].as_string("") && (plan_t > 0 || t_now - level_since >= plan[plan_at]["after_s"].as_number(5))) {
+                    const bool at_once = plan[plan_at]["at_once"].as_bool(false);
+                    if (plan_t == 0) { plan_t = t_now; plan_acted = 0; if (at_once) log.write("plan_waits", JsonObj().add("step", static_cast<int64_t>(plan_at))); }
+                    if (at_once && plan_acted == 0) { if (host_interact_at > plan_t) plan_t = host_interact_at - 2.0; else plan_t = std::max(plan_t, t_now - 1.0); }
+                    oh_x = part.x; oh_y = part.y; st.z = part.z; st.vx = st.vy = st.vz = 0; st.move = 1;
+                    size_t next = static_cast<size_t>(plan_acted);
+                    while (next < part.lines.size() && t_now - plan_t - 2.0 >= part.lines[next].t) {   // 2 s: she is seen there first
+                        lp->send(part.lines[next].msg);
+                        log.write("plan_sent", JsonObj().add("step", static_cast<int64_t>(plan_at)).add("type", proto::type_name(proto::type_of(part.lines[next].msg))).add("t", part.lines[next].t));
+                        ++next;
+                    }
+                    plan_acted = static_cast<double>(next);
+                    if (next >= part.lines.size()) {
+                        log.write("plan_lead_back", JsonObj().add("step", static_cast<int64_t>(plan_at)));
+                        ++plan_at; plan_t = plan_acted = 0; level_since = t_now;
+                    }
+                }
+            } else if (plan.is_array() && plan_at < plan.size() && t_now - joined_at >= plan[plan_at]["after_s"].as_number(0)) {
                 const json::Value& todo = plan[plan_at];
                 const auto ask_bag = [&] { lp->send(proto::WorldLeavesRequest{static_cast<uint32_t>(++bag_asks), {"inventory2", "gold"}}); };   // what the host's bag holds
                 if (plan_t == 0) { plan_t = t_now; ask_bag(); }
@@ -1075,7 +1152,6 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
 
 // --- Faux hôte (rejeu) -------------------------------------------------------------------------
 
-struct RecLine { std::string dir; proto::Message msg; double t = 0; };
 
 // Champs qui doivent être identiques entre un message client enregistré et celui du client rejoué
 // (sinon l'hôte enregistré a appliqué autre chose : le rejeu ne compare plus la même partie).
