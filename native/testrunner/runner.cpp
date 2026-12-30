@@ -144,7 +144,8 @@ struct Scenario {
     // "source": "H0"}]; "stance": 3 and "parries": 10 for Maelle; "cards": ["Sun", "Moon"] for Sciel; "hp": {"Lune": 30} % of the health;
     // "down": "Sciel"; "raise": true: the fallen rise first; "break": 0: that enemy's bar is full, and it may break in spite of break_after;
     // "kill": 1: that enemy has 1 HP left and isn't healed. "then": what counts on every enemy turn until that hero's next turn: {"target": "Lune",
-    // "defend": {"Maelle": ["parry", "fail"], "all": ["dodge"]} (one word per enemy turn), "stance": 1, "hp": {…}}.
+    // "defend": {"Maelle": ["parry", "fail"], "all": ["dodge"]} (one word per enemy turn), "stance": 1, "hp": {…}, "shields": {"Maelle": 0},
+    // "ap": 5 for all heroes}. Beside the heroes, "start": the same for the enemy turns before any "then".
     json::Value prep;
     json::Value done;                     // {"Maelle": 7}: the test is over when each of these begins one turn more than that
     std::map<std::string, int> items;     // {"Consumable_Health_Level0": 3}: in the bag before the fight
@@ -1107,9 +1108,21 @@ void apply_prep(UObject* actor, bool counter)
     if (!g.sc.prep.is_object() || counter) return;
     game::ModCall mod;
     if (!game::is_player(actor)) {
+        if (!g.then.is_object() && g.sc.prep["start"].is_object()) g.then = g.sc.prep["start"];
         ++g.then_turns;
         if (g.then["stance"].is_number()) prep_stance(static_cast<int>(g.then["stance"].as_int()));
         prep_health(g.then["hp"]);
+        for (UObject* h : game::players()) {
+            if (game::is_dead_fast(h)) continue;
+            if (g.then["ap"].is_number()) {
+                ue::Call c(game::stats(h), STR("SetAP"));
+                if (c) c.set_int(STR("NewAP"), g.then["ap"].as_int()).invoke();
+            }
+            if (const json::Value& n = g.then["shields"][game::hardcoded_name(h)]; n.is_number()) {
+                ue::Call c(game::stats(h), STR("SetCurrentShieldPoints"));
+                if (c) c.set_int(STR("NewValue"), n.as_int()).set_string(STR("DebugReason"), STR("E33Coop test")).invoke();
+            }
+        }
         return;
     }
     const std::string hero = game::hardcoded_name(actor);
