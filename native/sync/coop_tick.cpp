@@ -267,7 +267,9 @@ void tick(double dt)
     // l'hôte) et ceux de l'hôte deviennent passifs. Vu le 2026-10-25 : le pion suiveur de l'hôte touchait un monstre
     // que le client n'avait pas touché -> combat imposé. Ennemis rendus au jeu dès que ce joueur redevient meneur.
     {
-        const bool lead_here = explore::shared() && explore::enemies_here();
+        // Free walking: the host has just announced a fight. No other enemy may catch this player on the way into it.
+        const bool called = s.role == Role::Client && explore::free_walking() && s.early_start && s.now - s.early_start_at < 20.0 && !game::in_battle();
+        const bool lead_here = explore::shared() && explore::enemies_here() && !called;
         const bool want_passive = s.role == Role::Client ? !lead_here : (explore::shared() && !explore::enemies_here());
         static bool was_passive = false;
         if (!want_passive && was_passive && game::explore_pawn() && !game::map_change_in_progress()) {
@@ -275,7 +277,10 @@ void tick(double dt)
             const int n = game::restore_world_enemies();
             log().write("coop_world_enemies_restored", JsonObj().add("count", n).add("pilot", explore::is_pilot()));
         }
-        if (static double next_passive = 0; want_passive && s.now >= next_passive && prof::claim_heavy("passive_enemies")) {
+        static bool was_called = false;
+        const bool at_once = called && !was_called;
+        was_called = called;
+        if (static double next_passive = 0; want_passive && (s.now >= next_passive || at_once) && prof::claim_heavy("passive_enemies")) {
             next_passive = s.now + 3.0;
             prof::Scope p("passive_enemies");
             if (game::explore_pawn() && !game::in_battle() && !game::map_change_in_progress()) {
@@ -284,6 +289,18 @@ void tick(double dt)
                 static int last_n = -1;
                 if (n != last_n) { last_n = n; log().write("coop_world_enemies_passive", JsonObj().add("count", n).add("pilot", explore::is_pilot())); }
             }
+        }
+    }
+    // Free walking: a fight that began here and that the host never announced (it was in a menu or in another fight, or doesn't have that enemy).
+    // It would be played alone, and the two games would no longer be the same: the host's game is asked for again.
+    if (s.lone_battle_at >= 0) {
+        const double t = s.now - s.lone_battle_at;
+        if (s.battle.active || s.pending_start || s.early_start_at > s.lone_battle_at || (t > 8.0 && !game::in_battle())) s.lone_battle_at = -1;
+        else if (t > 15.0) {
+            s.lone_battle_at = -1;
+            bump("lone_battles");
+            log().write("coop_lone_battle", JsonObj().add("s", t));
+            publish(proto::ResyncRequest{"fight the host did not start"});
         }
     }
     // Rappel des touches du mod tant que le menu pause est ouvert.

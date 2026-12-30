@@ -639,6 +639,42 @@ bool keys(const json::Value& st, bool first, double t, std::string& err)
     return true;
 }
 
+// Free walking: put near the closest enemy, then only that enemy and this player's own steps. The enemy has to start the fight itself.
+bool fight(const json::Value& st, bool first, double t, std::string& err)
+{
+    static std::string name;
+    UObject* me = game::explore_pawn();
+    P3 p{}, e{};
+    if (!where(me, p)) return false;
+    static double look = 0;
+    static P3 at{};
+    if (first) {
+        UObject* enemy = game::find_world_enemy("");
+        if (!enemy || !where(enemy, e)) { err = "fight: no enemy in this level"; return false; }
+        name = ue::short_name(enemy);
+        const double d = std::max(1.0, flat(p, e)), away = std::min(d, st["from"].as_number(500));
+        const double to[3] = {e[0] + (p[0] - e[0]) / d * away, e[1] + (p[1] - e[1]) / d * away, e[2] + 60};
+        log().write("fl_fight", JsonObj().add("enemy", name).add("off", std::round(d)).add("leads", explore::is_pilot()).add("awake", explore::enemies_here())
+                                    .add("detects", ue::get_bool(enemy, STR("EnableDetection"))));
+        if (d > away) game::teleport_pawn(me, to, std::atan2(e[1] - p[1], e[0] - p[0]) * 180 / kPi);
+        at = e;
+        look = 1;
+        return false;
+    }
+    if (t >= look) {   // it walks: where is it now
+        look = t + 0.5;
+        UObject* enemy = game::find_world_enemy(name);
+        if (enemy) where(enemy, at);
+        log().write("fl_fight_near", JsonObj().add("off", std::round(flat(p, at))).add("up", std::round(at[2] - p[2])));
+    }
+    if (t > st["max_s"].as_number(25)) { log().write("fl_fight_none", JsonObj().add("off", std::round(flat(p, at)))); return true; }
+    if (t > 1) {
+        const double dx = at[0] - p[0], dy = at[1] - p[1], d = std::max(1.0, std::hypot(dx, dy));
+        game::move_pawn(me, dx / d, dy / d, 1.0);
+    }
+    return false;
+}
+
 } // namespace
 
 int count(const std::string& name)
@@ -672,6 +708,7 @@ static bool run_step(const json::Value& st, bool first, double t, float dt, std:
     if (op == "run") return run(st, first, t, err);
     if (op == "play") return play(st, first, t);
     if (op == "keys") return keys(st, first, t, err);
+    if (op == "fight") return fight(st, first, t, err);
     if (op == "claim") {   // free walking: takes the lead as a scene would, and gives it back by itself
         log().write("fl_claim", JsonObj().add("led_before", explore::is_pilot()).add("ok", explore::claim_lead("test")));
         return true;

@@ -466,7 +466,8 @@ bool come_for_scene();                              // true: just brought to the
 void free_tick();
 void lead_tick();
 void lead_kept();                                   // F8: the lead is taken for good
-uint8_t settled_leader();                           // whose enemies are awake
+uint8_t settled_leader();                           // whose ways out of the area work
+bool hunted();                                      // enemies are awake in this game
 }
 void max_speed_restore(UObject* pawn);
 void sprint_start(UObject* pawn);

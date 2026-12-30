@@ -242,6 +242,7 @@ void back_to_neutral(const char* why)
     s.start_state.reset();
     duel_reset();
     s.early_start_at = -1;
+    s.lone_battle_at = -1;
     s.world_ready_s = 0;
     s.next_trigger_try = 0;
     s.imposing = false;

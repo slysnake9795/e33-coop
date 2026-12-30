@@ -85,7 +85,7 @@ void map_tick()
     // MapChange (sinon : passage par une autre sortie que le pilote, ou second déclenchement de la même pendant le
     // chargement). Rendues quand il redevient pilote. Une fois par niveau (FindAllOf parcourt tous les objets).
     {
-        const bool want_off = zone_fix() && sharing() && !enemies_here();
+        const bool want_off = zone_fix() && sharing() && own::settled_leader() != s.me;
         if (!in && world_ready()) {
             const std::string lvl = game::current_level();
             // Reprise toutes les 10 s (seule tâche lourde de son image) : parties de niveau chargées ensuite.

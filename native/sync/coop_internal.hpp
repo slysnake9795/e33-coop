@@ -316,6 +316,7 @@ struct State {
     double early_start_at = -1;
     std::optional<proto::StateSync> start_state;           // client: the host's turn 1 state of the last fight, reused for the pictos when that fight is retried
     double battle_request_at = -1e9;   // client meneur : dernière demande de combat envoyée à l'hôte (D34)
+    double lone_battle_at = -1;        // free walking, client: a fight began here that the host hasn't announced
     double world_ready_s = 0;
     double next_trigger_try = 0;
     double action_delay_s = 1.5;                           // délai minimal (depuis le début du tour) avant d'exécuter l'action d'un héros d'un autre joueur

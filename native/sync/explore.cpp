@@ -465,7 +465,9 @@ bool is_pilot() { return s.pilot == s.me; }
 
 bool claim_lead(const char* why) { return own::claim(why); }
 
-bool enemies_here() { return own::settled_leader() == s.me; }
+bool free_walking() { return own::free_on(); }
+
+bool enemies_here() { return own::hunted(); }
 
 bool shared() { return sharing(); }
 

@@ -295,6 +295,10 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     double oh_next = 0, oh_last = 0, oh_x = 0, oh_y = 0, oh_moved = 0, oh_angle = 0;
     std::string oh_level;
     uint32_t oh_seq = 0;
+    //   "own_hero": {..., "fight_after_still_s": 10}   once, when the leader has stood still that long: takes the lead and asks the host for a fight
+    //                                       with the closest enemy, as the mod does when an enemy catches this player (free walking).
+    bool oh_fought = false;
+    double oh_fight_at = 0, oh_back_at = 0;                // the lead goes back to the host 3 s after that fight (0: not yet, -1: done)
     std::optional<proto::PilotState> last_host_state;
     proto::PilotState pilot_base;
     double joined_at = -1, pilot_t0 = -1, next_pilot_send = 0;
@@ -946,6 +950,8 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
         if (oh.is_object() && joined_at >= 0 && !host_way.empty() && now_s() >= oh_next && now_s() - host_way.back().first < 2.0) {
             const double t_now = now_s(), step = std::clamp(t_now - oh_last, 0.0, 0.2), circle = oh["circle"].as_number(0);
             oh_next = t_now + 0.05;
+            if (oh_fought && oh_back_at == 0 && (t_now - oh_last > 5 || t_now - oh_fight_at > 20)) oh_back_at = t_now + 3;   // the host walks again
+            if (oh_back_at > 0 && t_now >= oh_back_at) { oh_back_at = -1; lp->send(proto::PilotRequest{0}); ++counts["lead_given_back"]; }
             oh_last = t_now;
             while (host_way.size() > 1 && host_way[1].first <= t_now - oh["behind_s"].as_number(0.6)) host_way.pop_front();
             proto::PilotState st = host_way.front().second;
@@ -971,6 +977,15 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             st.t_ms = 1 + static_cast<uint32_t>(std::fmod(t_now * 1000.0, 4.0e9));
             lp->send(st, false);
             ++counts["own_states_sent"];
+            if (const double after = oh["fight_after_still_s"].as_number(0); after > 0 && !oh_fought && oh_moved > 0 && t_now - oh_moved > after) {
+                oh_fought = true; oh_fight_at = t_now;
+                lp->send(proto::PilotRequest{my_id});
+                proto::BattleStart rq;   // no number: a request
+                rq.engage = 0;
+                lp->send(rq);
+                ++counts["fights_asked"];
+                log.write("fight_asked", JsonObj().add("s", t_now));
+            }
         }
         // "take_pilot" : après l'entrée, le faux client prend la main et marche en ligne droite depuis la dernière position
         // du pilote ({"after_s":8,"dir":[1,0],"speed":250,"s":5}), puis reste immobile.

@@ -90,13 +90,14 @@ try {
             $steps = @($wait, (Follower "scout" @{ far = 2500 }), (Follower "run"), (Follower "watch" @{ s = 6 }))   # alone: the frame rate to compare with
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 4 }
             $steps += (Follower "run"), (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 14 })
-            $steps += (Follower "enemies_on"), @{ do = "world_battle"; timeout = 300 }, $wait, (Follower "watch" @{ s = 3 }), (Follower "home"), (Follower "run")
+            $steps += @{ do = "battle"; timeout = 120 }, $wait,   # she starts it (fight_after_still_s)
+                (Follower "watch" @{ s = 3 }), (Follower "home"), (Follower "run")
             $steps += @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 14 })
             $steps += @{ do = "change_map"; level = "Level_SpringMeadows_Main_V2" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 3 }), (Follower "home"), (Follower "watch" @{ s = 2 })
             $steps += (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 20 })
             $script = Join-Path $dir "fakeclient.json"
             Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true
-                actions = @(@{ type = "attack" }); defense = @("fail"); own_hero = @{ hero = "Lune"; behind_s = 0.6; circle = 250 } })
+                actions = @(@{ type = "attack" }); defense = @("fail"); own_hero = @{ hero = "Lune"; behind_s = 0.6; circle = 250; fight_after_still_s = 10 } })
             $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec, "--save-out", $snapshot)
         } else {
             if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
@@ -104,7 +105,7 @@ try {
             $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33freewalk=1", "-e33updates=off")
             # She walks by herself: the real W key, a walk of her own and back, standing still, and the lead for a moment. Then she stays where she is.
             $steps = @($wait, (Follower "keys" @{ s = 2 }), (Follower "scout" @{ far = 800 }), (Follower "run"), (Follower "watch" @{ s = 5 }), (Follower "claim"), (Follower "watch" @{ s = 8 }))
-            $steps += @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 12 })
+            $steps += @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 8 }, (Follower "enemies_on"), (Follower "fight"))   # last: an enemy has to catch her
             $peerArgs = @("host", "--port", "7777", "--replay", $rec, "--snapshot", $snapshot, "--paced", "1", "--pilot-rate", "20")
         }
         $sc.explore = $steps
@@ -193,6 +194,10 @@ try {
             } else { Write-Host "   BAD she was never seen standing still by herself" }
             $gave = @(& $ev '"ev":"coop_pilot_change"' | Where-Object { $_.data.why -eq "given back" })
             Write-Host "   $(if ($claim.data.ok -and $gave) { 'OK ' } else { 'BAD' }) the lead: taken $([bool]$claim.data.ok), given back $($gave.Count) times"
+            $f = @(& $ev '"ev":"fl_fight"') | Select-Object -First 1
+            $rq = @(& $ev '"ev":"coop_battle_request"') | Select-Object -Last 1
+            if (-not $f) { Write-Host "   BAD the fight at the end was never tried" }
+            else { Write-Host "   $(if ($rq) { 'OK ' } else { 'BAD' }) an enemy caught her while Gustave led, and her game asked yours for the fight: $(if ($rq) { $rq.data.enemy } else { 'no' })" }
             $brought = @(& $ev '"ev":"free_brought"')
             Write-Host "   $(if ($brought) { 'OK ' } else { 'BAD' }) brought over to Gustave: $($brought.Count) times$(if ($brought) { ' (' + (($brought | ForEach-Object { "$($_.data.why), $([Math]::Round($_.data.off / 100)) m" }) -join '; ') + ')' })"
         }
@@ -205,12 +210,14 @@ try {
             Write-Host "       stutters (frames over 50 ms): $([Math]::Round($slow / $states.Count / 5, 1)) a second (build 92: 2 a second)"
         }
         if ($leader) {
+            $rq = @(& $ev '"ev":"coop_battle_request_received"') | Select-Object -First 1
+            Write-Host "   $(if ($rq.data.started) { 'OK ' } else { 'BAD' }) she asked for a fight and it started here: $(if ($rq) { "$($rq.data.started) $($rq.data.why)" } else { 'never asked' })"
             $joinTs = @(& $ev '"ev":"tr_step",.*"do":"wait_join"') | Select-Object -First 1 | ForEach-Object { $_.ts }
             $alone = @(& $ev '"ev":"fl_smooth"' | Where-Object { $joinTs -and $_.ts -lt $joinTs } | ForEach-Object { $_.data.fps })
             if ($alone) { $m = $alone | Measure-Object -Average -Minimum; Write-Host "       frame rate alone, before that: $([Math]::Round($m.Average)) on average, lowest second $($m.Minimum)" }
         }
         $end = @(& $ev '"ev":"tr_result"')
-        foreach ($r in $end) { Write-Host "   $(if ($r.data.reason -eq 'explore done') { 'OK ' } else { 'BAD' }) the run ended: $($r.data.reason)" }
+        foreach ($r in $end) { Write-Host "   $(if ($r.data.reason -in 'explore done', 'battle started') { 'OK ' } else { 'BAD' }) the run ended: $($r.data.reason)" }
         if (-not $end) { Write-Host "   BAD the run did not reach its end" }
     }
 } catch {

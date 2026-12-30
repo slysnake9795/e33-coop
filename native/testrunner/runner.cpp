@@ -1469,7 +1469,8 @@ void subscribe()
         const bool waiting = g.phase == Phase::WaitWorld || g.phase == Phase::Trigger || g.phase == Phase::WaitBattle || g.phase == Phase::Explore;
         if (g.phase != Phase::Battle && !waiting) return;
         if (g.phase == Phase::Explore) {   // combat d'exploration (lancé ici ou par un autre joueur) : on le joue puis on reprend
-            if (g.sc.end_on_battle) { finish(true, "battle started"); return; }
+            const bool caught = g.step < g.sc.explore.size() && g.sc.explore[g.step]["op"].as_string("") == "fight";   // last step: only how it starts counts
+            if (g.sc.end_on_battle || caught) { finish(true, "battle started"); return; }
             g.battle_from_explore = true;
             g.turn = 0;
             g.enemy_turns = g.plan_turns = 0;
