@@ -85,9 +85,12 @@ std::string player_name(uint8_t id)
 // Joueur qui contrôle un personnage hors combat (builds, D13) et par défaut en combat : -e33owners (nom), sinon le
 // k-ième personnage de l'équipe va au k-ième joueur (hôte, puis clients par numéro), puis on recommence : à deux joueurs avec quatre
 // héros, deux chacun (1 et 3 à l'hôte, 2 et 4 au client). Avec trois héros, rien ne change.
+// Since heroes_tick the host gives every hero of the team to a player by name, so changing the order of the team no longer moves a hero to the
+// other player. A hero whose player isn't here is the host's for that time.
 uint8_t character_owner(const std::string& name)
 {
-    if (auto it = s.owner_overrides.find(name); it != s.owner_overrides.end()) return it->second;
+    if (auto it = s.owner_overrides.find(name); it != s.owner_overrides.end())
+        return s.role == Role::Host && s.owner_overrides_arg.empty() && !s.roster.count(it->second) ? uint8_t{0} : it->second;
     if (!s.owner_overrides.empty()) return 0;
     const auto party = game::party_names();
     const auto pos = std::find(party.begin(), party.end(), name);
@@ -103,7 +106,7 @@ uint8_t character_owner(const std::string& name)
 std::string owners_summary()
 {
     std::string out;
-    for (auto& c : game::party_names()) out += (out.empty() ? "" : " · ") + c + " : " + player_name(character_owner(c));
+    for (auto& c : game::party_names()) out += (out.empty() ? "" : " · ") + shown_hero(c) + " : " + player_name(character_owner(c));
     return out;
 }
 
@@ -123,8 +126,132 @@ proto::Owners character_owner_map()
 {
     proto::Owners ow;
     ow.battle_id = 0;
-    for (auto& [name, player] : s.owner_overrides) ow.owners.push_back({0, name, player});
+    // The place says where the hero stands in the host's team, from 1; 0: not in it (or a build that doesn't tell).
+    const auto party = s.owner_overrides_arg.empty() ? game::party_names() : std::vector<std::string>{};
+    for (auto& [name, player] : s.owner_overrides) {
+        const auto pos = std::find(party.begin(), party.end(), name);
+        ow.owners.push_back({static_cast<uint8_t>(pos == party.end() ? 0 : pos - party.begin() + 1), name, player});
+    }
     return ow;
+}
+
+void send_owner_map()   // also to a player who is still loading the game
+{
+    const auto ow = character_owner_map();
+    for (auto& p : s.peers) if (p.accepted && p.drop.empty()) send_to(p, ow);
+}
+
+std::string shown_hero(const std::string& hero) { return hero == "Frey" ? "Gustave" : hero; }   // the game's inner name
+
+namespace {
+
+std::filesystem::path heroes_path() { return cmdline::mod_dir_path() / L"heroes.txt"; }
+
+// "Lune=1" on each line: who has which hero, as the host chose it, for the next session. Not in tests.
+void load_heroes()
+{
+    if (s.heroes.loaded) return;
+    s.heroes.loaded = true;
+    if (cmdline::test_mode()) return;
+    std::ifstream f(heroes_path());
+    std::string line, all;
+    while (std::getline(f, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        const int id = std::atoi(line.c_str() + eq + 1);
+        if (id < 0 || id > 3) continue;
+        s.owner_overrides[line.substr(0, eq)] = static_cast<uint8_t>(id);
+        all += (all.empty() ? "" : ",") + line.substr(0, eq) + "=" + std::to_string(id);
+    }
+    if (!all.empty()) log().write("coop_heroes_loaded", JsonObj().add("heroes", all));
+}
+
+void save_heroes()
+{
+    if (cmdline::test_mode()) return;
+    std::ofstream f(heroes_path(), std::ios::trunc);
+    for (auto& [name, player] : s.owner_overrides) f << name << "=" << static_cast<int>(player) << "\n";
+    if (!f) log().write("coop_error", JsonObj().add("what", "heroes.txt not written"));
+}
+
+std::vector<uint8_t> present_players()
+{
+    std::vector<uint8_t> out{0};
+    for (auto& [id, n] : s.roster) if (id != 0) out.push_back(id);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+std::string joined_names(const std::vector<std::string>& v)
+{
+    std::string out;
+    for (auto& n : v) out += (out.empty() ? "" : ",") + n;
+    return out;
+}
+
+// Host: a hero new to the team goes to the player with the fewest heroes in it (the first two teams of four: 1 and 3 the host's, 2 and 4 the other
+// one's, as before) and stays with that player from then on.
+void host_heroes_tick()
+{
+    const auto players = present_players();
+    if (players.size() < 2 || s.battle.active || game::in_battle() || !game::explore_pawn() || game::map_change_in_progress()) return;
+    const auto party = game::party_names();
+    if (party.empty()) return;
+    load_heroes();
+    if (party == s.heroes.party && players == s.heroes.players) return;
+    s.heroes.party = party;
+    s.heroes.players = players;
+    auto count = [&](uint8_t player) {
+        return std::count_if(party.begin(), party.end(), [&](const std::string& h) { return s.owner_overrides.count(h) && character_owner(h) == player; });
+    };
+    auto fewest = [&] { return *std::min_element(players.begin(), players.end(), [&](uint8_t a, uint8_t b) { return count(a) < count(b); }); };
+    std::string given;
+    auto give = [&](const std::string& hero, uint8_t player) {
+        s.owner_overrides[hero] = player;
+        given += (given.empty() ? "" : ",") + hero + "=" + std::to_string(player);
+    };
+    for (auto& h : party) if (!s.owner_overrides.count(h)) give(h, fewest());
+    // The new team leaves a player without a hero while another one has two or more: the last of those changes hands.
+    for (uint8_t p : players) {
+        if (count(p) > 0) continue;
+        const uint8_t rich = *std::max_element(players.begin(), players.end(), [&](uint8_t a, uint8_t b) { return count(a) < count(b); });
+        if (count(rich) < 2) break;
+        for (auto it = party.rbegin(); it != party.rend(); ++it) if (character_owner(*it) == rich) { give(*it, p); break; }
+    }
+    send_owner_map();
+    toast_owners_if_changed();
+    log().write("coop_heroes", JsonObj().add("party", joined_names(party)).add("given", given).raw("msg", proto::to_json(proto::Message{character_owner_map()})));
+}
+
+// Second player: the team is the host's. Changed in a menu here, it goes back; changed there, it changes here too, not only at the next fight.
+void client_party_tick()
+{
+    auto& h = s.heroes;
+    if (h.host_party.empty() || !explore::joined() || s.battle.active || s.pending_start || game::in_battle() || game::map_change_in_progress() || !game::explore_pawn()
+        || builds::menu_open() || game::in_dialogue() || game::playing_cinematic() || explore::last_event_age() < 3.0) { h.other_since = -1; return; }
+    const auto mine = game::party_names();
+    if (mine.empty() || mine == h.host_party) { h.other_since = -1; h.tries = 0; return; }
+    if (h.other_since < 0) { h.other_since = s.now; return; }
+    if (s.now - h.other_since < 1.5 || h.tries >= 3) return;
+    const auto known = game::character_names();
+    for (auto& n : h.host_party) if (std::find(known.begin(), known.end(), n) == known.end()) return;   // not met here yet
+    ++h.tries;
+    h.other_since = -1;
+    std::string err;
+    const bool ok = game::set_party_names(h.host_party, err) && game::party_names() == h.host_party;
+    bump(ok ? "parties_applied" : "party_apply_failures");
+    if (ok && builds::menu_age() < 10.0) ui::toast("party_host_only");
+    log().write("coop_party_applied", JsonObj().add("local", joined_names(mine)).add("host", joined_names(h.host_party)).add("ok", ok).add("err", err).add("why", "explore"));
+}
+
+} // namespace
+
+void heroes_tick()
+{
+    if (s.role == Role::Solo || s.ended || !s.owner_overrides_arg.empty() || s.now < s.heroes.next) return;
+    s.heroes.next = s.now + 1.0;
+    if (s.role == Role::Host) host_heroes_tick();
+    else client_party_tick();
 }
 
 void cycle_owner(size_t index)
@@ -140,11 +267,11 @@ void cycle_owner(size_t index)
     const auto pos = std::find(players.begin(), players.end(), current[ch]);
     const uint8_t next = players[pos == players.end() ? 0 : static_cast<size_t>(pos - players.begin() + 1) % players.size()];
     current[ch] = next;
-    s.owner_overrides.clear();
-    for (auto& [c, p] : current) s.owner_overrides[c] = p;
-    broadcast(character_owner_map());
+    for (auto& [c, p] : current) s.owner_overrides[c] = p;   // heroes outside the team stay with their player
+    if (s.owner_overrides_arg.empty()) save_heroes();
+    send_owner_map();
     bump("owner_reassignments");
-    ui::toast("owner_changed", {ch, player_name(next)});
+    ui::toast("owner_changed", {shown_hero(ch), player_name(next)});
     toast_owners_if_changed();
     log().write("coop_owner_reassigned", JsonObj().add("character", ch).add("player", static_cast<int>(next)));
 }
@@ -675,7 +802,14 @@ void handle(Peer& p, proto::Message& m)
     if (auto* ow = std::get_if<proto::Owners>(&m)) {
         if (ow->battle_id == 0) {   // répartition des personnages hors combat (réattribution par l'hôte, F6)
             s.owner_overrides.clear();
-            for (auto& o : ow->owners) s.owner_overrides[o.character] = o.player_id;
+            std::map<int, std::string> team;
+            for (auto& o : ow->owners) {
+                s.owner_overrides[o.character] = o.player_id;
+                if (o.spot > 0) team[o.spot] = o.character;
+            }
+            s.heroes.host_party.clear();
+            for (auto& [place, name] : team) s.heroes.host_party.push_back(name);
+            s.heroes.tries = 0;
             bump("owner_maps_received");
             toast_owners_if_changed();
             log().write("coop_character_owners", JsonObj().raw("msg", proto::to_json(m)));

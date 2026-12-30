@@ -19,8 +19,6 @@ std::vector<std::wstring> party_wide(const std::vector<std::string>& v)
 uint8_t default_owner(int index, int spot, const std::string& name)
 {
     if (auto it = s.owner_overrides.find(std::to_string(spot)); it != s.owner_overrides.end()) return it->second;
-    if (auto it = s.owner_overrides.find(name); it != s.owner_overrides.end()) return it->second;
-    if (!s.owner_overrides.empty()) return 0;
     (void)index;
     return character_owner(name);   // même répartition qu'hors combat (builds) : le k-ième de l'équipe au k-ième joueur
 }
