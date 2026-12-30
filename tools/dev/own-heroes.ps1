@@ -7,6 +7,8 @@
 #           walk, standing still, the lead for a moment, brought over when far away), and see Gustave where the leader is.
 # -Hands with -From: only her side, and a person plays her: items, a fight (the recorded one begins when hers does and plays by itself, once), and the
 #   way out of the area (Home puts her beside an item, F9 sets off the way out from anywhere). A stand-in Gustave walks behind her. The game closes after she left the area, or earlier by hand.
+# -Errand: only the leader's side, nothing to press. The stand-in Lune picks up an item 69 m from Gustave, then leaves the area by the way out, with the
+#   messages her game sent in the build 110 test. His game has to get the item and come along to the world map, where Lune doesn't walk freely.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
 # end, also after an error or Ctrl+C (same way as walk-test.ps1). Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
 param(
@@ -17,6 +19,7 @@ param(
     [string]$From = "",      # folder of an earlier run: its recording of the leader's side is used again, only 'joined' runs
     [string]$FakePeer = "",
     [switch]$Hands,
+    [switch]$Errand,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -78,6 +81,7 @@ if ($Hands) {
     if (-not $From) { Write-Host "STOP: -Hands needs -From"; exit 1 }
     $PictureEvery = [Math]::Max($PictureEvery, 10)   # each picture costs frames
 }
+if ($Errand) { $Stages = "leader" }
 $wait = @{ do = "wait_world"; s = 3; timeout = 150 }
 try {
     Copy-Item $dll $keep
@@ -103,9 +107,18 @@ try {
             $steps += @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 14 })
             $steps += @{ do = "change_map"; level = "Level_SpringMeadows_Main_V2" }, @{ do = "wait"; s = 5 }, $wait, (Follower "watch" @{ s = 3 }), (Follower "home"), (Follower "watch" @{ s = 2 })
             $steps += (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 20 })
+            $hero = @{ hero = "Lune"; behind_s = 0.6; circle = 250; fight_after_still_s = 10 }
+            if ($Errand) {
+                $steps = @(@{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; until = "interactions_replayed"; is = ">=1"; timeout = 90 }, @{ do = "wait"; s = 5 })
+                $steps += @{ do = "wait"; until = "map_changes_followed"; is = ">=1"; timeout = 90 }, @{ do = "wait"; s = 3 }, $wait, @{ do = "wait"; s = 12 }
+                $hero.Remove("fight_after_still_s")
+                $hero.plan = @(
+                    @{ after_s = 12; at = @(-9104, 11047, -333); interact = "/Game/Levels/SpringMeadows/Level_SpringMeadows_Main_V2.Level_SpringMeadows_Main_V2:PersistentLevel.BP_Chest_Regular3_6" },
+                    @{ after_s = 30; at = @(-53605, 14463, 4928); level = "Level_WorldMap_Main_V2"; spawn = "Level.SpawnPoint.WorldMap.SpringMeadowsEntry" })
+            }
             $script = Join-Path $dir "fakeclient.json"
             Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true
-                actions = @(@{ type = "attack" }); defense = @("fail"); own_hero = @{ hero = "Lune"; behind_s = 0.6; circle = 250; fight_after_still_s = 10 } })
+                actions = @(@{ type = "attack" }); defense = @("fail"); own_hero = $hero })
             $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec, "--save-out", $snapshot)
         } else {
             if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
@@ -183,8 +196,30 @@ try {
             Write-Host "   $(if ($out -and $along -and $arrived) { 'OK ' } else { 'BAD' }) she left the area: $(if ($out) { "to $($out[0].data.level), told to your game: $along, arrived: $([bool]$arrived)" } else { 'no' })"
             Write-Host "       things she touched that did nothing: $(@(& $ev '"ev":"coop_follower_interaction"').Count)"
         }
+        if ($Errand) {
+            $peerLog = Join-Path $dir "fakepeer.jsonl"
+            $did = @(& $ev '"ev":"coop_interaction_replayed"') | Select-Object -First 1
+            Write-Host "   $(if ($did.data.ok) { 'OK ' } else { 'BAD' }) she picked up an item, and Gustave's game picked it up too: $([bool]$did.data.ok)"
+            $bags = @{}   # what his bag held before and after
+            foreach ($l in @(Select-String -Path $peerLog -Pattern '"ev":"recv".*"type":"WorldLeaves"' -ErrorAction SilentlyContinue)) {
+                $m = ($l.Line | ConvertFrom-Json).data.msg
+                if (-not $bags.ContainsKey([int]$m.seq)) { $bags[[int]$m.seq] = @{} }
+                foreach ($e in $m.leaves.PSObject.Properties) { $bags[[int]$m.seq]["$($m.part) $($e.Name)"] = $e.Value }
+            }
+            $new = @()
+            if ($bags[1] -and $bags[2]) { $new = @($bags[2].Keys | Where-Object { $bags[2][$_] -ne $bags[1][$_] } | ForEach-Object { "$_ $($bags[1][$_]) -> $($bags[2][$_])" }) }
+            Write-Host "   $(if ($new) { 'OK ' } else { 'BAD' }) new in his bag: $(if ($new) { $new -join '; ' } elseif ($bags[1] -and $bags[2]) { 'nothing' } else { 'not known, his game did not say' })"
+            $go = @(& $ev '"ev":"coop_map_load_end"' | Where-Object { $_.data.level -eq "Level_WorldMap_Main_V2" }) | Select-Object -First 1
+            Write-Host "   $(if ($go) { 'OK ' } else { 'BAD' }) she left the area, and his game came along: $(if ($go) { "yes, loaded in $([Math]::Round($go.data.load_s)) s" } else { 'no' })"
+            if ($go) {
+                $free = @(& $ev '"ev":"own_taken"' | Where-Object { $_.ts -gt $go.ts }).Count
+                Write-Host "   $(if ($free) { 'BAD' } else { 'OK ' }) on the world map only the leader walks: $(-not $free)"
+                $lead = @(& $ev '"ev":"coop_pilot_change"') | Select-Object -Last 1
+                Write-Host "   $(if ($lead.data.to -eq 0) { 'OK ' } else { 'BAD' }) Gustave leads again: $($lead.data.to -eq 0)"
+            }
+        }
         $taken = @(& $ev '"ev":"own_taken"')
-        Write-Host "   $(if ($taken.Count -ge 3 -or $Hands) { 'OK ' } else { 'BAD' }) $other's body steered by the mod: $($taken.Count) times (start, after the fight, after each area)"
+        Write-Host "   $(if ($taken.Count -ge 3 -or $Hands -or ($Errand -and $taken)) { 'OK ' } else { 'BAD' }) $other's body steered by the mod: $($taken.Count) times (start, after the fight, after each area)"
         $states = @(& $ev '"ev":"own_state"')
         $seen = @($states | ForEach-Object { $_.data.bodies } | Where-Object { $_.frames -gt 0 })
         if ($seen) {
@@ -240,7 +275,7 @@ try {
             $slow = ($states | ForEach-Object { $_.data } | Measure-Object slow -Sum).Sum
             Write-Host "       stutters (frames over 50 ms): $([Math]::Round($slow / $states.Count / 5, 1)) a second (build 92: 2 a second)"
         }
-        if ($leader) {
+        if ($leader -and -not $Errand) {
             $rq = @(& $ev '"ev":"coop_battle_request_received"') | Select-Object -First 1
             Write-Host "   $(if ($rq.data.started) { 'OK ' } else { 'BAD' }) she asked for a fight and it started here: $(if ($rq) { "$($rq.data.started) $($rq.data.why)" } else { 'never asked' })"
             $joinTs = @(& $ev '"ev":"tr_step",.*"do":"wait_join"') | Select-Object -First 1 | ForEach-Object { $_.ts }

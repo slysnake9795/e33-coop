@@ -301,6 +301,12 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     //                                       with the closest enemy, as the mod does when an enemy catches this player (free walking).
     bool oh_fought = false;
     double oh_fight_at = 0, oh_back_at = 0;                // the lead goes back to the host 3 s after that fight (0: not yet, -1: done)
+    //   "own_hero": {..., "plan": [{"after_s":15,"at":[x,y,z],"interact":"<actor path>"}, {"after_s":30,"at":[..],"level":"..","spawn":".."}]}
+    //                                       things she does by herself, one after the other, counted from joining: she stands at that place, takes the
+    //                                       lead and picks up that item or leaves the area, and gives the lead back as the mod does.
+    const json::Value& plan = oh["plan"];
+    size_t plan_at = 0, bag_asks = 0;
+    double plan_t = 0, plan_acted = 0;
     std::optional<proto::PilotState> last_host_state;
     proto::PilotState pilot_base;
     double joined_at = -1, pilot_t0 = -1, next_pilot_send = 0;
@@ -971,6 +977,26 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 oh_x += dx / d * sp * step; oh_y += dy / d * sp * step;
                 st.vx = dx / d * sp; st.vy = dy / d * sp; st.yaw = std::atan2(dy, dx) * 57.29578;
             } else st.vx = st.vy = 0;
+            if (plan.is_array() && plan_at < plan.size() && t_now - joined_at >= plan[plan_at]["after_s"].as_number(0)) {
+                const json::Value& todo = plan[plan_at];
+                const auto ask_bag = [&] { lp->send(proto::WorldLeavesRequest{static_cast<uint32_t>(++bag_asks), {"inventory2", "gold"}}); };   // what the host's bag holds
+                if (plan_t == 0) { plan_t = t_now; ask_bag(); }
+                const std::string away = todo["level"].as_string("");
+                const bool there = !away.empty() && host_way.back().second.level == away;
+                if (!there) { oh_x = todo["at"][0].as_number(0); oh_y = todo["at"][1].as_number(0); st.z = todo["at"][2].as_number(0); st.vx = st.vy = st.vz = 0; st.move = 1; }
+                if (plan_acted == 0 && t_now - plan_t > 2) {
+                    plan_acted = t_now;
+                    lp->send(proto::PilotRequest{my_id});
+                    if (away.empty()) lp->send(proto::WorldInteract{static_cast<uint32_t>(plan_at + 1), todo["interact"].as_string(""), false});
+                    else lp->send(proto::MapChange{static_cast<uint32_t>(plan_at + 1), away, todo["spawn"].as_string("")});
+                    log.write("plan_done", JsonObj().add("step", static_cast<int64_t>(plan_at)).add("what", away.empty() ? todo["interact"].as_string("") : away));
+                } else if (plan_acted > 0 && (away.empty() ? t_now - plan_acted > 3 : there)) {
+                    lp->send(proto::PilotRequest{0});
+                    if (away.empty()) ask_bag();
+                    log.write("plan_lead_back", JsonObj().add("step", static_cast<int64_t>(plan_at)));
+                    ++plan_at; plan_t = plan_acted = 0;
+                }
+            }
             st.x = oh_x; st.y = oh_y;
             if (circling) { st.vz = 0; st.move = 1; }
             st.pilot = my_id;
