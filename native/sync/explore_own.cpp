@@ -7,6 +7,7 @@
 //  - The hero being played has a body too, hidden. In the camp there are none until they are asked for, and then they are hidden.
 //  - A body keeps the gait the game last gave it: the gait is set here, always.
 //  - After a loading the game plays the first hero again: the own hero is set again.
+//  - Nobody else follows (Dan's choice, 2026-12-30): each screen shows the own hero and the other players' heroes, every other body is hidden.
 // One player still leads (chests, people, fights, ways out). The other one walks the leader's way, some steps behind.
 #include "explore_internal.hpp"
 
@@ -41,6 +42,11 @@ struct Body {
 };
 
 std::map<uint8_t, Body> bodies;
+constexpr const char* kFollowers[] = {"Frey", "Lune", "Maelle", "Sciel", "Verso", "Monoco"};
+std::set<std::string> hidden;            // heroes whose body this file has hidden, to be shown again when the session ends
+size_t sweep_at = 0;                     // next one to look at
+int sweep_all = 0;                       // that many looks without a pause (after a fight, a loading or a scene)
+double next_sweep = 0, level_at = -100;  // level_at: when this place, or the walk after a fight, began
 std::deque<std::array<double, 3>> way;   // where the leader has walked, oldest first
 std::string way_level;
 uint8_t way_leader = 0xFF;
@@ -111,6 +117,19 @@ void wake(Body& b)
     if (mi.move == 0) game::set_movement_mode(b.pawn, 1);   // none -> walking
 }
 
+bool show(Body& b)
+{
+    const bool ok = game::set_pawn_visible(b.pawn, true);
+    if (ue::Call a(b.pawn, STR("MakeCompanionAppear")); a) a.invoke();
+    b.hidden_since = -1;
+    b.far_ok = true;
+    hidden.erase(b.hero);
+    wake(b);
+    bump("own_heroes_shown");
+    log().write("own_shown", JsonObj().add("hero", b.hero).add("ok", ok));
+    return ok;
+}
+
 void take(Body& b, UObject* pawn, uint8_t player)
 {
     b.pawn = pawn;
@@ -134,6 +153,7 @@ void take(Body& b, UObject* pawn, uint8_t player)
     bump("own_heroes_taken");
     log().write("own_taken", JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("quiet", quiet).add("hidden", ue::get_bool(pawn, STR("bHidden")))
                                  .add("walk", b.c.speeds.walk).add("run", b.c.speeds.run).add("sprint", b.c.speeds.sprint));
+    if (hidden.count(b.hero) && shown_hero(game::explore_pawn()) != b.hero) show(b);   // hidden by this file while that player was away
 }
 
 // alive: the body is known to be still there, so the game can have it back.
@@ -272,16 +292,52 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
         if (!ue::get_bool(b.pawn, STR("bHidden"))) b.hidden_since = -1;
         else if (b.hidden_since < 0) b.hidden_since = s.now;
         else if (s.now - b.hidden_since > 0.7) {
-            b.hidden_since = -1;
-            const bool ok = game::set_pawn_visible(b.pawn, true);
-            if (ue::Call a(b.pawn, STR("MakeCompanionAppear")); a) a.invoke();
-            b.far_ok = true;
-            wake(b);
-            bump("own_heroes_shown");
-            log().write("own_shown", JsonObj().add("hero", b.hero).add("ok", ok));
+            show(b);
         }
     }
     steer(b, dt);
+}
+
+// Every body that no player steers is hidden: one hero is looked at at a time, because each look goes through all objects of the game (about 1 ms).
+// Only hidden, with its mind stopped: without collision it would fall through the ground, and unspawning takes the steered ones along.
+void hide_others(UObject* me)
+{
+    if (s.now < next_sweep || !prof::claim_heavy("own_heroes")) return;
+    next_sweep = sweep_all > 0 ? s.now : s.now + 0.5;
+    if (sweep_all > 0) --sweep_all;
+    const std::string hero = kFollowers[sweep_at++ % std::size(kFollowers)];
+    if (hero == mine) return;   // the game hides that one itself
+    for (UObject* o : game::actor_instances(ue::from_utf8(body_class(hero)))) {
+        bool steered = false;
+        for (const auto& [player, b] : bodies) steered |= b.pawn == o || (b.hero == hero && !b.pawn && (s.now - b.at < kFresh || s.now - level_at < 5));   // about to be taken over
+        if (steered || ue::get_bool(o, STR("bHidden"))) continue;
+        UObject* controller = controller_of(o);
+        stop_mind(ue::get_object(controller, STR("BrainComponent")), controller);
+        pass_through(me, o, true);
+        for (const auto& [player, b] : bodies) if (b.pawn) pass_through(b.pawn, o, true);
+        ue::Call h(o, STR("SetActorHiddenInGame"));
+        const bool ok = h && h.set_bool(STR("bNewHidden"), true).invoke();
+        if (hidden.insert(hero).second || !ok) log().write("own_hidden", JsonObj().add("hero", hero).add("ok", ok));
+        bump("own_heroes_hidden");
+    }
+}
+
+// The session is over: the game's followers are back as they were.
+void unhide_all()
+{
+    UObject* me = world_ready() ? game::explore_pawn() : nullptr;
+    const std::string shown = me ? shown_hero(me) : std::string();
+    for (const auto& hero : hidden) {
+        if (!me || hero == shown) continue;
+        for (UObject* o : game::actor_instances(ue::from_utf8(body_class(hero)))) {
+            if (ue::Call h(o, STR("SetActorHiddenInGame")); h) h.set_bool(STR("bNewHidden"), false).invoke();
+            pass_through(me, o, false);
+            if (UObject* brain = ue::get_object(controller_of(o), STR("BrainComponent")); brain)
+                if (ue::Call l(brain, STR("RestartLogic")); l) l.invoke();
+        }
+    }
+    if (!hidden.empty()) log().write("own_unhidden", JsonObj().add("heroes", static_cast<int64_t>(hidden.size())).add("now", me != nullptr));
+    hidden.clear();
 }
 
 // This player becomes their own hero, the way the game's own hero change does it.
@@ -401,6 +457,7 @@ void trail(const proto::PilotState& p, const double me[3], Rendered& R)
 void forget(uint8_t player)
 {
     if (auto it = bodies.find(player); it != bodies.end()) { drop(it->second, "player left", world_ready()); bodies.erase(it); }
+    sweep_all = static_cast<int>(std::size(kFollowers));
 }
 
 void release_all(const char* why)
@@ -408,20 +465,25 @@ void release_all(const char* why)
     for (auto& [player, b] : bodies) drop(b, why, world_ready());
     bodies.clear();
     way.clear();
+    unhide_all();
 }
 
 void tick(double dt)
 {
     static const bool measure = !cmdline::arg(L"e33ownheroes").empty();   // =0: only the measures, to compare with
-    if (!measure || !sharing()) return;
+    if (!measure) return;
+    if (!sharing()) { if (!hidden.empty()) unhide_all(); return; }   // nobody else here any more
     log_tick(dt);
     if (!on()) return;
     UObject* pawn = game::explore_pawn();
     const std::string level = pawn && !game::in_battle() && !game::map_change_in_progress() ? game::current_level() : std::string();
     if (level != level_seen) {   // a fight or a loading: the bodies are not the same ones afterwards
         level_seen = level;
+        level_at = s.now;
         for (auto& [player, b] : bodies) { drop(b, level.empty() ? "fight or loading" : "new place", false); b.asked = 0; b.missing_since = b.hidden_since = -1; b.look_at = s.now + 1; }
         next_hero = std::max(next_hero, s.now + 0.5);
+        hidden.clear();   // new bodies, shown
+        sweep_all = 2 * static_cast<int>(std::size(kFollowers));
     }
     if (level.empty()) return;
     game::MoveInfo mi;
@@ -430,6 +492,10 @@ void tick(double dt)
     send_tick(pawn, level);
     if (world_map) return;
     for (auto& [player, b] : bodies) body_tick(player, b, level, dt);
+    static bool scene_before = false;
+    if (scene_on()) { scene_before = true; return; }   // a scene shows and hides them as it needs
+    if (scene_before) { scene_before = false; sweep_all = static_cast<int>(std::size(kFollowers)); }
+    hide_others(pawn);
 }
 
 } // namespace e33::explore::detail::own

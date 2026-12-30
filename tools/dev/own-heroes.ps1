@@ -78,6 +78,7 @@ try {
         if ($leader) {
             $sc.save = "e33coop-test/REPEAT"
             $sc.enemy_hp = @(@{ turn = 1; pct = 5 })
+            $sc.add_heroes = @("Maelle", "Sciel"); $sc.party = @("Frey", "Lune", "Maelle", "Sciel")   # their followers must not be seen
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33ownheroes=1", "-e33seed=1234", "-e33updates=off")
             $steps = @($wait, (Follower "scout" @{ far = 2500 }), (Follower "run"), (Follower "watch" @{ s = 6 }))   # alone: the frame rate to compare with
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 4 }
@@ -148,6 +149,15 @@ try {
             $avg = ($seen | Measure-Object off -Average).Average; $max = ($seen | Measure-Object off_max -Maximum).Maximum
             Write-Host "   $(if ($avg -lt 100) { 'OK ' } else { 'BAD' }) distance between $other's body and the real place: $([Math]::Round($avg)) on average, $max at most (100 = 1 meter)"
         } else { Write-Host "   BAD $other was never steered" }
+        # Every body the game made, as seen four times a second (only the leader's launch writes these lines).
+        $late = @(& $ev '"ev":"own_taken"') | Select-Object -First 1 | ForEach-Object { $_.ts + 3 }
+        $pos = @(& $ev '"ev":"fl_pos"' | Where-Object { $late -and $_.ts -gt $late })
+        if ($pos) {
+            $bad = @($pos | Where-Object { @($_.data.followers | Where-Object { -not $_.hidden -and $_.hero -ne "Lune" }).Count })
+            $any = @($pos | Where-Object { @($_.data.followers | Where-Object { $_.hero -in "Maelle", "Sciel" }).Count })
+            Write-Host "   $(if (-not $any) { 'BAD' } elseif ($bad.Count -le $pos.Count * 0.03) { 'OK ' } else { 'BAD' }) other followers: there in $($any.Count) of $($pos.Count) looks, seen in $($bad.Count)"
+        }
+        Write-Host "       hidden by the mod: $((@(& $ev '"ev":"own_hidden"') | ForEach-Object { $_.data.hero } | Sort-Object -Unique) -join ', ')"
         $jumps = @(& $ev '"ev":"own_jump"')
         if (& $ev '"ev":"own_placing"') { Write-Host "       $other could not walk somewhere and was placed instead (slides)" }
         Write-Host "       visible jumps: $($jumps.Count)$(if ($jumps) { ' (' + (($jumps | Group-Object { $_.data.why } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ') + ')' })"
