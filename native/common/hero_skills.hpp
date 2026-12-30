@@ -12,6 +12,12 @@ namespace e33::hero_skills {
 // The game's names of the skills.
 inline constexpr std::string_view kLumiereAssault = "Combo1_Gustave";
 inline constexpr std::string_view kOvercharge = "UnleashCharge";
+inline constexpr std::string_view kPowerful = "Powerful_Gustave";
+inline constexpr std::string_view kMarkingShot = "MarkingShot_Gustave";
+inline constexpr std::string_view kRecovery = "PerfectRecovery_Gustave";
+inline constexpr std::string_view kFromFire = "FromFire_Gustave";
+inline constexpr std::string_view kShatter = "PerfectBreak_Gustave";
+inline constexpr std::string_view kStrikeStorm = "StrikeStorm_Gustave";
 inline constexpr std::string_view kImmolation = "Immolation";
 inline constexpr std::string_view kWildfire = "Wildfire";
 inline constexpr std::string_view kRockslide = "RockSlide";
@@ -29,7 +35,7 @@ inline constexpr std::string_view kMayhem = "Mayhem";
 inline std::string skill_name(std::string_view game)
 {
     auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
-    for (auto ours : {kLumiereAssault, kOvercharge, kImmolation, kWildfire, kRockslide, kRebirth, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
+    for (auto ours : {kLumiereAssault, kOvercharge, kPowerful, kMarkingShot, kRecovery, kFromFire, kShatter, kStrikeStorm, kImmolation, kWildfire, kRockslide, kRebirth, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
         if (std::equal(ours.begin(), ours.end(), game.begin(), game.end(), [&](char a, char b) { return low(a) == low(b); })) return std::string(ours);
     return std::string(game);
 }
@@ -39,6 +45,8 @@ inline constexpr int kMayhemOwnShields = 4, kMayhemAllyShields = 2;
 inline constexpr int kMayhemBurn = 100, kMayhemBurnTurns = 3;   // as long as Immolation's
 inline constexpr int kShellTurns = 3;   // the game's usual length: 5 with the picto that adds 2 (logs of 2026-12-29)
 inline constexpr int kDefenselessTurns = 3;   // as long as the game's own (Dan's choice); one goes at the end of each of the enemy's own turns
+inline constexpr int kPowerfulTurns = 3;   // as long as the game's own
+inline constexpr double kFromFireHeal = 0.2;   // the game's own share of the health
 inline constexpr int kRushTurns = 3;   // as long as the game's own (picto test logs)
 inline constexpr int kRegenTurns = 3;   // as long as the game's own Regen from Revitalization
 
@@ -105,11 +113,12 @@ inline int taunt_target(const std::vector<Hero>& team, int taunter_owner, int ta
     return best ? best->spot : -1;
 }
 
-// A running taunt stays on its hero (Dan's choice, 2026-12-29) and moves only when that hero is down or gone.
+// A running taunt stays on its hero (Dan's choice, 2026-12-29) and moves only when that hero is down or gone. One onto the taunter (Gustave's
+// Powerful) never moves: it ends with him.
 inline int keep_target(const std::vector<Hero>& team, int current, int taunter_owner, int taunter = -1)
 {
     for (const auto& h : team) if (h.spot == current && h.alive) return current;
-    return taunt_target(team, taunter_owner, taunter);
+    return current >= 0 && current == taunter ? -1 : taunt_target(team, taunter_owner, taunter);
 }
 
 // A living ally of "self", from a value in [0, 1) that both PCs share. -1: none.

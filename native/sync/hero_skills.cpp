@@ -1,6 +1,12 @@
 // Co-op effects of the starting skills, Wildfire, Rockslide, Rebirth, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
 //  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
+//  - Gustave's Powerful: reaches every hero, and enemies that attack one hero attack Gustave until his next turn, whatever his health;
+//  - Marking Shot: the first ally to hit the enemy while it is Marked gets 1 AP, and Gustave a Charge;
+//  - Recovery: a random ally gets the game's own Regen for three turns;
+//  - From Fire: each heal it gives Gustave goes to every other hero too, as the same share of their health;
+//  - Shatter: when it breaks an enemy, the same as Overcharge, once however many it breaks;
+//  - Strike Storm: every critical hit gives a random ally 1 AP;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Wildfire, when it spends two Ice or Light Stains: the same, on every enemy it hits. It doesn't add to Immolation's;
 //  - Rockslide, when it spends a Lightning, an Ice and a Fire Stain (Light stands in): the target is Defenseless for three turns;
@@ -51,6 +57,9 @@ const char* const kGreaterDefenseless = "BP_BattleBuff_GreaterDefenseless_C";   
 const char* const kRush = "BP_BattleBuff_Speed_C";   // the game's Rush (logs of 2026-12-29)
 const char* const kGreaterRush = "BP_BattleBuff_GreaterSpeed_C";
 const char* const kStun = "BP_BattleBuff_Stun_C";
+const char* const kPowerfulStatus = "BP_BattleBuff_Powerful_125_C";   // the game's Powerful (logs of 2026-12-29)
+const char* const kGreaterPowerful = "BP_BattleBuff_GreaterPowerful_C";
+const char* const kMarked = "BP_BattleBuff_Marked_C";
 const char* const kSun = "BP_BattleBuff_Foretell_Charge_Sun_C";
 const char* const kMoon = "BP_BattleBuff_Foretell_Charge_Moon_C";
 
@@ -84,9 +93,15 @@ struct Fight {
     int sure = 0;                   // test only: hits of this skill made critical
     std::set<UObject*> hit;         // enemies (stats) that this skill hit
     std::set<UObject*> marked;      // enemies (stats) that burn from an Immolation or a Wildfire that spent its Stains
-    int taunter = -1;               // spot of the Lune who taunts
+    int taunter = -1;               // spot of the hero who taunts: Lune, or Gustave onto himself
     int taunt_owner = 0;
     int taunt_to = -1;              // spot of the hero that the taunt sends the attacks to
+    std::map<UObject*, int> shot;   // enemies (stats) Marked by a Marking Shot that no ally has hit since, and the spot of its Gustave
+    UObject* shot_hit = nullptr;    // the one of them that is being hit right now
+    bool broke = false;             // this skill already gave what comes with a Break
+    bool shared = false;            // From Fire: its heal went to the others
+    bool sharing = false;           // inside that
+    bool on_fire = false;           // it hit a burning enemy
     bool looked = false;            // classes of this fight found
 };
 Fight g;
@@ -213,6 +228,8 @@ void missing_card_for(UObject* hero)
 
 void overcharge_break(UObject* enemy)
 {
+    if (g.broke) return;
+    g.broke = true;
     log().write("hs_break", JsonObj().add("enemy", game::char_class(enemy)).add("spot", game::spot(enemy)), turn());
     game::ModCall mod;
     for (UObject* h : game::players()) {
@@ -345,6 +362,17 @@ void taunt_start()
     ui::toast("taunt_start", {shown(game::find_unit(true, to))}, 5);
 }
 
+// Gustave's Powerful, at the end of his turn, before the game takes one turn off his own statuses.
+void powerful_for_all()
+{
+    for (UObject* h : game::players())
+        if (!game::is_dead_fast(h)) give_status(game::stats(h), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful");
+    g.taunter = g.taunt_to = g.actor;   // the newest taunt counts
+    g.taunt_owner = coop::detail::owner_of_spot(g.actor);
+    log().write("hs_taunt", JsonObj().add("on", true).add("by", g.actor).add("owner", g.taunt_owner).add("to", g.actor), turn());
+    ui::toast("taunt_start", {shown(game::find_unit(true, g.actor))}, 5);
+}
+
 void retarget(HookCtx& ctx, UFunction* f, const wchar_t* out, const char* name)
 {
     if (!on() || g.taunter < 0 || !coop::s.enemy_turn) return;
@@ -468,6 +496,9 @@ void give_regen(UObject* stats)
 
 std::map<UObject*, double> g_hp;   // health before a heal
 
+void ally_regen();
+void heal_others(double share, const char* why);
+
 void after_heal(UObject* stats, double amount, int64_t reason)
 {
     UObject* hero = ue::component_owner(stats);
@@ -477,10 +508,108 @@ void after_heal(UObject* stats, double amount, int64_t reason)
         if (const auto all = game::buffs(stats); const auto* b = find(all, cls))
             log().write("hs_regen_heal", JsonObj().add("unit", game::char_class(hero)).add("amount", amount).add("reason", reason).add("before", g_hp[stats]).add("after", now)
                                              .add("max", game::max_hp(hero)).add("turns", b->turns), turn());
+    if (!g.sharing && game::spot(hero) == g.actor) {
+        if (g.skill == kRecovery) ally_regen();
+        if (g.skill == kFromFire && g.on_fire && amount > 0) heal_others(amount / std::max(1.0, game::max_hp(hero)), "with his");
+    }
     if (g.skill != kHealingLight || !g.stain_effect || g.healed || std::find(g.targets.begin(), g.targets.end(), stats) == g.targets.end()) return;
     g.healed = true;
     game::ModCall mod;
     give_regen(stats);
+}
+
+// ---- Recovery
+
+void ally_regen()
+{
+    if (g.healed) return;
+    g.healed = true;
+    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:regen"), 0);
+    UObject* ally = game::find_unit(true, random_ally(team(), g.actor, u));
+    if (!ally) { log().write("hs_regen", JsonObj().add("ok", false).add("err", "no ally"), turn()); return; }
+    game::ModCall mod;
+    give_regen(game::stats(ally));
+}
+
+// ---- From Fire
+
+void heal_others(double share, const char* why)
+{
+    g.shared = g.sharing = true;
+    game::ModCall mod;
+    UObject* gustave = game::stats(game::find_unit(true, g.actor));
+    for (UObject* h : game::players()) {
+        if (game::is_dead_fast(h) || game::spot(h) == g.actor) continue;
+        UObject* st = game::stats(h);
+        const double max = game::max_hp(h), before = ue::get_double(st, STR("CurrentHP")), amount = share * max;
+        ue::Call c(st, STR("RecoverHP"));   // stops at the hero's maximum
+        if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), gustave).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+        const double after = ue::get_double(st, STR("CurrentHP"));
+        log().write("hs_team_heal", JsonObj().add("ally", game::char_class(h)).add("spot", game::spot(h)).add("amount", amount).add("before", before).add("after", after).add("max", max).add("why", why)
+                                         .add("ok", c && after >= std::min(max, before + amount) - 1), turn());
+    }
+    g.sharing = false;
+}
+
+// ---- Marking Shot, Strike Storm
+
+bool has_mark(UObject* stats)
+{
+    for (const auto& b : game::buffs(stats)) if (b.cls == kMarked) return true;
+    return false;
+}
+
+void one_ap(UObject* hero, const char* event)
+{
+    UObject* st = game::stats(hero);
+    ue::Call c(st, STR("GainAP"));
+    if (!hero || !c) { log().write(event, JsonObj().add("ok", false).add("err", hero ? "no GainAP" : "no ally"), turn()); return; }
+    const int64_t before = std::llround(ue::get_double(st, STR("CurrentAP")));
+    c.set_int(STR("Amount"), 1).invoke();
+    log().write(event, JsonObj().add("ally", game::char_class(hero)).add("spot", game::spot(hero)).add("before", before).add("after", static_cast<int64_t>(std::llround(ue::get_double(st, STR("CurrentAP"))))).add("ok", true), turn());
+}
+
+void crit_ap()
+{
+    const uint16_t n = g.crits++;
+    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:crit_ap"), n);
+    one_ap(game::find_unit(true, random_ally(team(), g.actor, u)), "hs_crit_ap");
+}
+
+void mark_hit(UObject* enemy, UObject* attacker)
+{
+    const auto it = g.shot.find(enemy);
+    if (it == g.shot.end() || !attacker || !game::is_player(attacker)) return;
+    const int by = it->second;
+    if (game::spot(attacker) == by) {   // Gustave himself
+        if (!has_mark(enemy)) g.shot.erase(it);
+        return;
+    }
+    g.shot.erase(it);
+    game::ModCall mod;
+    one_ap(attacker, "hs_mark_ap");
+    UObject* gustave = game::find_unit(true, by);
+    if (!gustave || game::is_dead_fast(gustave)) return;
+    UObject* c = component(gustave, "UniqueMechanic_Charge");
+    const int64_t before = ue::get_int(c, STR("ChargeCount"), -1), max = ue::get_int(c, STR("MaxChargeCount"), -1);
+    ue::Call add(c, STR("AddCharge"));
+    if (add && before < max) add.invoke();
+    const int64_t after = ue::get_int(c, STR("ChargeCount"), -1);
+    log().write("hs_mark_charge", JsonObj().add("spot", by).add("before", before).add("after", after).add("of", max).add("ok", after >= 0 && after == std::min(max, before + 1)), turn());
+}
+
+// What Gustave's skills give once they are over.
+void gustave_turn_end()
+{
+    if (g.skill == kPowerful) powerful_for_all();
+    if (g.skill == kRecovery) ally_regen();   // if the game had nothing to heal
+    if (g.skill == kFromFire && g.on_fire && !g.shared) heal_others(kFromFireHeal, "no heal seen");
+    if (g.skill == kMarkingShot)
+        for (UObject* st : g.hit) {
+            const bool marked = has_mark(st);
+            if (marked) g.shot[st] = g.actor;
+            log().write("hs_shot", JsonObj().add("enemy", game::char_class(ue::component_owner(st))).add("spot", game::spot(ue::component_owner(st))).add("ok", marked), turn());
+        }
 }
 
 // ---- Rebirth
@@ -757,6 +886,7 @@ void init(HookBus& bus)
         g.stain_effect = false;
         g.owed = 0;
         g.risen = nullptr;
+        g.broke = g.shared = g.on_fire = false;
         g.hit.clear();
         if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;
         g.actor = game::spot(cur);
@@ -778,7 +908,11 @@ void init(HookBus& bus)
         for (UObject* t : to) if (t && game::is_player(t)) { g.targets.push_back(game::stats(t)); names += (names.empty() ? "" : " ") + game::char_class(t); }
         log().write("hs_heal_targets", JsonObj().add("targets", names), turn());
     });
-    bus.pre(fn(game::path::BattleChar, L"OnTurnEnded"), [](HookCtx& ctx, UFunction*) { if (g.skill == kMayhem && on() && game::is_player(ctx.Context) && game::spot(ctx.Context) == g.actor) mayhem_turn_end(); });
+    bus.pre(fn(game::path::BattleChar, L"OnTurnEnded"), [](HookCtx& ctx, UFunction*) {
+        if (g.skill.empty() || !on() || g.skill.empty() || !game::is_player(ctx.Context) || game::spot(ctx.Context) != g.actor) return;   // on() clears what an earlier fight left
+        if (g.skill == kMayhem) mayhem_turn_end();
+        gustave_turn_end();
+    });
     bus.post(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx& ctx, UFunction*) {
         if (!on() || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) return;
         for (int spot : g.raised) {
@@ -791,9 +925,17 @@ void init(HookBus& bus)
         g.stain_effect = false;
         g.hit.clear();
         if (g.taunter < 0) return;
-        UObject* lune = game::find_unit(true, g.taunter);
-        if (ctx.Context == lune) taunt_end("her turn");
-        else if (!lune || game::is_dead_fast(lune)) taunt_end("down");
+        UObject* who = game::find_unit(true, g.taunter);
+        if (ctx.Context == who) taunt_end("own turn");
+        else if (!who || game::is_dead_fast(who)) taunt_end("down");
+    });
+    bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction*) {   // the hit itself takes the Mark away
+        if (g.shot.empty() || !on()) return;
+        g.shot_hit = nullptr;
+        const auto it = g.shot.find(ctx.Context);
+        if (it == g.shot.end()) return;
+        if (!has_mark(ctx.Context)) g.shot.erase(it);
+        else if (!coop::s.enemy_turn || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) g.shot_hit = ctx.Context;   // not a Burn that a hero gave it
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
         if (g.skill != kMayhem || g.adding || !on() || g.skill != kMayhem) return;   // an added hit uses the changed builder again; on() clears what an earlier fight left
@@ -811,8 +953,13 @@ void init(HookBus& bus)
         if (g.mayhem == Light) mayhem_damage(builder, Light, kMayhemExtreme);
     });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (g.adding || !on()) return;
+        if (!on()) return;
         UObject* damages = ue::read_out_object(ctx, f, STR("BattleDamages"));
+        if (g.shot_hit == ctx.Context && g.shot_hit) {
+            g.shot_hit = nullptr;
+            if (damages && ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false)) mark_hit(ctx.Context, ue::component_owner(ue::get_object(damages, STR("SourceCharacter"))));
+        }
+        if (g.adding) return;
         if (damages && g_damages_class.empty()) g_damages_class = class_path(damages);
         if (g.skill.empty() || !damages || !ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false)) return;
         UObject* who = ue::component_owner(ctx.Context);
@@ -828,6 +975,9 @@ void init(HookBus& bus)
             if (g.stain_effect) { game::ModCall mod; give_ap(1); }
             else ++g.owed;
         }
+        if (g.skill == kMarkingShot) g.hit.insert(ctx.Context);
+        if (g.skill == kFromFire && burning(ctx.Context)) g.on_fire = true;
+        if (g.skill == kStrikeStorm && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_ap(); }
         if (g.skill == kLumiereAssault && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_shield(); }
     });
     bus.pre(fn(game::path::Stats, L"RecoverHP"), [](HookCtx& ctx, UFunction*) { if (on()) g_hp[ctx.Context] = ue::get_double(ctx.Context, STR("CurrentHP")); });
@@ -842,7 +992,7 @@ void init(HookBus& bus)
         if (g.stain_effect) rebirth_gift();
     });
     bus.post(fn(game::path::Stats, L"TryPerformBreakStun"), [](HookCtx& ctx, UFunction* f) {
-        if (!on() || g.skill != kOvercharge || !ue::read_out_bool(ctx, f, STR("Success")).value_or(false)) return;
+        if (!on() || (g.skill != kOvercharge && g.skill != kShatter) || !ue::read_out_bool(ctx, f, STR("Success")).value_or(false)) return;
         UObject* enemy = ue::component_owner(ctx.Context);
         if (enemy && !game::is_player(enemy)) overcharge_break(enemy);
     });

@@ -20,4 +20,13 @@ inline std::string with_effect(std::string game, std::string_view word, std::str
     return game + "\n" + std::string(line);
 }
 
+// The game's own words changed where the effect itself is another one. false: not there (another language).
+inline bool replace(std::string& game, std::string_view from, std::string_view to)
+{
+    const size_t at = from.empty() ? std::string::npos : game.find(from);
+    if (at == std::string::npos) return false;
+    game.replace(at, from.size(), to);
+    return true;
+}
+
 } // namespace e33::skill_text

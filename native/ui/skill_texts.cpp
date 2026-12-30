@@ -33,6 +33,12 @@ struct Entry { const char* key; const wchar_t* asset; };
 constexpr Entry kSkills[] = {
     {"skill_lumiere_assault", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_Combo1.DA_Skill_Gustave_Combo1"},
     {"skill_overcharge", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_UnleashCharge.DA_Skill_Gustave_UnleashCharge"},
+    {"skill_powerful", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_Powerful.DA_Skill_Gustave_Powerful"},
+    {"skill_marking_shot", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_MarkingShot.DA_Skill_Gustave_MarkingShot"},
+    {"skill_recovery", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_PerfectRecovery.DA_Skill_Gustave_PerfectRecovery"},
+    {"skill_from_fire", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_FromFire.DA_Skill_Gustave_FromFire"},
+    {"skill_shatter", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_PerfectBreak.DA_Skill_Gustave_PerfectBreak"},
+    {"skill_strike_storm", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_Strikestorm.DA_Skill_Gustave_Strikestorm"},
     {"skill_immolation", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Immolation.DA_Skill_Lune_Immolation"},
     {"skill_wildfire", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Wildfire.DA_Skill_Lune_Wildfire"},
     {"skill_rockslide", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthSpike.DA_Skill_Lune_EarthSpike"},
@@ -102,11 +108,13 @@ bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
         }
         return ours_in;
     }
-    const std::string game = read(s.game);   // in the game's language of the moment
+    std::string game = read(s.game);   // in the game's language of the moment
     if (game.empty()) return false;
     // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
     const std::string key = e.key, line = ui::text(key + "_line");
-    const std::string want = key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
+    // Two skills reach more heroes than the game's text says. In From Fire's that is all there is to say.
+    const bool other = (key == "skill_powerful" || key == "skill_from_fire") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
+    const std::string want = other && key == "skill_from_fire" ? game : key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
     if (ours_in && s.shown == want) return false;
     const Bytes made = make(want);
     if (made.size() != n) return false;

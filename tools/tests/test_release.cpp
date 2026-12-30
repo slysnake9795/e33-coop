@@ -228,6 +228,9 @@ static void test_hero_skills()
         CHECK(with_effect("5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</>", "Critical Hits", "and X", "L.") == "5 hits.\nCritical Hits</> give 1 <k id=\"a.b\">Charge</> and X" && with_effect("Consumes A\nNext", "Consumes", "and X", "L.") == "Consumes A and X\nNext");
         CHECK(with_effect("Applies 3 Burn\nConsumes <img id=\"a\"/><img id=\"a\"/>: Increased damage.", "Consumes", "and X", "L.") == "Applies 3 Burn\nConsumes <img id=\"a\"/><img id=\"a\"/>: Increased damage and X.");
         CHECK(with_effect("Can Break.\r\n", "", "", "L.") == "Can Break.\nL." && with_effect("Bricht.", "Consumes", "and X", "L.") == "Bricht.\nL.");
+        std::string t = "Heals</> self by 20% if";
+        CHECK(e33::skill_text::replace(t, " self by", " all allies by") && t == "Heals</> all allies by 20% if" && !e33::skill_text::replace(t, " self by", "x") && !e33::skill_text::replace(t, "", "x"));
+        CHECK(e33::hero_skills::skill_name("Strikestorm_Gustave") == e33::hero_skills::kStrikeStorm);
     }
     using namespace e33::hero_skills;
     using V = std::vector<int>;
@@ -267,8 +270,10 @@ static void test_hero_skills()
     {   // a running taunt stays on its hero, also with less health than the other; down or gone: the other one
         std::vector<Hero> k = {{0, 1, true, 100}, {1, 0, true, 10}, {2, 1, true, 100}, {3, 0, true, 90}};
         CHECK(keep_target(k, 1, 1) == 1);
+        CHECK(keep_target(k, 1, 0, 1) == 1);   // Gustave's Powerful: onto himself, however little health he has
         k[1].alive = false;
         CHECK(keep_target(k, 1, 1) == 3);
+        CHECK(keep_target(k, 1, 0, 1) == -1);
         k[3].alive = false;
         CHECK(keep_target(k, 1, 1) == -1 && keep_target({}, 1, 1) == -1);
     }

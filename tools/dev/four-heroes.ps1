@@ -279,20 +279,47 @@ function Show-Solo($ev, $turns, $def) {
     & $say ($texts.Count -ge 7) "New descriptions: $($texts.Count)"
     $help = @(& $ev '"ev":"balance_extra"' | Where-Object { $_.data.added })
     & $say ($help.Count) "Boss helper: $(@($help | ForEach-Object { $_.data.enemy }) -join ', ')"
-    $sh = @(& $ev '"ev":"hs_shield"'); $wrong = @($sh | Where-Object { -not $_.data.ok })
-    & $say ($sh.Count -and -not $wrong) "Lumiere Assault: $($sh.Count) shields, $($wrong.Count) failed ($(@($sh | Where-Object { $_.data.ally } | Group-Object { $_.data.ally } | ForEach-Object { "$($_.Name.Split('_')[1]) $($_.Count)" }) -join ', '))"
     $im = @(& $ev '"ev":"hs_stains"' | Where-Object { $_.data.skill -eq "Immolation" -and $_.data.effect }); $crit = @(& $ev '"ev":"hs_crit"')
     & $say ($im.Count -and $crit.Count) "Immolation: spent the Ice Stain $($im.Count) times, +25% critical chance on $($crit.Count) hits"
-    $taunt = @(& $ev '"ev":"hs_taunt"'); $to = @($taunt | Where-Object { $_.data.on })
+    $taunt = @(& $ev '"ev":"hs_taunt"'); $to = @($taunt | Where-Object { $_.data.on -and $_.data.by -ne 2 })
     & $say ($to.Count -and -not @($to | Where-Object { $_.data.to -eq $_.data.by }).Count) "Ice Lance: $($to.Count) taunts, to $(@($to | ForEach-Object { $name[[int]$_.data.to] }) -join ', ')"
-    $cur = $null; $good = 0; $left = @()
+    $cur = $null; $good = 0; $self = 0; $left = @()
     foreach ($t in $turns) {
         foreach ($x in @($taunt | Where-Object { $_.turn -le $t.turn } | Select-Object -Last 1)) { $cur = $(if ($x.data.on) { [int]$x.data.to } else { $null }) }
         $spots = @($def | Where-Object { $_.turn -eq $t.turn } | ForEach-Object { [int]$_.data.spot } | Sort-Object -Unique)
         if ($null -eq $cur -or $t.data.player -or $spots.Count -ne 1) { continue }
-        if ($spots[0] -eq $cur) { $good++ } else { $left += "turn $($t.turn) $($t.data.actor) hit $($name[$spots[0]])" }
+        if ($spots[0] -eq $cur) { $good++; if ($cur -eq 2 -and $x.data.by -eq 2) { $self++ } } else { $left += "turn $($t.turn) $($t.data.actor) hit $($name[$spots[0]])" }
     }
     & $say ($good -and -not $left) "   attacks on one hero while the taunt was on: $good on the taunted hero, $($left.Count) on another$(if ($left) { ' (' + ($left -join ', ') + ')' })"
+    Show-Gustave $ev $taunt $self
+}
+
+# Gustave's skills after the two starting ones.
+function Show-Gustave($ev, $taunt, $self) {
+    $say = { param($ok, $text) Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    $who = { param($e) "$($e.data.ally)$($e.data.unit)" -replace '^BP_|_Battle_C$', '' -replace 'Noah', 'Gustave' }
+    $texts = @(& $ev '"ev":"skill_text"' | Where-Object { $_.data.on -and $_.data.text -match "^skill_(powerful|marking_shot|recovery|from_fire|shatter|strike_storm)\.Description$" })
+    & $say ($texts.Count -ge 6) "Gustave's new descriptions: $($texts.Count) of 6"
+    foreach ($t in $texts) { Write-Host "      $("$($t.data.now)" -replace '<[^>]*>', '' -replace '\s+', ' ')" }
+    foreach ($s in "Powerful", "MarkingShot", "PerfectRecovery", "FromFire", "StrikeStorm", "PerfectBreak") {
+        $n = @(& $ev "`"ev`":`"tr_action`".*`"${s}_Gustave`"").Count; & $say $n "      $s used $n times"
+    }
+    $p = @(& $ev '"ev":"hs_powerful"'); $bad = @($p | Where-Object { -not $_.data.ok })
+    & $say ($p.Count -and $p.Count % 4 -eq 0 -and -not $bad) "Powerful: on all four heroes, $($p.Count) times in all, $($bad.Count) failed$(if ($bad) { ' (' + $bad[0].data.err + ')' }); the game itself had reached $(@($p | Where-Object { $_.data.before -gt 0 }).Count)"
+    $t = @($taunt | Where-Object { $_.data.on -and $_.data.by -eq 2 })
+    & $say ($t.Count -and -not @($t | Where-Object { $_.data.to -ne 2 }).Count) "   Gustave taunted $($t.Count) times; attacks on Gustave alone meanwhile: $self"
+    $shot = @(& $ev '"ev":"hs_shot"' | Where-Object { $_.data.ok }); $ap = @(& $ev '"ev":"hs_mark_ap"'); $ch = @(& $ev '"ev":"hs_mark_charge"')
+    & $say ($shot.Count -and $ap.Count -and -not @($ap | Where-Object { -not $_.data.ok -or $_.data.after -ne [math]::Min($_.data.before + 1, 9) })) "Marking Shot: Marked $($shot.Count) times, 1 AP to an ally $($ap.Count) times ($(@($ap | ForEach-Object { "$(& $who $_) $($_.data.before) to $($_.data.after)" }) -join ', '))"
+    & $say ($ch.Count -and -not @($ch | Where-Object { -not $_.data.ok })) "   Gustave's Charges: $(@($ch | ForEach-Object { "$($_.data.before) to $($_.data.after)" }) -join ', ')"
+    $acts = @{}; foreach ($a in @(& $ev '"ev":"tr_action".*"PerfectRecovery_Gustave"')) { $acts[[int]$a.turn] = 1 }
+    $r = @(& $ev '"ev":"hs_regen"' | Where-Object { $acts[[int]$_.turn] })
+    & $say ($r.Count -and -not @($r | Where-Object { -not $_.data.ok -or "$($_.data.unit)" -match "Noah" })) "Recovery: Regen to $(@($r | ForEach-Object { & $who $_ }) -join ', ')"
+    $h = @(& $ev '"ev":"hs_team_heal"'); $bad = @($h | Where-Object { -not $_.data.ok })
+    & $say ($h.Count -and -not $bad) "From Fire: healed $(@($h | ForEach-Object { "$(& $who $_) $([math]::Round($_.data.before)) to $([math]::Round($_.data.after))" }) -join ', ') ($(@($h | ForEach-Object { $_.data.why } | Select-Object -Unique) -join ', ')), $($bad.Count) wrong"
+    $c = @(& $ev '"ev":"hs_crit_ap"')
+    & $say ($c.Count -and -not @($c | Where-Object { -not $_.data.ok -or $_.data.after -ne [math]::Min($_.data.before + 1, 9) })) "Strike Storm: 1 AP on $($c.Count) critical hits ($(@($c | ForEach-Object { "$(& $who $_) $($_.data.before) to $($_.data.after)" }) -join ', '))"
+    $b = @(& $ev '"ev":"hs_break"'); $g = @(& $ev '"ev":"hs_break_gift"'); $bad = @($g | Where-Object { -not $_.data.ok })
+    & $say ($b.Count -and $g.Count -eq 3 * $b.Count -and -not $bad) "Shatter: $($b.Count) casts with a Break, gifts to $(@($g | ForEach-Object { $_.data.hero }) -join ', '), $($bad.Count) failed"
 }
 
 # The co-op effects of the starting skills. One that never came on leaves no line of its own, so each one is looked for.
@@ -427,7 +454,7 @@ try {
         $rec = Join-Path $hostDir "recording.jsonl"
         # Short launches of -HeroSkills, on the host's side only: Lune's first skill is Mayhem with four Stains of one kind, or ("skills") the other new skills one after another.
         $only = $(if ($HeroSkills -and $stage -match '^(fire|ice|lightning|earth|light|skills|ap|new|solo)-host$') { $Matches[1] } else { "" })
-        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "new") { 34 } elseif ($only -eq "solo") { 30 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
+        $limit = $(if ($group) { $GroupTurns } elseif ($only -eq "skills") { 42 } elseif ($only -eq "ap") { 36 } elseif ($only -eq "new") { 34 } elseif ($only -eq "solo") { 50 } elseif ($only -eq "fire") { 16 } elseif ($only) { 11 } else { $MaxTurns })
         $useActs = $skillActs
         if ($only -eq "skills") { $useActs = @($skillActs | Where-Object { $_.skill -ne "Mayhem" }) + @(@{ hero = "Lune"; type = "skill"; skill = "Electrify"; combo = @("perfect", "success") }) }
         elseif ($only -eq "ap") { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Immolation", "ThermalTransfer", "Thunderfall", "Mayhem", "ThermalTransfer", "Electrify" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
@@ -435,8 +462,9 @@ try {
             $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" } | ForEach-Object { $a = @{} + $_; if ($a.hero -eq "Maelle") { $a.target = "enemy:1" }; $a }) +
                        @("Wildfire", "RockSlide", "Rebirth" | ForEach-Object { $a = @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") }; if ($_ -eq "Rebirth") { $a.target = "hero:Frey" }; $a })
         }
-        elseif ($only -eq "solo") {   # without F7 and without another player: one boss, Gustave's shields, Lune's two starting skills
-            $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Immolation", "IceGust", "IceGust" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } })
+        elseif ($only -eq "solo") {   # without F7 and without another player: one boss, Gustave's six later skills, Lune's two starting ones
+            $useActs = @($skillActs | Where-Object { $_.hero -notin "Lune", "Frey" }) + @("Immolation", "IceGust", "Immolation", "Immolation", "IceGust", "IceGust" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) +
+                       @("Powerful_Gustave", "MarkingShot_Gustave", "PerfectRecovery_Gustave", "FromFire_Gustave", "StrikeStorm_Gustave", "PerfectBreak_Gustave" | ForEach-Object { @{ hero = "Frey"; type = "skill"; skill = $_; combo = @("perfect", "success") } })
         }
         elseif ($only) { $useActs = @($skillActs | Where-Object { $_.hero -ne "Lune" -and $_.skill -ne "UnleashCharge" }) + @("Mayhem", "Immolation" | ForEach-Object { @{ hero = "Lune"; type = "skill"; skill = $_; combo = @("perfect", "success") } }) }
         $old = $Reuse -and $isHost -and (Test-Path $rec)   # already played: only read again, for the comparison
@@ -485,9 +513,12 @@ try {
                 $sc.lune_stains = @(@(3, 3), @(4, 3, 2), @(4, 4, 4))
             } elseif ($only -eq "solo") {
                 $sc.encounter = "SM_Eveque*1"; $sc.unlock_jump = $true
-                $sc.sure_crits = @("Combo1_Gustave"); $sc.Remove("light_down"); $sc.Remove("fill_break"); $sc.Remove("unequip")
-                $sc.learn = @(& $asset "Mayhem")   # not used, only so that the descriptions are logged
-                $sc.lune_stains = @(@(3), @(5), @(5), @(3), @(5), @(5))
+                $sc.hero_ap = 8   # Strike Storm costs 7, and 9 is full: room to see 1 AP more
+                $sc.sure_crits = @("StrikeStorm_Gustave"); $sc.Remove("light_down"); $sc.fill_break = "Frey"   # of these skills only Shatter can Break
+                $gus = { param($n) @{ hero = "Frey"; skill = "/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_$n.DA_Skill_Gustave_$n" } }
+                $sc.unequip = @("Combo1", "UnleashCharge" | ForEach-Object { & $gus $_ })   # six places
+                $sc.learn = @("Powerful", "MarkingShot", "PerfectRecovery", "FromFire", "Strikestorm", "PerfectBreak" | ForEach-Object { & $gus $_ })
+                $sc.lune_stains = @(@(3), @(5), @(3), @(3), @(5), @(5))
             } else {
                 $n = @{ fire = 2; ice = 3; lightning = 4; earth = 5; light = 7 }[$only]
                 $sc.sure_crits = @($(if ($only -eq "lightning") { "Mayhem" } else { "None" })); $sc.learn = @(& $asset "Mayhem"); $sc.Remove("unequip"); $sc.Remove("fill_break")   # no Overcharge: a Break would Stun the target before Mayhem does
@@ -655,7 +686,7 @@ try {
         # What the co-op effects did, for the comparison: numbers after each one, in order.
         $did = @{}
         if ($HeroSkills) {
-            foreach ($e in @(& $ev '"ev":"hs_(ap|full_ap|shell|defenseless|rebirth|rush|regen|regen_heal|burn|mark|shield|stun|second_turn|mayhem|mayhem_added|mayhem_hits|mayhem_burn|mayhem_shield|mayhem_heal|mayhem_raised|stains)"')) {
+            foreach ($e in @(& $ev '"ev":"hs_(ap|full_ap|powerful|mark_ap|mark_charge|team_heal|crit_ap|shell|defenseless|rebirth|rush|regen|regen_heal|burn|mark|shield|stun|second_turn|mayhem|mayhem_added|mayhem_hits|mayhem_burn|mayhem_shield|mayhem_heal|mayhem_raised|stains)"')) {
                 $x = $e.data; $k = [int]$e.turn
                 $say1 = @("spot", "unit", "ally", "hero", "enemy", "skill", "spent", "element", "kind", "critical", "of", "landed", "amount", "after", "ok") | Where-Object { $null -ne $x.$_ } | ForEach-Object { "$($x.$_)" -replace '^BP_(EnemyBattle_)?|_C$', '' }
                 $did[$k] += " [$($e.ev.Substring(3)) $($say1 -join ' ')]"
