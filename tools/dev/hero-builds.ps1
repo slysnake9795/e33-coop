@@ -8,7 +8,8 @@
 #           is undone; the team changed here goes back. Then two beeps: a person opens the menus and tries it on Lune and on Gustave. F9 ends it.
 # With -Menus, shorter, and a person plays both launches: F5 (who plays which hero) as the host and as the second player, and the other player's hero,
 # which has to be grey and closed in the game's own menus. Nothing else is tried. The mod also writes down what the hero menus are made of.
-# With -Curator, the same two launches in the camp, beside the Curator: his weapon upgrades, closed for the other player's hero.
+# With -Curator, the same two launches in the camp, beside the Curator: his weapon upgrades, closed for the other player's hero. With all four heroes, Lune
+# is the second player's: he wasn't in the camp with only Gustave and Lune in the team (build 121), and was there with Maelle and Sciel (build 116).
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the end, also
 # after an error or Ctrl+C. Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
 param(
@@ -158,8 +159,8 @@ function Show-Menus($log, $leader) {
     $key = @(& $ev '"ev":"tr_step",.*"do":"wait_key"') | Select-Object -First 1
     if (-not $key) { & $say $false "the part with your hands on it was not reached"; Show-Rest $ev; return }
     $hands = { param($p) @(& $ev $p | Where-Object { $_.ts -gt $key.ts }) }
-    $other = if ($leader) { "Lune" } else { "Frey" }
-    $name = if ($leader) { "Lune" } else { "Gustave" }
+    $other = if ($leader) { "Lune" } elseif ($Curator) { "(Frey|Maelle|Sciel)" } else { "Frey" }
+    $name = if ($leader) { "Lune" } elseif ($Curator) { "a hero of the host" } else { "Gustave" }
     # F5
     $open = @(& $hands '"ev":"hero_menu",' | Where-Object { $_.data.open })
     $given = @(& $hands '"ev":"coop_owner_reassigned"')
@@ -171,7 +172,7 @@ function Show-Menus($log, $leader) {
         } else { & $say (-not $given.Count) "nothing could be changed in it as the second player" }
     }
     # The game's own menus. While the host has Lune, she is the host's own hero and doesn't count.
-    $theirs = { param($e) $last = $given | Where-Object { $_.data.character -eq $other -and $_.ts -lt $e.ts } | Select-Object -Last 1; -not $last -or $last.data.player -ne $(if ($leader) { 0 } else { 1 }) }
+    $theirs = { param($e) $last = $given | Where-Object { $_.data.character -match "^$other$" -and $_.ts -lt $e.ts } | Select-Object -Last 1; -not $last -or $last.data.player -ne $(if ($leader) { 0 } else { 1 }) }
     if ($Curator) {
         $at = @(& $ev '"ev":"tr_to_flag"') | Select-Object -Last 1
         if (-not $at.data.ok) { Write-Host "   TEST the hero was not put beside the Curator, who stands about 25 m further, ahead and to the right ($($at.data.why))" }
@@ -194,7 +195,7 @@ function Show-Menus($log, $leader) {
     Write-Host "       refused: $name on the team page $(@($no | Where-Object { $_.data.class -match 'Team' }).Count) times, a picto that $name wears $(@($no | Where-Object { $_.data.class -match 'Pictos' }).Count) times"
     $miss = @(& $ev '"ev":"menu_lock_gate"' | Where-Object { -not $_.data.ok })
     if ($miss) { Write-Host "   BAD the game has no such function: $(($miss | ForEach-Object { "$($_.data.class).$($_.data.function)" } | Sort-Object -Unique) -join ', ')" }
-    $changed = @(& $hands '"ev":"tr_build_seen"' | Where-Object { $_.data.hero -eq $other -and $_.data.menu -and (& $theirs $_) })
+    $changed = @(& $hands '"ev":"tr_build_seen"' | Where-Object { $_.data.hero -match "^$other$" -and $_.data.menu -and (& $theirs $_) })
     & $say (-not $changed.Count) "nothing on $name could be changed: $(-not $changed.Count)"
     $slow = ($lock | ForEach-Object { $_.data.ms } | Measure-Object -Maximum).Maximum
     Write-Host "       looking at the menus took $([math]::Round($slow, 1)) ms at most, $(@(& $ev '"ev":"menu_map"').Count) kinds of menu parts written down"
@@ -221,7 +222,7 @@ $peer = $null
 $rec = Join-Path $safe "recording.jsonl"
 $snapshot = Join-Path $safe "joined-snapshot.sav"   # a save: not in the zip
 $wait = @{ do = "wait_world"; s = 3; timeout = 150 }
-$hands = @{ do = "wait_key"; watch = @("Lune", "Frey"); timeout = $HandsSec; soft = $true }, @{ do = "wait"; s = 6 }
+$hands = @{ do = "wait_key"; exit_key = $true; watch = @(if ($Curator) { "Lune", "Frey", "Maelle", "Sciel" } else { "Lune", "Frey" }); timeout = $HandsSec; soft = $true }, @{ do = "wait"; s = 6 }
 if ($Menus) { $PictureEvery = 2 }
 $place = @(@{ do = "to_flag" })
 if ($Curator) { $place = @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, @{ do = "teleport"; pos = @(-3981, 272, 200); yaw = 143 }, @{ do = "wait"; s = 3 },
@@ -242,7 +243,9 @@ try {
         if ($leader) {
             $sc.save = "e33coop-test/REPEAT"
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=0", "-e33seed=1234", "-e33updates=off")
-            $steps += $wait, @{ do = "set_party"; party = @("Frey", "Lune") }, (Do-Build "stock" "Lune"), (Do-Build "materials" "Lune"), (Do-Build "levels" "Lune"), (Do-Build "levels" "Frey")
+            $team = @(if ($Curator) { "Frey", "Lune", "Maelle", "Sciel" } else { "Frey", "Lune" })
+            if ($Curator) { $sc.add_heroes = @("Maelle", "Sciel"); $sc.party = $team; $sc.launch_args += "-e33owners=Lune:1" }
+            $steps += $wait, @{ do = "set_party"; party = $team }, (Do-Build "stock" "Lune"), (Do-Build "materials" "Lune"), (Do-Build "levels" "Lune"), (Do-Build "levels" "Frey")
             $steps += @("HealingLight", "EarthQuake", "Thunderfall", "Electrify", "ThermalTransfer", "Wildfire", "Mayhem" | ForEach-Object { Do-Build "learn" "Lune" "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" })
             $steps +=
                 (Do-Build "picto" "Lune"), (Do-Build "picto" "Frey"), @{ do = "build"; op = "reset_attributes"; character = "Lune" }, @{ do = "build"; op = "reset_attributes"; character = "Frey" },
@@ -329,7 +332,7 @@ try {
                 if ($yours) {
                     try { [Console]::Beep(900, 300); [Console]::Beep(1200, 500) } catch { }
                     if (-not $leader) { Show-Bag $log.FullName }
-                    if ($Curator) { Write-Host "   YOUR TURN, as $(if ($leader) { 'the host (Gustave)' } else { 'Lune' }). Talk to the Curator, open the weapon upgrades, press Q and E, click the other hero. Leave, then press F9." }
+                    if ($Curator) { Write-Host "   YOUR TURN, as $(if ($leader) { 'the host (Gustave)' } else { 'Lune' }). Talk to the Curator, open the weapon upgrades, press Q and E, click a hero that is not yours, upgrade a weapon of your own. Leave, then press F9." }
                     elseif ($Menus -and $leader) { Write-Host "   YOUR TURN, as the host (Gustave). F5: give Lune to yourself and back. Then try to open Lune in the game's menus. Close them, then press F9." }
                     elseif ($Menus) { Write-Host "   YOUR TURN, as Lune. F5: you can only look. Then change something on Lune, and try to open Gustave. Close the menus, then press F9." }
                     else { Write-Host "   YOUR TURN, as Lune: change her points, skills, pictos and weapon, then try the same on Gustave. Close the menus, then press F9." }
