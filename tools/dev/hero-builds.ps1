@@ -174,7 +174,7 @@ function Show-Menus($log, $leader) {
     $theirs = { param($e) $last = $given | Where-Object { $_.data.character -eq $other -and $_.ts -lt $e.ts } | Select-Object -Last 1; -not $last -or $last.data.player -ne $(if ($leader) { 0 } else { 1 }) }
     if ($Curator) {
         $at = @(& $ev '"ev":"tr_to_flag"') | Select-Object -Last 1
-        if (-not $at.data.ok) { Write-Host "   TEST the hero was not put beside the Curator ($($at.data.why))" }
+        if (-not $at.data.ok) { Write-Host "   TEST the hero was not put beside the Curator, who stands about 25 m further, ahead and to the right ($($at.data.why))" }
         $up = @(& $hands '"ev":"coop_economy_delta",.*"why":"upgrade"')
         Write-Host "       weapons upgraded: $($up.Count)$(if ($up) { ' (' + (($up | ForEach-Object { $_.data.parts }) -join '; ') + ')' })"
     }
@@ -224,7 +224,8 @@ $wait = @{ do = "wait_world"; s = 3; timeout = 150 }
 $hands = @{ do = "wait_key"; watch = @("Lune", "Frey"); timeout = $HandsSec; soft = $true }, @{ do = "wait"; s = 6 }
 if ($Menus) { $PictureEvery = 2 }
 $place = @(@{ do = "to_flag" })
-if ($Curator) { $place = @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, @{ do = "to_flag"; actor = "BP_Character_Camp_Curator_C" } }
+if ($Curator) { $place = @{ do = "change_map"; level = "Level_Camp_Main" }, @{ do = "wait"; s = 5 }, $wait, @{ do = "teleport"; pos = @(-3981, 272, 200); yaw = 143 }, @{ do = "wait"; s = 3 },
+    @{ do = "teleport"; pos = @(-4507, 348, 200); yaw = 143 }, @{ do = "wait"; s = 4 }, @{ do = "to_flag"; actor = "BP_Character_Camp_Curator_C" } }   # he is only loaded once a hero is near: up to him in two steps, over ground that was walked in a test
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
