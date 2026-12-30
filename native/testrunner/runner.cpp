@@ -1805,8 +1805,8 @@ void next_step(const char* why)
     g.step_started = false;
 }
 
-// {"do":"wait","until":..,"exit_key":true}: a person plays. Only to places the game itself says one can stand on (build 109 put Lune beside the level):
-//   F9    loads this area again at its own arrival point beside the way out, the one a player gets who comes in there
+// {"do":"wait","until":..,"exit_key":true}: a person plays.
+//   F9    sets off the way out of the area, from anywhere
 //   Home  beside the closest item lying around, on ground that the game marks as walkable; pressed again: the next one
 bool walkable(const double around[3], double out[3])
 {
@@ -1857,39 +1857,30 @@ void to_next_item(UObject* pawn, const double me[3])
     log().write("tr_item_key", JsonObj().add("ok", false).add("items", static_cast<int64_t>(all.size())));
 }
 
-void to_way_out(const double me[3], bool go, bool led)
+// The way out itself, set off as the game does when a hero steps into it. The closest one can be half a level away, past places that can't be reached
+// in a short test. Only when it is open for this player: that is what the mod decides (explore_maps.cpp).
+void to_way_out(const double me[3], bool go)
 {
     double best = 1e18;
     const auto pts = game::teleport_points();
     const game::TeleportPoint* pick = nullptr;
     for (const auto& t : pts) {
         const double d = std::hypot(t.box[0] - me[0], t.box[1] - me[1]);
-        log().write("tr_way_out", JsonObj().add("name", t.name).add("row", t.row).add("x", std::round(t.box[0])).add("y", std::round(t.box[1])).add("z", std::round(t.box[2])).add("off", std::round(d)));
         if (d < best) { best = d; pick = &t; }
     }
-    if (!pick) return;
-    std::string tag;
-    double beside = 1e18;
-    for (UObject* o : game::actor_instances(STR("BP_jRPG_MapSpawnPoint_C"))) {
-        double p[3]{};
-        const auto* name = ue::value_ptr<RC::Unreal::FName>(o, STR("SpawnPointTag"));
-        if (!name || !game::location(o, p)) continue;
-        const std::string n = ue::to_utf8(name->ToString());
-        const double d = std::hypot(p[0] - pick->box[0], p[1] - pick->box[1]);
-        log().write("tr_spawn_point", JsonObj().add("tag", n).add("x", std::round(p[0])).add("y", std::round(p[1])).add("z", std::round(p[2])).add("from_way_out", std::round(d)));
-        if (n != "None" && d < beside) { beside = d; tag = n; }
-    }
+    if (!pick) { log().write("tr_exit_key", JsonObj().add("ok", false).add("why", "no way out in this area")); return; }
+    ue::Call q(ue::get_object(pick->actor, STR("TeleportBox")), STR("GetGenerateOverlapEvents"));
+    const bool open = q && q.invoke() && q.out_bool(STR("ReturnValue"));
+    log().write("tr_way_out", JsonObj().add("name", pick->name).add("row", pick->row).add("off", std::round(best)).add("open", open).add("leads", explore::is_pilot()));
     if (!go) return;
-    // Not while this player leads or just has: the other game would be told to load the area again too.
-    const bool ok = beside < 6000 && !led && game::change_map(ue::from_utf8(game::current_level()), ue::from_utf8(tag));
-    log().write("tr_exit_key", JsonObj().add("ok", ok).add("tag", tag).add("from_way_out", std::round(beside)).add("led", led));
+    ue::Call c(pick->actor, STR("ProcessChangeMap"));
+    const bool ok = open && c && c.invoke();
+    log().write("tr_exit_key", JsonObj().add("ok", ok).add("why", ok ? "" : open ? "ProcessChangeMap failed" : "closed for this player"));
 }
 
 void person_keys(bool first)
 {
     static bool was[2]{};
-    static double led_at = -100;
-    if (explore::is_pilot()) led_at = g.t;
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     bool hit[2]{};
@@ -1904,7 +1895,7 @@ void person_keys(bool first)
     double me[3]{};
     if (!game::location(pawn, me)) return;
     if (hit[1]) to_next_item(pawn, me);
-    else to_way_out(me, hit[0], g.t - led_at < 8);
+    else to_way_out(me, hit[0]);
 }
 
 bool world_stable(double need)
