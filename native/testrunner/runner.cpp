@@ -1929,6 +1929,12 @@ void run_explore_step(float dt)
         g.step_started = true;
         log().write("tr_step", JsonObj().add("step", static_cast<int64_t>(g.step)).add("do", what));
     }
+    if (g.step_t > timeout && st["soft"].as_bool(false)) {   // not seen in time: noted, and the test goes on
+        ++g.metrics["soft_timeouts"];
+        log().write("tr_soft_timeout", JsonObj().add("step", static_cast<int64_t>(g.step)).add("until", st["until"].as_string("")));
+        next_step("timed out");
+        return;
+    }
     if (g.step_t > timeout) { fail("explore step " + std::to_string(g.step) + " (" + what + ") timed out"); return; }
     // "close_pause": the game opens its pause menu when its window loses the focus, and then nothing moves any more.
     static double pause_look = 0;
@@ -2293,6 +2299,30 @@ void run_explore_step(float dt)
                                                  .add("paused", ue::get_bool(cs, STR("CinematicPaused"))).add("skipping", ue::get_bool(cs, STR("IsSkippingCinematic")))
                                                  .add("transition", ue::get_bool(cs, STR("IsInTransition"))).add("started", ue::get_bool(cs, STR("SequenceStarted"))));
         }
+    } else if (what == "to_flag") {   // beside the closest expedition flag, where heroes are leveled up
+        UObject* pawn = game::explore_pawn();
+        double me[3]{}, best = 1e18, at[3]{};
+        std::string name, why = "no flag here";
+        if (pawn && game::location(pawn, me))
+            for (UObject* o : game::actor_instances(STR("BP_jRPG_SavePointDialog_C"))) {
+                double p[3]{};
+                if (!game::location(o, p)) continue;
+                const double off = std::hypot(p[0] - me[0], p[1] - me[1]);
+                log().write("tr_flag", JsonObj().add("name", ue::short_name(o)).add("off", std::round(off)).add("x", std::round(p[0])).add("y", std::round(p[1])).add("z", std::round(p[2])));
+                if (off < best) { best = off; name = ue::short_name(o); std::copy(p, p + 3, at); }
+            }
+        bool ok = false;
+        for (int i = 0; i < 16 && !name.empty() && !ok; ++i) {
+            const double a = i * 3.14159265358979 / 4, r = i < 8 ? 200 : 300;
+            const double want[3] = {at[0] + r * std::cos(a), at[1] + r * std::sin(a), at[2]};
+            double g3[3]{};
+            why = "no walkable ground beside it";
+            if (!walkable(want, g3) || std::abs(g3[2] - at[2]) > 200) continue;
+            g3[2] += 95;
+            ok = game::teleport_pawn(pawn, g3, std::atan2(at[1] - g3[1], at[0] - g3[0]) * 180.0 / 3.14159265358979);
+        }
+        log().write("tr_to_flag", JsonObj().add("ok", ok).add("flag", name).add("why", ok ? "" : why));
+        next_step("done");
     } else if (what == "wait_key") {   // validation en jeu : le joueur termine le test (F9, fenêtre du jeu au premier plan)
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);

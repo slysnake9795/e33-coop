@@ -188,8 +188,10 @@ bool undo(const std::string& hero, const Kept& kept)
 
 // A weapon or a picto can be on one hero only, and the game takes it off the one who had it. So a player who puts on what the other player's hero
 // wears would change that hero too. `keep`: heroes that wear afterwards what is given here. `guests`: heroes that give it back and wear in that
-// place what they wore before (kept: their states from then). true: something had to be given back.
-bool give_back(const std::map<std::string, game::Worn>& keep, const std::map<std::string, game::Worn>& guests, const Kept& kept)
+// place what they wore before (kept: their states from then). seen: what the guests wore when the change was found, if it has been undone in part
+// since. true: something had to be given back.
+bool give_back(const std::map<std::string, game::Worn>& keep, const std::map<std::string, game::Worn>& guests, const Kept& kept,
+               const std::map<std::string, Now>* seen = nullptr)
 {
     std::map<std::string, std::string> held;   // item -> who keeps it
     for (auto& [hero, worn] : keep) for (auto& [place, item] : worn) held[item] = hero;
@@ -197,6 +199,7 @@ bool give_back(const std::map<std::string, game::Worn>& keep, const std::map<std
     for (auto& [guest, before] : guests) {
         Now now;
         if (!game::character_build(guest, now.hash, nullptr, &now.worn)) continue;
+        if (seen) if (const auto it = seen->find(guest); it != seen->end()) now.worn = it->second.worn;
         game::Worn want = now.worn;
         std::string what, whose;
         for (auto& [place, item] : now.worn) {
@@ -343,7 +346,7 @@ void check_builds()
         for (auto& n : mine) guests[n] = s.worn.count(n) ? s.worn[n] : game::Worn{};
         int undone = 0;
         for (auto& n : foreign) undone += undo(n, Kept(s.kept)) ? 1 : 0;
-        const bool item = give_back(keep, guests, Kept(s.kept));
+        const bool item = give_back(keep, guests, Kept(s.kept), &cur);
         if (!item) for (auto& n : foreign) ui::toast("build_not_yours", {coop::detail::shown_hero(n), owner_name(n)});
         log().write("coop_build_reverted", JsonObj().add("count", undone).add("item", item).add("menu", true));
         cur = current_builds();

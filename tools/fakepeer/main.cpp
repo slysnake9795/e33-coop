@@ -281,6 +281,9 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     struct BuildIn { proto::BuildOffer offer; std::vector<uint8_t> data; uint32_t got = 0; };
     std::optional<BuildIn> build_in;
     std::vector<uint8_t> last_build;
+    std::vector<std::vector<uint8_t>> all_builds;
+    std::map<std::string, uint8_t> hero_owner;   // the host's map outside fights
+    std::map<std::string, int> hero_back;        // how often a hero went to another player and came back to this one
     size_t build_sends = 0;
     size_t econ_sends = 0;
     uint32_t ready_battle = 0;
@@ -498,7 +501,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 build_in->got += static_cast<uint32_t>(bc->data.size());
                 if (build_in->got == build_in->offer.size) {
                     if (fnv64(build_in->data) != build_in->offer.hash) session_errors = true;
-                    else { ++counts["builds_received_ok"]; last_build = build_in->data; }
+                    else { ++counts["builds_received_ok"]; last_build = build_in->data; all_builds.push_back(last_build); }
                     build_in.reset();
                 }
             } else if (auto* ed = std::get_if<proto::EconomyDelta>(&m)) {
@@ -511,8 +514,12 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 ++counts["world_leaves_received"];
             } else if (std::get_if<proto::JoinWait>(&m)) {
                 ++counts["join_waits"];
-            } else if (std::get_if<proto::Owners>(&m)) {
+            } else if (auto* om = std::get_if<proto::Owners>(&m)) {
                 ++counts["owner_updates"];
+                for (auto& o : om->owners) {
+                    if (o.player_id == my_id && hero_owner.count(o.character) && hero_owner[o.character] != my_id) ++hero_back[o.character];
+                    hero_owner[o.character] = o.player_id;
+                }
             } else if (auto* notice = std::get_if<proto::BattleStart>(&m); notice && notice->battle_id == 0) {
                 ++counts["battle_notices"];   // avis précoce de l'hôte : le vrai BattleStart suit
                 if (own_narr_on == "battle_notice" && own_narr_from < 0) own_narr_from = now_s();
@@ -899,22 +906,26 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             else ++i;
         }
         // "build_send" : [{"after_ok":1,"names":["Lune"]}, …] : renvoie le dernier état reçu comme proposition de ce joueur.
+        // "from":1 the first state received instead; "back":"Lune" only once that hero was somebody else's and is this player's again.
         if (script["build_send"].is_array() && build_sends < script["build_send"].size() && !last_build.empty() &&
-            counts["builds_received_ok"] >= script["build_send"][build_sends]["after_ok"].as_int(1)) {
+            counts["builds_received_ok"] >= script["build_send"][build_sends]["after_ok"].as_int(1) &&
+            (!script["build_send"][build_sends]["back"].is_string() || hero_back[script["build_send"][build_sends]["back"].as_string("")] > 0)) {
             const json::Value& bs = script["build_send"][build_sends++];
+            const size_t from = static_cast<size_t>(bs["from"].as_int(0));
+            const std::vector<uint8_t> offered = from >= 1 && from <= all_builds.size() ? all_builds[from - 1] : last_build;
             proto::BuildOffer o;
             o.xfer = 0xF0000000u + static_cast<uint32_t>(build_sends);
             o.origin = my_id;
-            o.size = static_cast<uint32_t>(last_build.size());
-            o.hash = fnv64(last_build);
+            o.size = static_cast<uint32_t>(offered.size());
+            o.hash = fnv64(offered);
             o.reason = "fake client";
             for (size_t i = 0; i < bs["names"].size(); ++i) o.names.push_back({bs["names"][i].as_string(), 0});
             lp->send(o);
-            for (uint32_t off = 0; off < last_build.size(); off += proto::kMaxChunk) {
+            for (uint32_t off = 0; off < offered.size(); off += proto::kMaxChunk) {
                 proto::BuildChunk c;
                 c.xfer = o.xfer;
                 c.offset = off;
-                c.data.assign(last_build.begin() + off, last_build.begin() + off + std::min<size_t>(proto::kMaxChunk, last_build.size() - off));
+                c.data.assign(offered.begin() + off, offered.begin() + off + std::min<size_t>(proto::kMaxChunk, offered.size() - off));
                 lp->send(c);
             }
             ++counts["builds_sent"];
@@ -1238,7 +1249,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     cursor = lines.size();
                     continue;
                 }
-                if (holding || alone()) {
+                if (holding || alone() || (!a.fight_on_request && a.end_mode == "linger" && cursor >= lines.size())) {   // the recording is over: the person goes on alone
                     if (auto* pr = std::get_if<proto::PilotRequest>(&m)) {
                         link->send(proto::PilotChange{pr->player});
                         log.write("lead", JsonObj().add("player", static_cast<int>(pr->player)));
