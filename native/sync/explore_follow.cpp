@@ -516,6 +516,9 @@ void set_pilot(uint8_t p, const char* why)
     s.pilot = p;
     s.last_pilot.reset();
     bump("pilot_changes");
+    // The host's talk or scene began in the same moment as one here, and the host kept the lead: it counts now.
+    if (sc.contested && p == sc.contested->player && s.now - sc.contested_at < 3.0) { sc.pending = sc.contested; sc.pending_at = sc.scene_rx_at = s.now; bump("scenes_received"); }
+    sc.contested.reset();
 }
 
 void key_tick()
@@ -562,7 +565,7 @@ bool context_wanted_locked(size_t i)
     if (i < 5 && own::walks_free()) return false;
     if (i < 4) return follower && game::explore_pawn();   // déplacement
     if (i == 4) return follower && game::explore_pawn() && !game::in_dialogue();   // interactions
-    return follower && s.choice_pending;                  // choix de dialogue
+    return follower && s.choice_pending && !sc.apart;     // choix de dialogue
 }
 
 void movement_lock_tick()

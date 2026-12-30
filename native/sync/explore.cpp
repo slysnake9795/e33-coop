@@ -356,13 +356,14 @@ bool handle(uint8_t from, const proto::Message& m)
         return true;
     }
     if (auto* wi = std::get_if<proto::WorldInteract>(&m)) {
-        if (s.host) { if (from != s.pilot) return true; s.net.relay(m, from, true); }
+        if (s.host) { if (from != s.pilot && !own::item(wi->actor)) return true; s.net.relay(m, from, true); }
         s.interactions.push_back(*wi);
         touch();
         return true;
     }
     if (auto* dc = std::get_if<proto::DialogueChoice>(&m)) {
         if (s.host) { if (from != s.pilot) return true; s.net.relay(m, from, true); }
+        if (sc.apart) return true;   // this player is in another talk
         if (dc->hover == 1) { s.choice_hover_want = dc->index; return true; }   // survol seulement : surbrillance, pas de choix
         if (dc->hover == 2) { s.merchant_want = dc->index; if (s.merchant_seen_at < 0) s.merchant_seen_at = s.now; return true; }   // article du marchand sélectionné par le pilote
         if (dc->hover == 3) { s.merchant_close = true; s.merchant_want = -1; s.merchant_buy = -1; s.merchant_seen_at = -1; s.merchant_open_tried = false; return true; }   // le pilote a fermé la fenêtre
@@ -393,6 +394,7 @@ bool handle(uint8_t from, const proto::Message& m)
         log().write("coop_scene_remote", JsonObj().add("player", static_cast<int>(ss->player)).add("scene", ss->scene).add("sequence", ss->sequence)
                                              .add("cause", static_cast<int>(ss->cause)).add("cause_path", ss->cause_path).add("action", ss->action));
         if (ss->player == s.pilot && ss->player != s.me && sharing()) { sc.pending = *ss; sc.pending_at = s.now; sc.scene_rx_at = s.now; bump("scenes_received"); }
+        else if (!s.host && ss->player == 0 && is_pilot() && own::free_on() && sharing()) { sc.contested = *ss; sc.contested_at = s.now; }   // both at once: the host says who leads
         touch();
         return true;
     }

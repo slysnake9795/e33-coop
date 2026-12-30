@@ -83,6 +83,7 @@ void gpe_process_event(RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void
     static const FName interact(STR("OnInteractionRequested"), FNAME_Find);
     if (it->second == 1 && fn->GetNamePrivate() == interact && !s.replaying) {
         const std::string path = object_path(ctx);
+        sc.touched = path; sc.touched_at = s.now;
         if (!own::claim("interaction")) { bump("local_actions_on_follower"); log().write("coop_follower_interaction", JsonObj().add("actor", path)); return; }
         s.net.publish(proto::WorldInteract{++s.seq, path, false}, true);
         bump("interactions_published"); bump("gpe_interactions_published"); touch();
@@ -99,6 +100,16 @@ void gpe_process_event(RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void
 void gpe_pe_hook(RC::Unreal::Hook::TCallbackIterationData<void>&, RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void* parms)
 {
     gpe_process_event(ctx, fn, parms);
+}
+
+// The same talk or scene on both PCs? A talk's actor ends in a number that each PC gives by itself.
+static bool same_scene(std::string a, std::string b)
+{
+    for (std::string* x : {&a, &b}) {
+        while (!x->empty() && x->back() >= '0' && x->back() <= '9') x->pop_back();
+        *x = x->substr(x->find_last_of("./") + 1);
+    }
+    return a == b;
 }
 
 // Clé d'une scène : identifiant de cinématique, sinon nom de l'asset de séquence.
@@ -232,7 +243,17 @@ void scene_tick()
     };
     if (is_pilot()) return drop("pilot");
     // Déjà dans une scène ici, ou même scène commencée ici récemment (le pion suiveur a traversé la zone) : rien.
-    if (s.local_narr || game::playing_cinematic() || game::in_dialogue()) return drop("already_narrative");
+    if (s.local_narr || game::playing_cinematic() || game::in_dialogue()) {
+        // Both started a talk in the same moment, with different people: each stays in their own and answers there.
+        const double after = sc.local_scene_at - sc.touched_at;
+        if (own::free_on() && sc.touched_at >= 0 && after >= 0 && after < 1.5 && s.now - sc.local_scene_at < 5.0 && !same_scene(key, sc.local_scene)) {
+            sc.apart = true;
+            s.choices.clear();
+            bump("scenes_apart");
+            log().write("coop_scene_apart", JsonObj().add("here", sc.local_scene).add("leader", key));
+        }
+        return drop("already_narrative");
+    }
     if (!key.empty() && sc.local_scene == key && s.now - sc.local_scene_at < 120) return drop("already_started");
     // Même zone déjà exécutée ici (son action suit son cours, ex. dialogue après une cinématique) : pas de double lecture.
     // Sauf si rien n'a commencé ici depuis (2026-10-25, camp après le boss Goblu : action conditionnelle de la zone
@@ -255,6 +276,7 @@ void scene_tick()
         return;
     }
     if (!world_ready()) { if (s.now - sc.pending_at > 15) drop("world_not_ready"); return; }
+    if (game::pause_menu_visible()) { if (s.now - sc.pending_at > 60) drop("menu_open"); return; }   // once the menu is closed
     if (own::come_for_scene()) return;
     const bool dlg = m.kind == proto::NarrativeKind::Dialogue;
     // Interaction : rejouée ici par WorldInteract, la scène doit suivre d'elle-même. Cinématique : repli après 3 s ;
@@ -265,6 +287,9 @@ void scene_tick()
     }
     int method = 0;
     if (m.cause == proto::SceneCause::Zone && !m.cause_path.empty()) {
+        // This hero was just brought here from far away: that part of the level may still be loading. A look for an object that isn't there
+        // goes through all of them, so only twice a second.
+        if (s.now < sc.next_zone_look) return;
         if (UObject* zone = ue::find_object(ue::from_utf8(m.cause_path).c_str())) {
             const bool done = ue::get_bool(zone, STR("IsBehaviorDone"));
             s.replaying = true;
@@ -287,7 +312,11 @@ void scene_tick()
                     log().write("coop_scene_zone_action", JsonObj().add("action", ue::full_name(action)));
                 }
             }
-        } else log().write("coop_scene_zone_missing", JsonObj().add("zone", m.cause_path));
+        } else {
+            sc.next_zone_look = s.now + 0.5;
+            if (own::free_on() && s.now - sc.pending_at < 5.0) return;
+            log().write("coop_scene_zone_missing", JsonObj().add("zone", m.cause_path));
+        }
     }
     if (method == 0 && (m.x != 0 || m.y != 0 || m.z != 0)) {
         // Repli : le pion suiveur rejoint la position du pilote au déclenchement (il traverse la même zone).
@@ -360,7 +389,7 @@ void poll_tick()
     const bool narr = cine || dlg;
     if (narr != s.local_narr) {
         s.local_narr = narr;
-        if (!narr) s.local_narr_end = s.now;
+        if (!narr) { s.local_narr_end = s.now; sc.apart = false; }
         if (narr) s.local_kind = cine ? proto::NarrativeKind::Cinematic : proto::NarrativeKind::Dialogue;
         ++s.narr_seq;
         s.net.publish(proto::NarrativeState{s.me, s.local_kind, narr, s.narr_seq}, true);

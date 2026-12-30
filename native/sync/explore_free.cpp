@@ -31,6 +31,7 @@ struct {
     double brought_at = -100;
     bool walking = false;
     double walked_out_at = -100;         // this player's hero went into a way out of the area
+    double scene_at = -100;              // the leader's own talk or scene began here
 } w;
 
 bool on_world_map()
@@ -98,7 +99,7 @@ bool hunted() { return settled_leader() == s.me || (fights_on() && both_on_foot(
 // Something this player starts: the lead is theirs for as long as it lasts. false: it can't be (the other one is in a scene, no free walking).
 bool claim(const char* why)
 {
-    if (is_pilot()) return true;
+    if (is_pilot()) { if (std::string_view(why) == "scene") w.scene_at = s.now; return true; }
     const std::string what = why;   // a fight or a way out: the game may already be on its way there
     if (!(what == "fight" || what == "area" ? free_on() && sharing() : walks_free()) || s.replaying || !s.active || s.ended || others_in_narrative()) return false;
     if (sc.scene_rx_at >= 0 && s.now - sc.scene_rx_at < 10) return false;   // the leader's own scene, starting here
@@ -136,11 +137,15 @@ bool claim_area(const std::string& level)
     return claim("area");
 }
 
-// Host: may that player have the lead now?
+// Host: may that player have the lead now? Both can start a talk in the same moment: the host's own one wins, also before poll_tick has seen it.
 bool grants(uint8_t player)
 {
-    return !free_on() || s.pilot == player || !(is_pilot() && s.local_narr);
+    if (!free_on() || s.pilot == player || !is_pilot()) return true;
+    return !s.local_narr && s.now - w.scene_at > 1.5 && !game::in_dialogue() && !game::playing_cinematic();
 }
+
+// An item lying in the level: picking it up needs no lead, so it is passed on even while the other player's talk begins.
+bool item(const std::string& actor) { return free_on() && actor.find("BP_Chest") != std::string::npos; }
 
 bool personal(const std::string& actor)
 {

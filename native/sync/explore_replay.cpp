@@ -20,6 +20,23 @@ void replay_tick()
     if (!s.interactions.empty() && world_ready()) {
         const auto wi = s.interactions.front();
         s.interactions.pop_front();
+        // Both players took the same item or spoke to the same person in the same moment: it already happened here.
+        if (own::free_on() && wi.actor == sc.touched && sc.touched_at >= 0 && s.now - sc.touched_at < 1.5) {
+            bump("interactions_same");
+            log().write("coop_interaction_same", JsonObj().add("actor", wi.actor).add("after_s", s.now - sc.touched_at));
+            return;
+        }
+        // Not on top of a talk or a scene here, nor behind an open menu.
+        if (own::free_on() && (game::in_dialogue() || game::playing_cinematic() || game::pause_menu_visible())) {
+            static double since = -1, looked = -1;
+            if (since < 0 || s.now - looked > 1.0) since = s.now;
+            looked = s.now;
+            if (own::item(wi.actor) || s.now - since < (game::pause_menu_visible() ? 60.0 : 3.0)) { s.interactions.push_front(wi); return; }
+            since = -1;
+            bump("interactions_dropped_busy");
+            log().write("coop_interaction_busy", JsonObj().add("actor", wi.actor));
+            return;
+        }
         // Tir du pilote sur un objet du monde : même coup ici (FreeAimHit avec notre pion, au centre de l'objet).
         if (wi.actor.rfind("freeaim:", 0) == 0) {
             const std::string path = wi.actor.substr(8);
@@ -181,6 +198,7 @@ void merchant_tick()
         }
         return;
     }
+    if (sc.apart) return;   // the leader is in another talk: this window is this player's own
     if (!s.merchant_locked) {
         s.merchant_locked = true;
         s.merchant_open_tried = true;   // fenêtre ouverte par le dialogue : pas d'ouverture de secours
@@ -302,7 +320,7 @@ void hero_pick_tick()
     static double next = 0;
     if (!s.pick_open || s.now < next) return;
     next = s.now + 0.2;
-    const int lock = sharing() && !is_pilot() ? 1 : 0;
+    const int lock = sharing() && !is_pilot() && !sc.apart ? 1 : 0;
     if (lock == s.pick_locked || (lock == 0 && s.pick_locked == -1)) return;
     if (!game::set_hero_pick_enabled(lock == 0)) return;   // the window isn't there yet
     s.pick_locked = lock;

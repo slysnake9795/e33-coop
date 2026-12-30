@@ -386,6 +386,7 @@ struct SceneSync {
     std::string zone, zone_action; double zone_at = -1;
     std::string interaction; double interaction_at = -1;
     std::string action; double action_at = -1;
+    std::string touched; double touched_at = -1;  // what this player pressed the key at, published or not
     std::string cine_action;                      // action de jeu qui a appelé TriggerCinematic (pile d'appels)
     UObject* zone_in_call = nullptr;              // zone dans TryExecuteGameActionOnOverlap (pré -> post)
     uint32_t seq = 0;
@@ -393,10 +394,13 @@ struct SceneSync {
     std::string local_scene; double local_scene_at = -1;
     // Suiveur : scène du pilote à déclencher ici
     std::optional<proto::SceneStart> pending; double pending_at = -1;
+    std::optional<proto::SceneStart> contested; double contested_at = -1;   // client: the host's scene, came while this player had taken the lead
+    bool apart = false;                           // in another talk than the leader (both started one at once): one's own answers count here
     double scene_rx_at = -1;                      // dernier SceneStart reçu (mesure du retard)
     std::string acted_scene; double acted_at = -1; int acted_method = 0; bool acted_checked = true;
     // Suiveur : cinématique passée par le pilote, à passer ici aussi (réessayée : le jeu ignore un passage trop tôt)
     double skip_at = -1, next_skip_try = 0; int skip_tries = 0; bool skip_seen_playing = false;
+    double next_zone_look = 0;
     double skip_called_at = -1;                   // SkipCinematic appelé ici (passage effectif si la séquence finit juste après)
     // Mesures (tests) : début de la scène ici après le début chez un autre, fin ici après la fin chez lui
     std::map<uint8_t, double> remote_end_at;
@@ -464,6 +468,7 @@ bool may_leave();                                   // the ways out of this area
 void walked_out();                                  // this player's hero just went into one
 bool grants(uint8_t player);                        // host: that player may take the lead now
 bool personal(const std::string& actor);            // ropes, holds, grapple points: not replayed for the other hero
+bool item(const std::string& actor);                // lying in the level: passed on without the lead
 bool come_for_scene();                              // true: just brought to the leader, wait a moment
 void free_tick();
 void lead_tick();

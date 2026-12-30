@@ -38,7 +38,8 @@ void subscribe()
             const bool instant = ue::read_param_int(ctx, f, STR("Instant")).value_or(0) != 0;
             const std::string path = object_path(ctx.Context);
             if (own::personal(path)) return;
-            if (!own::claim("interaction")) {
+            sc.touched = path; sc.touched_at = s.now;
+            if (!own::claim("interaction") && !own::item(path)) {
                 bump("local_actions_on_follower");
                 log().write("coop_follower_interaction", JsonObj().add("actor", path));
                 return;
@@ -87,7 +88,7 @@ void subscribe()
     bus.pre(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:OnChoiceMade", [](HookCtx& ctx, UFunction* f) {
         s.choice_pending = false;
         s.choice_hover_want = -1;
-        if (s.replaying || !s.active || !sharing()) return;
+        if (s.replaying || !s.active || !sharing() || sc.apart) return;
         const int index = static_cast<int>(ue::read_param_int(ctx, f, STR("ChoiceIndex")).value_or(-1));
         if (!is_pilot()) {
             bump("local_actions_on_follower");
