@@ -175,7 +175,7 @@ try {
             if ($odd) { Write-Host "       it was another enemy than the recorded one, so the run ended as the fight began" }
             else { $began = @(& $ev '"ev":"coop_battle_start"'); $ended = @(& $ev '"ev":"tr_battle_end"'); Write-Host "   $(if ($began -and $ended) { 'OK ' } else { 'BAD' }) the fight: began $([bool]$began), played to its end $([bool]$ended)" }
             $items = @(& $ev '"ev":"coop_interaction"' | Where-Object { $_.data.actor -like "*Chest*" })
-            $sent = @(Select-String -Path $peerLog -Pattern '"ev":"recv".*"type":"WorldInteract".*Chest' -ErrorAction SilentlyContinue).Count
+            $sent = if (-not (Test-Path $peerLog)) { "no log" } else { @(Select-String -Path $peerLog -Pattern '"ev":"recv".*"type":"WorldInteract".*Chest').Count }
             Write-Host "       items picked up: $($items.Count), told to your game: $sent"
             Write-Host "       things she touched that did nothing: $(@(& $ev '"ev":"coop_follower_interaction"').Count)"
         }
@@ -199,7 +199,6 @@ try {
         Write-Host "       hidden by the mod: $((@(& $ev '"ev":"own_hidden"') | ForEach-Object { $_.data.hero } | Sort-Object -Unique) -join ', ')"
         $jumps = @(& $ev '"ev":"own_jump"')
         $held = @(& $ev '"ev":"own_blocked"')
-        Write-Host "       put back on marked ground by the game: $(($seen | Measure-Object navs -Sum).Sum) of $(($seen | Measure-Object frames -Sum).Sum) frames"
         Write-Host "       held up by the ground and carried on: $(($seen | Measure-Object glides -Sum).Sum) times$(if ($held) { ', first at ' + $held[0].data.x + ', ' + $held[0].data.y })"
         if (& $ev '"ev":"own_placing"') { Write-Host "       $other could not walk somewhere and was placed instead (slides)" }
         Write-Host "       visible jumps: $($jumps.Count)$(if ($jumps) { ' (' + (($jumps | Group-Object { $_.data.why } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ') + ')' })"
