@@ -39,7 +39,12 @@ void replay_tick()
             log().write("coop_freeaim_world_replayed", JsonObj().add("actor", path).add("found", target != nullptr).add("ok", ok));
             return;
         }
+        if (own::personal(wi.actor)) return;
         UObject* target = ue::find_object(ue::from_utf8(wi.actor).c_str());
+        if (target && (ue::is_a(target, STR("BP_jRPG_NPC_Dialog_C")) || ue::is_a(target, STR("BP_jRPG_NPC_Base_C"))) && own::come_for_scene()) {
+            s.interactions.push_front(wi);   // a talk: this hero comes over first
+            return;
+        }
         if (!target) {
             bump("interactions_missing");
             log().write("coop_interaction_missing", JsonObj().add("actor", wi.actor));

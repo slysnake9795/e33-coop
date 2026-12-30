@@ -1,0 +1,157 @@
+// Both players walk freely (step 3 of free characters): -e33freewalk=1, off until it has been tested.
+//
+// One player still leads at any moment, and everything that already works for a leader who changes (F8) is used as it is:
+//  - The other one's own stick and keys work, nothing steers their hero. They are only brought over when they are too far away, or when a scene
+//    or a talk starts at the leader's.
+//  - Who starts something (a scene, a talk, a chest, a shot, a way out) takes the lead at that moment, so the other game takes part as with any
+//    leader. Once it is over the lead goes back to where it was.
+//  - Ropes, climbing holds and grapple points are each player's own: not replayed for the other hero.
+// Still with the leader alone (F8 takes the lead): enemies that attack, and the ways out of an area. Enemies don't walk the same way on both PCs.
+#include "explore_internal.hpp"
+
+namespace e33::explore::detail::own {
+
+namespace {
+
+constexpr double kTooFar = 6000;         // units, about 60 m
+constexpr double kNear = 600;            // close enough for a scene
+constexpr double kLend = 3.0;            // the lead goes back that long after the last thing that needed it
+constexpr double kSettled = 6.0;         // enemies change sides only once a player has led that long
+
+struct {
+    bool lent = false;                   // this player took the lead for one thing only
+    uint8_t home = 0;                    // who led before
+    double lent_at = 0;
+    double far_since = -1;
+    uint8_t seen = 0xFF, settled = 0;    // who leads, and who has led for a while
+    double seen_at = 0;
+    double brought_at = -100;
+    bool walking = false;
+} w;
+
+bool on_world_map()
+{
+    game::MoveInfo mi;
+    return game::move_info(game::explore_pawn(), mi) && (mi.world_map || mi.mount);
+}
+
+bool bring(const char* why, double off)
+{
+    UObject* pawn = game::explore_pawn();
+    game::PawnState me;
+    if (!pawn || !s.last_pilot || !game::pawn_state(pawn, me)) return false;
+    const auto& p = *s.last_pilot;
+    Rendered R;
+    R.pos[0] = p.x; R.pos[1] = p.y; R.pos[2] = p.z;
+    R.vel[0] = R.vel[1] = R.vel[2] = 0;
+    R.yaw = p.yaw;
+    trail(p, me.pos, R);
+    game::teleport_pawn(pawn, R.pos, R.yaw);
+    w.brought_at = s.now;
+    w.far_since = -1;
+    bump("free_brought");
+    log().write("free_brought", JsonObj().add("why", why).add("off", std::round(off)));
+    return true;
+}
+
+double off_leader()
+{
+    game::PawnState me;
+    if (!s.last_pilot || s.last_pilot->level != game::current_level() || !game::pawn_state(game::explore_pawn(), me)) return -1;
+    return std::hypot(s.last_pilot->x - me.pos[0], s.last_pilot->y - me.pos[1]);
+}
+
+} // namespace
+
+bool free_on()
+{
+    static const bool v = on() && cmdline::arg(L"e33freewalk") == L"1";
+    return v;
+}
+
+bool walks_free()
+{
+    if (!free_on() || !sharing() || is_pilot() || game::in_battle() || !game::explore_pawn()) return false;
+    static double next = 0;
+    static bool map = false;
+    if (s.now >= next || s.now < next - 1) { next = s.now + 0.2; map = on_world_map(); }
+    return !map;
+}
+
+// Something this player starts: the lead is theirs for as long as it lasts. false: it can't be (the other one is in a scene, no free walking).
+bool claim(const char* why)
+{
+    if (is_pilot()) return true;
+    const std::string what = why;   // a fight or a way out: the game may already be on its way there
+    if (!(what == "fight" || what == "area" ? free_on() && sharing() : walks_free()) || s.replaying || !s.active || s.ended || others_in_narrative()) return false;
+    if (sc.scene_rx_at >= 0 && s.now - sc.scene_rx_at < 10) return false;   // the leader's own scene, starting here
+    const uint8_t home = s.pilot;
+    if (s.host) { set_pilot(s.me, why); s.net.publish(proto::PilotChange{s.me}, true); }
+    else { s.net.publish(proto::PilotRequest{s.me}, true); set_pilot(s.me, why); }   // the host's answer (PilotChange) has the last word
+    w.lent = true;
+    w.home = home;
+    w.lent_at = s.now;
+    bump("free_claims");
+    log().write("free_claim", JsonObj().add("why", why).add("from", static_cast<int>(home)));
+    return true;
+}
+
+// A change of area that this player began, while the other one had the lead for a moment. Not the one that takes this player along.
+bool claim_area(const std::string& level)
+{
+    if (is_pilot()) return true;
+    if (!free_on() || settled_leader() != s.me || level == s.expect_level || (s.last_pilot && s.last_pilot->level == level)) return false;
+    return claim("area");
+}
+
+// Host: may that player have the lead now?
+bool grants(uint8_t player)
+{
+    return !free_on() || s.pilot == player || !(is_pilot() && s.local_narr);
+}
+
+bool personal(const std::string& actor)
+{
+    return free_on() && (actor.find("BP_GPE_Rope") != std::string::npos || actor.find("BP_Holds") != std::string::npos || actor.find("BP_GrapplePoint") != std::string::npos);
+}
+
+// A scene or a talk of the leader is about to start here: this hero has to be there.
+bool come_for_scene()
+{
+    if (!walks_free() || s.now - w.brought_at < 0.4) return s.now - w.brought_at < 0.4;
+    const double off = off_leader();
+    return off > kNear && bring("scene", off);
+}
+
+// In place of the steering in follow_tick.
+void free_tick()
+{
+    const double off = off_leader();
+    const auto& p = *s.last_pilot;
+    const bool stands = s.now - s.last_pilot_at < 1 && (p.move == 1 || p.move == proto::kMoveUnknown) && !(p.flags & proto::kPilotAttached);
+    s.follow_error = off;
+    if (off <= kTooFar || !stands || scene_on_here()) { w.far_since = -1; return; }
+    if (w.far_since < 0) w.far_since = s.now;
+    else if (s.now - w.far_since > 1) bring("too far", off);
+}
+
+void lead_tick()
+{
+    if (!free_on()) return;
+    if (s.pilot != w.seen) { w.seen = s.pilot; w.seen_at = s.now; }
+    if (s.now - w.seen_at >= kSettled || s.now < w.seen_at) w.settled = s.pilot;
+    if (const bool f = walks_free(); f != w.walking) { w.walking = f; log().write("free_walk", JsonObj().add("on", f).add("leads", is_pilot())); }
+    if (!w.lent) return;
+    if (!is_pilot()) { w.lent = false; return; }
+    if (s.local_narr || s.merchant_open || s.choice_pending || game::in_battle() || game::map_change_in_progress() || !world_ready()) { w.lent_at = s.now; return; }
+    if (s.now - std::max(w.lent_at, s.last_event_at) < kLend) return;
+    w.lent = false;
+    if (s.host) { set_pilot(w.home, "given back"); s.net.publish(proto::PilotChange{w.home}, true); }
+    else { s.net.publish(proto::PilotRequest{w.home}, true); set_pilot(w.home, "given back"); }
+}
+
+void lead_kept() { w.lent = false; }
+
+uint8_t settled_leader() { return free_on() ? w.settled : s.pilot; }
+
+} // namespace e33::explore::detail::own

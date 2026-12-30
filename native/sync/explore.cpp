@@ -336,9 +336,11 @@ bool handle(uint8_t from, const proto::Message& m)
     }
     if (auto* pr = std::get_if<proto::PilotRequest>(&m)) {
         if (!s.host) return true;
-        if (pr->player != from) return true;
-        set_pilot(from, "request");
-        s.net.publish(proto::PilotChange{from}, true);
+        const bool back = own::free_on() && from == s.pilot;   // free walking: the lead given back after one thing
+        if (pr->player != from && !back) return true;
+        if (!own::grants(from)) { s.net.send_to(from, proto::PilotChange{s.pilot}); return true; }
+        set_pilot(pr->player, back ? "given back" : "request");
+        s.net.publish(proto::PilotChange{pr->player}, true);
         return true;
     }
     if (auto* pc = std::get_if<proto::PilotChange>(&m)) { if (!s.host) set_pilot(pc->pilot, "host"); return true; }
@@ -424,6 +426,7 @@ void tick(double now)
     if (s.host) host_join_tick();
     else client_join_tick();
     key_tick();
+    own::lead_tick();
     if (is_pilot()) { sprint_release(); pilot_tick(); }
     else if (!scene_test_no_follow()) { prof::Scope p("follow"); follow_tick(); }
     { prof::Scope p("own_heroes"); own::tick(dt); }
@@ -460,10 +463,15 @@ uint8_t pilot() { return s.pilot; }
 
 bool is_pilot() { return s.pilot == s.me; }
 
+bool claim_lead(const char* why) { return own::claim(why); }
+
+bool enemies_here() { return own::settled_leader() == s.me; }
+
 bool shared() { return sharing(); }
 
 void request_pilot()
 {
+    own::lead_kept();
     if (is_pilot()) return;
     log().write("coop_pilot_request", JsonObj().add("player", static_cast<int>(s.me)));
     if (s.host) { set_pilot(s.me, "local request"); s.net.publish(proto::PilotChange{s.me}, true); }

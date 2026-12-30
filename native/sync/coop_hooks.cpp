@@ -61,7 +61,7 @@ void subscribe()
             // 17 s d'écart le 2026-10-24, chacun son combat). Demande à l'hôte de lancer ce combat (D34) :
             // BattleStart sans n° = demande ; l'hôte lance le même ennemi, puis son BattleStart est appliqué ici
             // comme quand notre pion engage en avance.
-            if (explore::is_pilot() && s.now - s.battle_request_at > 10.0) {
+            if (s.now - s.battle_request_at > 10.0 && explore::claim_lead("fight")) {
                 proto::BattleStart rq;
                 rq.world_enemy = ue::short_name(ctx.Context);
                 rq.engage = static_cast<uint8_t>(ue::read_param_int(ctx, f, STR("EngagementType")).value_or(0));

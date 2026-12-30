@@ -37,7 +37,8 @@ void subscribe()
             if (s.replaying || !s.active || !sharing()) return;
             const bool instant = ue::read_param_int(ctx, f, STR("Instant")).value_or(0) != 0;
             const std::string path = object_path(ctx.Context);
-            if (!is_pilot()) {
+            if (own::personal(path)) return;
+            if (!own::claim("interaction")) {
                 bump("local_actions_on_follower");
                 log().write("coop_follower_interaction", JsonObj().add("actor", path));
                 return;
@@ -77,7 +78,7 @@ void subscribe()
         if (logged < 40 && ++logged)
             log().write("coop_freeaim_world_hit", JsonObj().add("target", target ? ue::short_name(target) : std::string("null"))
                                                      .add("class", target ? ue::short_name(target->GetClassPrivate()) : std::string()).add("hittable", hittable).add("pilot", is_pilot()));
-        if (!hittable || !is_pilot()) return;
+        if (!hittable || !own::claim("shot")) return;
         const std::string path = object_path(target);
         s.net.publish(proto::WorldInteract{++s.seq, "freeaim:" + path, false}, true);
         bump("freeaim_hits_published"); touch();
@@ -221,9 +222,10 @@ void subscribe()
         log().write("coop_intro_finished", JsonObj().add("after_s", s.now - s.intro_since));
     });
     bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_GI_Custom.BP_jRPG_GI_Custom_C:ChangeMap", [](HookCtx&, UFunction*) {
-        if (s.replaying || !s.active || s.ended || !is_pilot() || !sharing()) return;   // pas pendant le chargement de l'instantané
+        if (s.replaying || !s.active || s.ended || !sharing() || (!is_pilot() && !own::free_on())) return;   // pas pendant le chargement de l'instantané
         std::string level, tag;
         if (!game::map_destination(level, tag) || is_menu_level(level)) return;   // retour au menu : pas une transition
+        if (!own::claim_area(level)) return;
         s.net.publish(proto::MapChange{++s.seq, level, tag}, true);
         bump("map_changes_published"); touch();
         log().write("coop_map_change", JsonObj().add("level", level).add("spawn", tag));

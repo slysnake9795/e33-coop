@@ -83,7 +83,7 @@ void gpe_process_event(RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void
     static const FName interact(STR("OnInteractionRequested"), FNAME_Find);
     if (it->second == 1 && fn->GetNamePrivate() == interact && !s.replaying) {
         const std::string path = object_path(ctx);
-        if (!is_pilot()) { bump("local_actions_on_follower"); log().write("coop_follower_interaction", JsonObj().add("actor", path)); return; }
+        if (!own::claim("interaction")) { bump("local_actions_on_follower"); log().write("coop_follower_interaction", JsonObj().add("actor", path)); return; }
         s.net.publish(proto::WorldInteract{++s.seq, path, false}, true);
         bump("interactions_published"); bump("gpe_interactions_published"); touch();
         sc.interaction = path; sc.interaction_at = s.now;
@@ -169,7 +169,7 @@ void on_local_scene(proto::NarrativeKind kind, const std::string& id, const std:
         m.cause = proto::SceneCause::Action; m.action = sc.action;
     }
     // Pas en combat (dialogues des combats : joués par chacun dans son combat).
-    const bool publish = s.active && !s.ended && is_pilot() && sharing() && !s.replaying && !game::in_battle();
+    const bool publish = s.active && !s.ended && sharing() && !game::in_battle() && !s.replaying && own::claim("scene");
     log().write(dlg ? "coop_dialogue_trigger" : "coop_cinematic_trigger", JsonObj().add("scene", id).add("sequence", seq).add("cause", static_cast<int>(m.cause))
                                               .add("cause_path", m.cause_path).add("action", m.action).add("published", publish)
                                               .add("zone_age_s", sc.zone_at < 0 ? -1.0 : s.now - sc.zone_at)
@@ -255,6 +255,7 @@ void scene_tick()
         return;
     }
     if (!world_ready()) { if (s.now - sc.pending_at > 15) drop("world_not_ready"); return; }
+    if (own::come_for_scene()) return;
     const bool dlg = m.kind == proto::NarrativeKind::Dialogue;
     // Interaction : rejouée ici par WorldInteract, la scène doit suivre d'elle-même. Cinématique : repli après 3 s ;
     // dialogue : rien de plus (une téléportation ne relance pas le dialogue d'un PNJ).

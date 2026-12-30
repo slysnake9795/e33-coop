@@ -3,7 +3,8 @@
 # Two launches, nothing to press:
 #   leader: the game is Dan's side (Gustave leads). First alone, for the frame rate. Then fakepeer.exe joins as Lune's player: she walks the
 #           leader's way a moment later and goes in circles when he stands still. Walk, sprint, a fight, the camp and back. Everything is recorded.
-#   joined: the game joins that recording as Lune's player. It must play Lune, walk some steps behind, and see Gustave where the leader is.
+#   joined: the game joins that recording as Lune's player. It must play Lune, walk where she wants (-e33freewalk=1: the real W key, a
+#           walk, standing still, the lead for a moment, brought over when far away), and see Gustave where the leader is.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
 # end, also after an error or Ctrl+C (same way as walk-test.ps1). Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
 param(
@@ -79,7 +80,7 @@ try {
             $sc.save = "e33coop-test/REPEAT"
             $sc.enemy_hp = @(@{ turn = 1; pct = 5 })
             $sc.add_heroes = @("Maelle", "Sciel"); $sc.party = @("Frey", "Lune", "Maelle", "Sciel")   # their followers must not be seen
-            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33ownheroes=1", "-e33seed=1234", "-e33updates=off")
+            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33ownheroes=1", "-e33freewalk=1", "-e33seed=1234", "-e33updates=off")
             $steps = @($wait, (Follower "scout" @{ far = 2500 }), (Follower "run"), (Follower "watch" @{ s = 6 }))   # alone: the frame rate to compare with
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 4 }
             $steps += (Follower "run"), (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 14 })
@@ -94,8 +95,10 @@ try {
         } else {
             if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
             $sc.join = $true
-            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33updates=off")
-            $steps = @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 12 })
+            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33freewalk=1", "-e33updates=off")
+            # She walks by herself: the real W key, a walk of her own and back, standing still, and the lead for a moment. Then she stays where she is.
+            $steps = @($wait, (Follower "keys" @{ s = 2 }), (Follower "scout" @{ far = 800 }), (Follower "run"), (Follower "watch" @{ s = 5 }), (Follower "claim"), (Follower "watch" @{ s = 8 }))
+            $steps += @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 12 })
             $peerArgs = @("host", "--port", "7777", "--replay", $rec, "--snapshot", $snapshot, "--paced", "1", "--pilot-rate", "20")
         }
         $sc.explore = $steps
@@ -149,11 +152,12 @@ try {
             $avg = ($seen | Measure-Object off -Average).Average; $max = ($seen | Measure-Object off_max -Maximum).Maximum
             Write-Host "   $(if ($avg -lt 100) { 'OK ' } else { 'BAD' }) distance between $other's body and the real place: $([Math]::Round($avg)) on average, $max at most (100 = 1 meter)"
         } else { Write-Host "   BAD $other was never steered" }
-        # Every body the game made, as seen four times a second (only the leader's launch writes these lines).
+        # Every body the game made, as seen four times a second during the test's own steps.
+        $body = if ($leader) { "Lune" } else { "Noah" }
         $late = @(& $ev '"ev":"own_taken"') | Select-Object -First 1 | ForEach-Object { $_.ts + 3 }
         $pos = @(& $ev '"ev":"fl_pos"' | Where-Object { $late -and $_.ts -gt $late })
         if ($pos) {
-            $bad = @($pos | Where-Object { @($_.data.followers | Where-Object { -not $_.hidden -and $_.hero -ne "Lune" }).Count })
+            $bad = @($pos | Where-Object { @($_.data.followers | Where-Object { -not $_.hidden -and $_.hero -ne $body }).Count })
             $any = @($pos | Where-Object { @($_.data.followers | Where-Object { $_.hero -in "Maelle", "Sciel" }).Count })
             Write-Host "   $(if (-not $any) { 'BAD' } elseif ($bad.Count -le $pos.Count * 0.03) { 'OK ' } else { 'BAD' }) other followers: there in $($any.Count) of $($pos.Count) looks, seen in $($bad.Count)"
         }
@@ -165,6 +169,24 @@ try {
         $me = @($states | ForEach-Object { $_.data.me } | Where-Object { $_ })
         $right = @($me | Where-Object { $_ -eq $want }).Count
         Write-Host "   $(if ($me.Count -and $right -eq $me.Count) { 'OK ' } else { 'BAD' }) this side plays $(if ($leader) { 'Gustave' } else { 'Lune' }): $right of $($me.Count) looks, set by the mod $(@(& $ev '"ev":"own_hero"').Count) times"
+        if (-not $leader) {
+            $k = @(& $ev '"ev":"fl_keys"') | Select-Object -First 1
+            if (-not $k) { Write-Host "   BAD the W key was never tried" }
+            elseif (-not $k.data.pressed) { Write-Host "       the W key was not pressed: the game was not the window in front" }
+            else { Write-Host "   $(if ($k.data.moved -gt 150) { 'OK ' } else { 'BAD' }) her own W key moved her $([Math]::Round($k.data.moved / 100, 1)) m in 2 s" }
+            $claim = @(& $ev '"ev":"fl_claim"') | Select-Object -First 1
+            $walk = @(& $ev '"ev":"fl_run"') | Select-Object -First 1
+            $still = @($claim | Where-Object { $walk } | ForEach-Object { & $ev '"ev":"fl_pos"' } | Where-Object { $_.data.what -eq "watch" -and $_.ts -gt $walk.ts + 1 -and $_.ts -lt $claim.ts })
+            if ($still.Count -gt 5) {
+                $x = $still | ForEach-Object { $_.data.px } | Measure-Object -Minimum -Maximum; $y = $still | ForEach-Object { $_.data.py } | Measure-Object -Minimum -Maximum
+                $drift = [Math]::Sqrt([Math]::Pow($x.Maximum - $x.Minimum, 2) + [Math]::Pow($y.Maximum - $y.Minimum, 2))
+                Write-Host "   $(if ($drift -lt 60) { 'OK ' } else { 'BAD' }) she stands still when she wants to, Gustave's way doesn't pull her: moved $([Math]::Round($drift / 100, 1)) m"
+            } else { Write-Host "   BAD she was never seen standing still by herself" }
+            $gave = @(& $ev '"ev":"coop_pilot_change"' | Where-Object { $_.data.why -eq "given back" })
+            Write-Host "   $(if ($claim.data.ok -and $gave) { 'OK ' } else { 'BAD' }) the lead: taken $([bool]$claim.data.ok), given back $($gave.Count) times"
+            $brought = @(& $ev '"ev":"free_brought"')
+            Write-Host "   $(if ($brought) { 'OK ' } else { 'BAD' }) brought over to Gustave: $($brought.Count) times$(if ($brought) { ' (' + (($brought | ForEach-Object { "$($_.data.why), $([Math]::Round($_.data.off / 100)) m" }) -join '; ') + ')' })"
+        }
         foreach ($r in @(& $ev '"ev":"fl_run"')) { Write-Host "       walk$(if ($r.data.sprint) { ' at a sprint' }): $(if ($r.data.arrived) { 'done' } else { 'did not get back' }) in $($r.data.s) s, top speed $($r.data.top_speed)" }
         if ($states) {
             $m = $states | ForEach-Object { $_.data } | Measure-Object fps -Average -Minimum

@@ -322,6 +322,13 @@ void follow_tick()
     const double own_speed = std::hypot(me.vel[0], me.vel[1]);
     s.local_speed = own_speed;
     s.local_speed_at = s.now;
+    if (own::walks_free()) {   // this player walks by their own stick
+        if (fc.sprint || fc.max_written || s.follow_sprint) sprint_stop(pawn);
+        fc.moving = false;
+        fc.follow_since = -1;
+        own::free_tick();
+        return;
+    }
     if (fc.follow_since < 0) fc.follow_since = s.now;
     const double ctl_dt = std::clamp(s.now - fc.ctl_last, 0.0, 0.1);
     fc.ctl_last = s.now;
@@ -547,6 +554,7 @@ bool restore_in_battle()
 bool context_wanted_locked(size_t i)
 {
     const bool follower = sharing() && !is_pilot() && !game::in_battle();
+    if (i < 5 && own::walks_free()) return false;
     if (i < 4) return follower && game::explore_pawn();   // déplacement
     if (i == 4) return follower && game::explore_pawn() && !game::in_dialogue();   // interactions
     return follower && s.choice_pending;                  // choix de dialogue

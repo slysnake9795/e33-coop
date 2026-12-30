@@ -8,7 +8,7 @@
 //  - A body keeps the gait the game last gave it: the gait is set here, always.
 //  - After a loading the game plays the first hero again: the own hero is set again.
 //  - Nobody else follows (Dan's choice, 2026-12-30): each screen shows the own hero and the other players' heroes, every other body is hidden.
-// One player still leads (chests, people, fights, ways out). The other one walks the leader's way, some steps behind.
+// One player still leads (chests, people, fights, ways out). The other one walks the leader's way, some steps behind, or freely (explore_free.cpp).
 #include "explore_internal.hpp"
 
 namespace e33::explore::detail::own {
@@ -414,6 +414,8 @@ void log_tick(double dt)
 }
 
 } // namespace
+
+bool scene_on_here() { return scene_on(); }
 
 bool on()
 {

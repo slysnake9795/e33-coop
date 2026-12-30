@@ -1,5 +1,16 @@
 #include "follower_test.hpp"
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -12,6 +23,7 @@
 #include "../hooks/game.hpp"
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
+#include "../sync/explore.hpp"
 
 using namespace RC;
 using namespace RC::Unreal;
@@ -570,6 +582,36 @@ bool run(const json::Value& st, bool first, double t, std::string& err)
     return false;
 }
 
+// The real W key, held: does this player's own keyboard move their hero? Only with the game in front, else the key would go elsewhere.
+bool keys(const json::Value& st, bool first, double t, std::string& err)
+{
+    static P3 from{};
+    static bool held = false;
+    auto w_key = [](bool down) {
+        INPUT in{};
+        in.type = INPUT_KEYBOARD;
+        in.ki.wScan = 0x11;
+        in.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0 : KEYEVENTF_KEYUP);
+        SendInput(1, &in, sizeof in);
+    };
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const bool front = pid == GetCurrentProcessId();
+    if (first) {
+        held = false;
+        where(game::explore_pawn(), from);
+        if (front) { w_key(true); held = true; }
+    }
+    if (t < st["s"].as_number(2) && (!held || front)) return false;
+    if (held) w_key(false);
+    P3 p{};
+    where(game::explore_pawn(), p);
+    log().write("fl_keys", JsonObj().add("pressed", held).add("still_in_front", front).add("moved", std::round(flat(from, p))).add("leads", explore::is_pilot()));
+    ++s.counts[flat(from, p) > 150 ? "keys_moved" : "keys_still"];
+    held = false;
+    return true;
+}
+
 } // namespace
 
 int count(const std::string& name)
@@ -597,6 +639,11 @@ static bool run_step(const json::Value& st, bool first, double t, float dt, std:
     if (op == "scout") return scout(st, first, dt, err);
     if (op == "run") return run(st, first, t, err);
     if (op == "play") return play(st, first, t);
+    if (op == "keys") return keys(st, first, t, err);
+    if (op == "claim") {   // free walking: takes the lead as a scene would, and gives it back by itself
+        log().write("fl_claim", JsonObj().add("led_before", explore::is_pilot()).add("ok", explore::claim_lead("test")));
+        return true;
+    }
     if (op == "show") return show(st, first, dt);
     if (op == "watch") return t >= st["s"].as_number(4);
     if (op == "walk") return walk(st, first, t, dt, err);

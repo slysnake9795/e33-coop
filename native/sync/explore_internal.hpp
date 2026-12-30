@@ -454,6 +454,19 @@ void trail(const proto::PilotState& p, const double me[3], Rendered& R);   // no
 void tick(double dt);
 void forget(uint8_t player);
 void release_all(const char* why);
+bool scene_on_here();                               // a talk or a scene in this game
+// Walking freely (explore_free.cpp), -e33freewalk=1.
+bool free_on();
+bool walks_free();                                  // not leading, and nothing steers this player's hero
+bool claim(const char* why);                        // this player starts something: takes the lead for it. true: leads
+bool claim_area(const std::string& level);
+bool grants(uint8_t player);                        // host: that player may take the lead now
+bool personal(const std::string& actor);            // ropes, holds, grapple points: not replayed for the other hero
+bool come_for_scene();                              // true: just brought to the leader, wait a moment
+void free_tick();
+void lead_tick();
+void lead_kept();                                   // F8: the lead is taken for good
+uint8_t settled_leader();                           // whose enemies are awake
 }
 void max_speed_restore(UObject* pawn);
 void sprint_start(UObject* pawn);
