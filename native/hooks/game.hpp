@@ -9,6 +9,8 @@
 
 #include <Unreal/UObject.hpp>
 
+#include "reflect.hpp"
+
 namespace e33::game {
 
 using RC::Unreal::UObject;
@@ -288,7 +290,11 @@ UObject* character_data(const std::string& name);
 bool learn_skill(const std::string& hero, const std::string& asset, std::string& info);
 void unequip_skill(const std::string& hero, const std::string& asset);   // test only: makes room, a hero has six places
 // Empreinte du build (SaveCharacterState sans PV/PM).
-bool character_build(const std::string& name, uint64_t& hash, std::string* summary = nullptr);
+// worn: weapon and pictos, (kind of place, its number) -> item, empty places left out. leaves: everything that counts for the fingerprint.
+using Worn = std::map<std::pair<int, int>, std::string>;
+bool character_build(const std::string& name, uint64_t& hash, std::string* summary = nullptr, Worn* worn = nullptr, reflect::Leaves* leaves = nullptr);
+// The hero wears exactly this afterwards (true) or the game refused (false, in the log as coop_build_equip).
+bool dress(const std::string& name, const Worn& want);
 // États de tous les personnages, sérialisés par le jeu (save V8 ne contenant que CharactersCollection).
 bool make_characters_blob(const std::wstring& slot, std::vector<uint8_t>& bytes, std::string& err);
 // Applique (LoadCharacterState) les personnages nommés d'un tel blob.
@@ -296,6 +302,9 @@ bool apply_characters_blob(const std::wstring& slot, const std::vector<uint8_t>&
                            std::vector<std::string>& applied, std::string& err);
 // --- Ressources communes (D13) : or, quantités d'objets ("item:<id>"), niveaux d'équipement ("level:<id>") ---
 UObject* inventory_manager();
+// Test only. op: stock (pictos and weapons in the bag), levels (three more), picto, picto_from (the one `other` wears), picto_off, weapon, skill_off.
+bool build_test(const std::string& op, const std::string& hero, const std::string& other, std::string& info);
+
 // The game's table of picto and Lumina effects, as loaded now (more than one copy of it may be): the effect's name, its status class
 // ("BP_LU_..._C"), and where its description is kept. Looks through all objects until it has found the table, at most every few seconds.
 struct PassiveRow { std::string id, cls, table; uint8_t* text = nullptr; size_t text_size = 0; };
