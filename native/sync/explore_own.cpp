@@ -35,12 +35,11 @@ struct Body {
     bool in_air = false;
     bool far_ok = true;                  // just taken over: may be put in place at once
     int no_walk = 0;                     // times in a row that it had to be freed without having walked in between
-    bool was_nav = false;                // walked on the navmesh when it was taken over: given back that way
     bool woken = false;                  // its movement has been switched on since it was taken over
     double slow_since = -1, glide_until = -1, blocked_log_at = 0;   // held up by something on a way the player walked: see steer
     bool placing = false;                // it can't walk here (seen in the camp): put where the player is, frame by frame
     // Measures since the last line in the log
-    int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0, glides = 0, navs = 0;
+    int frames = 0, jumps = 0, placed = 0, freed = 0, taken = 0, glides = 0;
     double off_sum = 0, off_max = 0, top = 0, lag_at = 0;   // top: its fastest speed
 };
 
@@ -121,22 +120,6 @@ void wake(Body& b)
     if (mi.move == 0) game::set_movement_mode(b.pawn, 1);   // none -> walking
 }
 
-// The game walks its followers in "navmesh walking": they can only be where the ground is marked for its own pathfinding, and get stuck for
-// seconds at the edge of that, on ground a player walks over (builds 95 to 103, taken for a slow catch-up). Real walking, like the player's.
-constexpr int kWalking = 1, kNavWalking = 2;
-
-// Every frame: the game puts them back on the navmesh within a second (build 104 test).
-void walk_for_real(Body& b)
-{
-    UObject* cmc = ue::get_object(b.pawn, STR("CharacterMovement"));
-    const uint8_t* mode = ue::value_ptr<uint8_t>(cmc, STR("MovementMode"));
-    if (!mode || *mode != kNavWalking) return;
-    if (!b.was_nav) ue::set_int(cmc, STR("DefaultLandMovementMode"), kWalking);   // also after a jump
-    b.was_nav = true;
-    ++b.navs;
-    game::set_movement_mode(b.pawn, kWalking);
-}
-
 bool show(Body& b)
 {
     const bool ok = game::set_pawn_visible(b.pawn, true);
@@ -163,7 +146,7 @@ void take(Body& b, UObject* pawn, uint8_t player)
     b.in_air = false;
     b.far_ok = true;
     b.no_walk = 0;
-    b.woken = b.was_nav = false;
+    b.woken = false;
     b.slow_since = b.glide_until = -1;
     b.placing = false;
     b.check_at = s.now + 1;
@@ -175,7 +158,6 @@ void take(Body& b, UObject* pawn, uint8_t player)
     bump("own_heroes_taken");
     log().write("own_taken", JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("quiet", quiet).add("hidden", ue::get_bool(pawn, STR("bHidden")))
                                  .add("walk", b.c.speeds.walk).add("run", b.c.speeds.run).add("sprint", b.c.speeds.sprint));
-    walk_for_real(b);
     if (hidden.count(b.hero) && shown_hero(game::explore_pawn()) != b.hero) show(b);   // hidden by this file while that player was away
 }
 
@@ -185,10 +167,6 @@ void drop(Body& b, const char* why, bool alive)
     if (!b.pawn) return;
     if (alive) {
         if (b.c.speeds_ok) game::set_pawn_sprint_speed(b.pawn, b.c.speeds.sprint);
-        if (b.was_nav) {
-            ue::set_int(ue::get_object(b.pawn, STR("CharacterMovement")), STR("DefaultLandMovementMode"), kNavWalking);
-            game::set_movement_mode(b.pawn, kNavWalking);
-        }
         if (UObject* me = game::explore_pawn()) { pass_through(me, b.pawn, false); pass_through(b.pawn, me, false); }
         if (ue::Call l(b.brain, STR("RestartLogic")); b.brain && l) l.invoke();
     }
@@ -248,7 +226,6 @@ void steer(Body& b, double dt)
     if (!game::pawn_state(b.pawn, me)) return;
     const double ex = R.pos[0] - me.pos[0], ey = R.pos[1] - me.pos[1], dz = R.pos[2] - me.pos[2];
     const double off = std::hypot(ex, ey), rv = std::hypot(R.vel[0], R.vel[1]), own = std::hypot(me.vel[0], me.vel[1]);
-    walk_for_real(b);
     ++b.frames;
     b.off_sum += off;
     b.off_max = std::max(b.off_max, off);
@@ -285,8 +262,9 @@ void steer(Body& b, double dt)
         return;
     }
     // Held up by something on a way the player has just walked: carried on past it at the pace it should have, still with its own steps.
-    // Without this it scraped along at a sixth of the pace for two seconds and then jumped (build 102).
-    if (lasts(b.slow_since, !air && v > 200 && off > 70 && own < 0.4 * std::min(v, sprint_pace(b)), 0.3) && s.now > b.glide_until) {
+    // Without this it scraped along at a sixth of the pace for two seconds and then jumped (build 102). What holds it is the navmesh: the game walks
+    // its followers on it, and puts them back on it every frame when they are set to walk like a player (builds 104 and 106).
+    if (lasts(b.slow_since, !air && v > 200 && off > 70 && own < 0.4 * std::min(v, sprint_pace(b)), 0.2) && s.now > b.glide_until) {
         b.glide_until = s.now + 0.5;
         b.slow_since = -1;
         ++b.glides;
@@ -458,8 +436,8 @@ void log_tick(double dt)
     for (auto& [player, b] : bodies) {
         if (list.size() > 1) list += ",";
         list += JsonObj().add("player", static_cast<int>(player)).add("hero", b.hero).add("steered", b.pawn != nullptr).add("frames", b.frames).add("off", b.frames ? std::round(b.off_sum / b.frames) : -1.0)
-                    .add("off_max", std::round(b.off_max)).add("top_speed", std::round(b.top)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("glides", b.glides).add("navs", b.navs).add("taken", b.taken).str();
-        b.frames = b.jumps = b.placed = b.freed = b.taken = b.glides = b.navs = 0;
+                    .add("off_max", std::round(b.off_max)).add("top_speed", std::round(b.top)).add("jumps", b.jumps).add("placed", b.placed).add("freed", b.freed).add("glides", b.glides).add("taken", b.taken).str();
+        b.frames = b.jumps = b.placed = b.freed = b.taken = b.glides = 0;
         b.off_sum = b.off_max = b.top = 0;
     }
     log().write("own_state", JsonObj().add("me", mine).add("leads", is_pilot()).add("fps", std::round(smooth.frames / all)).add("worst_ms", std::round(smooth.worst * 1000)).add("slow", smooth.slow)

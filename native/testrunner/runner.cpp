@@ -1470,7 +1470,13 @@ void subscribe()
         if (g.phase != Phase::Battle && !waiting) return;
         if (g.phase == Phase::Explore) {   // combat d'exploration (lancé ici ou par un autre joueur) : on le joue puis on reprend
             const bool caught = g.step < g.sc.explore.size() && g.sc.explore[g.step]["op"].as_string("") == "fight";   // last step: only how it starts counts
-            if (g.sc.end_on_battle || caught) { finish(true, "battle started"); return; }
+            // {"do":"battle","encounter":"..."}: only that one can be played (a recorded host). A person who walked into another enemy: how it starts is enough.
+            const std::string only = g.step < g.sc.explore.size() ? g.sc.explore[g.step]["encounter"].as_string("") : "";
+            std::string enc, gid;
+            int engage = 0;
+            const bool other = !only.empty() && g.sc.explore[g.step]["do"].as_string("") == "battle" && game::battle_params(enc, gid, engage) && enc != only;
+            if (other) log().write("tr_other_fight", JsonObj().add("here", enc).add("recorded", only));
+            if (g.sc.end_on_battle || caught || other) { finish(true, "battle started"); return; }
             g.battle_from_explore = true;
             g.turn = 0;
             g.enemy_turns = g.plan_turns = 0;

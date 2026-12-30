@@ -91,6 +91,7 @@ struct Args {
     std::string mode, connect, script, log, record, replay;
     std::string snapshot;      // hôte : instantané à envoyer quand l'enregistrement contient un SaveOffer (D12)
     std::string save_out;      // client : où écrire l'instantané reçu
+    bool fight_on_request = false;   // host: a person plays the live client. The recorded fight that the client asked for waits until the live one asks
     bool paced = false;        // hôte : respecter le rythme enregistré (exploration)
     std::string end_mode = "linger";   // hôte, enregistrement fini : "linger" (rester jusqu'au départ du client), "bye", "vanish"
     double end_after = 5;      // délai avant "bye" / "vanish" (s)
@@ -1107,6 +1108,32 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
     bool client_left = false;
     int resyncs = 0;
     int64_t own_states = 0;
+    // --fight-on-request: from `ask_line` (the recorded client's lead for its fight) nothing is replayed until the live client asks for a fight, however
+    // long that takes or however early it comes. Until then the leader stands where it stopped, and the lead is given to whoever asks, as the mod does.
+    size_t ask_line = lines.size(), asked_line = lines.size();
+    if (a.fight_on_request) {
+        for (size_t i = 0; i < lines.size() && asked_line == lines.size(); ++i) {
+            if (lines[i].dir != "c2h") continue;
+            if (std::holds_alternative<proto::PilotRequest>(lines[i].msg)) ask_line = i;
+            else if (auto* bs = std::get_if<proto::BattleStart>(&lines[i].msg); bs && bs->battle_id == 0) asked_line = i;
+        }
+        if (asked_line == lines.size() || ask_line > asked_line) { log.write("error", JsonObj().add("what", "--fight-on-request: the recording has no fight that the client asked for")); return 1; }
+    }
+    bool holding = a.fight_on_request;
+    uint32_t state_seq = 0;
+    double state_t0 = 0, state_at = 0;
+    std::optional<proto::PilotState> stood;
+    auto send_state = [&](proto::PilotState st) {   // while a person plays, the leader's numbers and clock are those of now, not the recording's
+        if (a.fight_on_request) {
+            const double t_now = now_s();
+            if (!state_seq) state_t0 = t_now;
+            st.seq = ++state_seq;
+            st.t_ms = 1000 + static_cast<uint32_t>((t_now - state_t0) * 1000.0);
+            state_at = t_now;
+            stood = st;
+        }
+        link->send(st, false);
+    };
     // --pilot-rate : interpolation entre la position enregistrée envoyée (a) et la suivante (b).
     std::optional<proto::PilotState> up_a, up_b;
     double up_a_t = 0, up_b_t = 0, up_next = 0;
@@ -1176,6 +1203,24 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     cursor = lines.size();
                     continue;
                 }
+                if (holding) {
+                    if (auto* pr = std::get_if<proto::PilotRequest>(&m)) {
+                        link->send(proto::PilotChange{pr->player});
+                        log.write("lead", JsonObj().add("player", static_cast<int>(pr->player)));
+                        continue;
+                    }
+                    if (auto* bs = std::get_if<proto::BattleStart>(&m); bs && bs->battle_id == 0) {
+                        holding = false;
+                        log.write("fight_requested", JsonObj().add("enemy", bs->world_enemy).add("engage", static_cast<int>(bs->engage)));
+                        for (; cursor <= asked_line; ++cursor)   // too early for the recording: only the leader's walk is left out
+                            if (lines[cursor].dir == "h2c" && !std::holds_alternative<proto::PilotState>(lines[cursor].msg)) link->send(lines[cursor].msg);
+                        up_a.reset();
+                        up_b.reset();
+                        pace_rec = lines[asked_line].t;
+                        pace_now = now_s();
+                        continue;
+                    }
+                }
                 if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero (-e33ownheroes=1): nothing waits for that
                     if (++own_states % 100 == 1) log.write("client_position", JsonObj().add("n", own_states).add("hero", ps->chr).add("level", ps->level).add("x", std::round(ps->x)).add("y", std::round(ps->y)));
                     continue;
@@ -1184,6 +1229,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
             }
             // Avancer dans l'enregistrement : envoyer les h2c ; pour un c2h, attendre un message client du même type.
             while (cursor < lines.size()) {
+                if (holding && cursor >= ask_line) break;
                 const auto& l = lines[cursor];
                 if (a.stop_after_turn > 0) {
                     const auto* ts = std::get_if<proto::TurnStart>(&l.msg);
@@ -1208,7 +1254,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                         proto::PilotState out = *ps;
                         if (a.paced && a.pilot_clock) out.t_ms = 1000 + static_cast<uint32_t>(l.t * 1000.0);
                         else if (!a.pilot_clock) out.t_ms = 0;
-                        link->send(out, false);
+                        send_state(out);
                         up_a.reset();
                         up_b.reset();
                         if (a.pilot_rate > 0 && a.paced) {
@@ -1331,10 +1377,15 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                         st.seq = seq;
                         st.t_ms = a.pilot_clock ? 1000 + static_cast<uint32_t>(rec_now * 1000.0) : 0;
                         up_last_seq = seq;
-                        link->send(st, false);
+                        send_state(st);
                         ++interpolated;
                     }
                 }
+            }
+            if (holding && cursor >= ask_line && stood && now_s() - state_at > 0.1) {
+                proto::PilotState st = *stood;
+                st.vx = st.vy = st.vz = 0;
+                send_state(st);
             }
             if (cursor >= lines.size() && finished_at < 0) finished_at = now_s();
             link->update(now_s());
@@ -1453,6 +1504,7 @@ int main(int argc, char** argv)
         else if (k == "--snapshot") a.snapshot = v;
         else if (k == "--save-out") a.save_out = v;
         else if (k == "--paced") a.paced = v == "1";
+        else if (k == "--fight-on-request") a.fight_on_request = v == "1";
         else if (k == "--end") a.end_mode = v;
         else if (k == "--end-after") a.end_after = std::atof(v.c_str());
         else if (k == "--reject") a.reject = v;

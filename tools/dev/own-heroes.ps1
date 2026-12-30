@@ -5,6 +5,8 @@
 #           leader's way a moment later and goes in circles when he stands still. Walk, sprint, a fight, the camp and back. Everything is recorded.
 #   joined: the game joins that recording as Lune's player. It must play Lune, walk where she wants (-e33freewalk=1: the real W key, a
 #           walk, standing still, the lead for a moment, brought over when far away), and see Gustave where the leader is.
+# -Hands with -From: only her side, and a person plays her. The recording's Gustave walks, then stands and waits; the recorded fight begins when an
+#   enemy catches her (fakepeer --fight-on-request 1) and plays by itself, then the game closes. Closing it earlier is fine.
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the
 # end, also after an error or Ctrl+C (same way as walk-test.ps1). Needs fakepeer.exe (CI artifact e33coop-tools) under this script's folder.
 param(
@@ -14,6 +16,7 @@ param(
     [int]$PictureEvery = 3,
     [string]$From = "",      # folder of an earlier run: its recording of the leader's side is used again, only 'joined' runs
     [string]$FakePeer = "",
+    [switch]$Hands,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -68,7 +71,12 @@ $snapshot = Join-Path $safe "joined-snapshot.sav"   # a save: not in the zip eit
 if ($From) {
     $old = Join-Path $From "leader\recording.jsonl"; $oldSave = Join-Path $From "leader\snapshot.sav"
     if ((Test-Path $old) -and (Test-Path $oldSave)) { $rec = $old; $snapshot = $oldSave; $Stages = "joined"; Write-Host "Only her side this time: your side was recorded in $From" }
+    elseif ($Hands) { Write-Host "STOP: no recording in $From"; exit 1 }
     else { Write-Host "No recording in $From, both sides run." }
+}
+if ($Hands) {
+    if (-not $From) { Write-Host "STOP: -Hands needs -From"; exit 1 }
+    $PictureEvery = [Math]::Max($PictureEvery, 10)   # each picture costs frames
 }
 $wait = @{ do = "wait_world"; s = 3; timeout = 150 }
 try {
@@ -107,9 +115,15 @@ try {
             $steps = @($wait, (Follower "keys" @{ s = 2 }), (Follower "scout" @{ far = 800 }), (Follower "run"), (Follower "watch" @{ s = 5 }), (Follower "claim"), (Follower "watch" @{ s = 8 }))
             $steps += @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 8 }, (Follower "enemies_on"), (Follower "fight"))   # last: an enemy has to catch her
             $peerArgs = @("host", "--port", "7777", "--replay", $rec, "--snapshot", $snapshot, "--paced", "1", "--pilot-rate", "20")
+            if ($Hands) {
+                $sc.timeout_s = $TimeoutSec + 60
+                $fight = Select-String -Path $rec -Pattern '"type":"BattleStart".*?"encounter":"([^"]+)"' | Select-Object -First 1 | ForEach-Object { $_.Matches[0].Groups[1].Value }
+                $steps = @($wait, @{ do = "battle"; timeout = $TimeoutSec - 60; encounter = "$fight" }, @{ do = "wait"; s = 6 })
+                $peerArgs += @("--fight-on-request", "1")
+            }
         }
         $sc.explore = $steps
-        $peerArgs += @("--timeout", "$($TimeoutSec + 120)", "--log", (Join-Path $dir "fakepeer.jsonl"))
+        $peerArgs += @("--timeout", "$($TimeoutSec + 240)", "--log", (Join-Path $dir "fakepeer.jsonl"))
         $scenario = Join-Path $dir "scenario.json"
         Save-Json $scenario $sc
         $peer = $null
@@ -131,7 +145,7 @@ try {
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
             if ($log -and -not $ready) {
                 try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"tr_step"' -Quiet } catch { }
-                if ($ready) { Write-Host "   Running. The game closes by itself at the end." }
+                if ($ready) { Write-Host "   $(if ($Hands) { 'You are Lune now: click into the game and walk. It closes by itself after the fight.' } else { 'Running. The game closes by itself at the end.' })" }
             }
             # The stand-in only comes once the walk alone is done.
             if ($leader -and $ready -and -not $peer) {
@@ -151,8 +165,22 @@ try {
         if (-not $log) { Write-Host "BAD the mod wrote no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
         $other = if ($leader) { "Lune" } else { "Gustave" }
+        if ($Hands) {
+            $peerLog = Join-Path $dir "fakepeer.jsonl"
+            $asked = @(& $ev '"ev":"coop_battle_request"')
+            Write-Host "   $(if ($asked) { 'OK ' } else { 'BAD' }) an enemy caught Lune while Gustave led, and her game asked yours for the fight: $(if ($asked) { $asked[0].data.enemy } else { 'no' })"
+            $got = @(& $ev '"ev":"coop_battle_notice_received"')
+            Write-Host "   $(if ($got) { 'OK ' } else { 'BAD' }) the answer came: $(if ($got) { $got[0].data.enemy } else { 'no' })"
+            $odd = @(& $ev '"ev":"tr_other_fight"')
+            if ($odd) { Write-Host "       it was another enemy than the recorded one, so the run ended as the fight began" }
+            else { $began = @(& $ev '"ev":"coop_battle_start"'); $ended = @(& $ev '"ev":"tr_battle_end"'); Write-Host "   $(if ($began -and $ended) { 'OK ' } else { 'BAD' }) the fight: began $([bool]$began), played to its end $([bool]$ended)" }
+            $items = @(& $ev '"ev":"coop_interaction"' | Where-Object { $_.data.actor -like "*Chest*" })
+            $sent = @(Select-String -Path $peerLog -Pattern '"ev":"recv".*"type":"WorldInteract".*Chest' -ErrorAction SilentlyContinue).Count
+            Write-Host "       items picked up: $($items.Count), told to your game: $sent"
+            Write-Host "       things she touched that did nothing: $(@(& $ev '"ev":"coop_follower_interaction"').Count)"
+        }
         $taken = @(& $ev '"ev":"own_taken"')
-        Write-Host "   $(if ($taken.Count -ge 3) { 'OK ' } else { 'BAD' }) $other's body steered by the mod: $($taken.Count) times (start, after the fight, after each area)"
+        Write-Host "   $(if ($taken.Count -ge 3 -or $Hands) { 'OK ' } else { 'BAD' }) $other's body steered by the mod: $($taken.Count) times (start, after the fight, after each area)"
         $states = @(& $ev '"ev":"own_state"')
         $seen = @($states | ForEach-Object { $_.data.bodies } | Where-Object { $_.frames -gt 0 })
         if ($seen) {
@@ -179,7 +207,7 @@ try {
         $me = @($states | ForEach-Object { $_.data.me } | Where-Object { $_ })
         $right = @($me | Where-Object { $_ -eq $want }).Count
         Write-Host "   $(if ($me.Count -and $right -eq $me.Count) { 'OK ' } else { 'BAD' }) this side plays $(if ($leader) { 'Gustave' } else { 'Lune' }): $right of $($me.Count) looks, set by the mod $(@(& $ev '"ev":"own_hero"').Count) times"
-        if (-not $leader) {
+        if (-not $leader -and -not $Hands) {
             $k = @(& $ev '"ev":"fl_keys"') | Select-Object -First 1
             if (-not $k) { Write-Host "   BAD the W key was never tried" }
             elseif (-not $k.data.pressed) { Write-Host "       the W key was not pressed: the game was not the window in front" }
@@ -218,7 +246,7 @@ try {
         }
         $end = @(& $ev '"ev":"tr_result"')
         foreach ($r in $end) { Write-Host "   $(if ($r.data.reason -in 'explore done', 'battle started') { 'OK ' } else { 'BAD' }) the run ended: $($r.data.reason)" }
-        if (-not $end) { Write-Host "   BAD the run did not reach its end" }
+        if (-not $end) { Write-Host "   $(if ($Hands) { '    you closed the game yourself, or it stopped' } else { 'BAD the run did not reach its end' })" }
     }
 } catch {
     Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
