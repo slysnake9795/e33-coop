@@ -323,6 +323,7 @@ struct State {
     SetupDraws setup;
     std::optional<uint32_t> perturb_turn;                  // client : -e33perturb=N (test de resynchro)
     std::optional<uint32_t> perturb_end_turn;              // client : -e33perturbend=N (test de la fin imposée : ennemis increvables ici)
+    bool lost_dodge = true;                                // -e33lostdodge=0: a hit without an answer from the hero's player counts as a hit, as before
     bool imposing = false;                                 // une défense imposée est en cours (pas une entrée parasite)
     bool repairing = false;                                // réparation d'état en cours : ses tirages (ActivateBuff…) ne prennent pas de rang du tour
     bool lock_input = true;                                // -e33lockinput=0 : laisser les entrées pendant les tours des autres

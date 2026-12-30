@@ -172,9 +172,11 @@ void defense_point(UObject* stats_comp, UObject* hero, bool jumpable)
     proto::Defense res = proto::Defense::Fail;
     const char* why = "received";
     int owner_hits = -1;
+    // No answer from the hero's player (lost, late, stuck or gone): dodged here, never damage that this player didn't take on their screen.
+    const proto::Defense no_answer = !s.lost_dodge ? proto::Defense::Fail : jumpable ? proto::Defense::Jump : proto::Defense::Dodge;
     if (got) res = b.defenses[key];
-    else if (unresponsive) { why = "owner_unresponsive"; bump("defense_waits_skipped"); }
-    else if (owner_of_spot(spot) != owner) { why = "owner_left"; bump("defense_waits_owner_left"); }
+    else if (unresponsive) { why = "owner_unresponsive"; res = no_answer; bump("defense_waits_skipped"); }
+    else if (owner_of_spot(spot) != owner) { why = "owner_left"; res = no_answer; bump("defense_waits_owner_left"); }
     else if (s.role == Role::Client && b.host_end >= 0) { why = "host_battle_over"; bump("defense_waits_battle_over"); }
     else if ((owner_hits = owner_done()) >= 0) {
         // Action finie chez le propriétaire avec moins de coups : esquivé ici, comme owner_ahead (l'état de l'hôte fait foi).
@@ -190,9 +192,10 @@ void defense_point(UObject* stats_comp, UObject* hero, bool jumpable)
     }
     else {
         why = "timeout";
+        res = no_answer;
         bump("defense_timeouts");
         // Hôte : propriétaire qui n'a même pas commencé ce tour chez lui (aucun StateHash) : il est bloqué ou très en
-        // retard. Ses prochains coups ne figeront plus l'image 3 s chacun (échec imposé, l'état de l'hôte fait foi) ; il
+        // retard. Ses prochains coups ne figeront plus l'image 3 s chacun (esquive imposée, l'état de l'hôte fait foi) ; il
         // redevient attendu dès son prochain StateHash.
         if (s.role == Role::Host && !(b.acks.count(b.turn) && b.acks[b.turn].count(owner)) && b.unresponsive.insert(owner).second) {
             bump("players_unresponsive");
