@@ -2416,6 +2416,23 @@ void run_explore_step(float dt)
         log().write("tr_to_flag", JsonObj().add("ok", ok).add("flag", name).add("why", ok ? "" : why));
         next_step("done");
     } else if (what == "wait_key") {   // validation en jeu : le joueur termine le test (F9, fenêtre du jeu au premier plan)
+        if (st["watch"].is_array()) {   // ["Lune","Frey"]: what a person changes on these heroes, once a second, as it is in the game right now
+            static std::map<std::string, reflect::Leaves> last;
+            static double next = 0;
+            if (first) { last.clear(); next = 0; }
+            if (g.step_t >= next) {
+                next = g.step_t + 1.0;
+                for (size_t i = 0; i < st["watch"].size(); ++i) {
+                    const std::string who = st["watch"][i].as_string("");
+                    uint64_t h = 0;
+                    reflect::Leaves now;
+                    if (!game::character_build(who, h, nullptr, nullptr, &now)) continue;
+                    if (last.count(who) && last[who] != now)
+                        log().write("tr_build_seen", JsonObj().add("hero", who).add("menu", builds::menu_open()).raw("now_before", reflect::diff_json(now, last[who], 12)));
+                    last[who] = std::move(now);
+                }
+            }
+        }
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);
         if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F9) & 0x8000)) next_step("key");
