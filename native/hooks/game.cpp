@@ -2457,6 +2457,31 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
         info = "no skill equipped";
         return false;
     }
+    if (op == "materials") {   // what the Curator asks for: a stack of each, and gold
+        std::vector<UObject*> tables, more;
+        UObjectGlobals::FindAllOf(STR("DataTable"), tables);
+        UObjectGlobals::FindAllOf(STR("CompositeDataTable"), more);
+        tables.insert(tables.end(), more.begin(), more.end());
+        int given = 0;
+        for (UObject* t : tables) {
+            if (!t || ue::short_name(t) != "DT_Items_UpgradeMaterials") continue;
+            UStruct* st = nullptr;
+            for (auto& [key, mem] : table_rows(t, st)) {
+                FProperty* id = st && mem ? ue::struct_member(st, STR("Item_HardcodedName")) : nullptr;
+                const std::string n = id ? ue::to_utf8(static_cast<FName*>(id->ContainerPtrToValuePtr<void>(mem))->ToString()) : std::string();
+                if (n.empty() || n == "None") continue;
+                std::string err;
+                const bool ok = economy_apply("item:" + n, 20, err);
+                given += ok;
+                info += (info.empty() ? "" : ",") + n + (ok ? "" : "(no: " + err + ")");
+            }
+            break;
+        }
+        std::string err;
+        if (!economy_apply("gold", 20000, err)) info += "; gold: " + err;
+        if (!given) info += "; no materials found, tables looked at: " + std::to_string(tables.size());
+        return given > 0;
+    }
     // The kind of every item, from the game's own tables. The column is the one that says for the worn weapon what its place says.
     static std::map<std::string, int> kinds;
     static int weapon = -1, picto = -1;

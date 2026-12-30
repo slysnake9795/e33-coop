@@ -241,7 +241,7 @@ try {
         if ($leader) {
             $sc.save = "e33coop-test/REPEAT"
             $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=0", "-e33seed=1234", "-e33updates=off")
-            $steps += $wait, @{ do = "set_party"; party = @("Frey", "Lune") }, (Do-Build "stock" "Lune"), (Do-Build "levels" "Lune"), (Do-Build "levels" "Frey")
+            $steps += $wait, @{ do = "set_party"; party = @("Frey", "Lune") }, (Do-Build "stock" "Lune"), (Do-Build "materials" "Lune"), (Do-Build "levels" "Lune"), (Do-Build "levels" "Frey")
             $steps += @("HealingLight", "EarthQuake", "Thunderfall", "Electrify", "ThermalTransfer", "Wildfire", "Mayhem" | ForEach-Object { Do-Build "learn" "Lune" "/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_$_.DA_Skill_Lune_$_" })
             $steps +=
                 (Do-Build "picto" "Lune"), (Do-Build "picto" "Frey"), @{ do = "build"; op = "reset_attributes"; character = "Lune" }, @{ do = "build"; op = "reset_attributes"; character = "Frey" },
