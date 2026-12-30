@@ -282,6 +282,13 @@ static void test_hero_skills()
     CHECK(random_ally(t, 2, 0) == 3 && random_ally(t, 2, 0.99) == 3);
     t[3].alive = false;
     CHECK(random_ally(t, 2, 0.5) == -1);
+    // Maelle's parries: spent only in Virtuose, with enough of them, for two skills only on a Marked enemy.
+    CHECK(spends_parries(kPercee, Virtuose, 10, true) && !spends_parries(kPercee, Virtuose, 9, true) && !spends_parries(kPercee, Virtuose, 10, false) && !spends_parries(kPercee, Defensive, 20, true));
+    CHECK(spends_parries(kMomentumStrike, Virtuose, 15, true) && !spends_parries(kMomentumStrike, Virtuose, 15, false) && !spends_parries(kMomentumStrike, Virtuose, 14, true));
+    CHECK(spends_parries(kFleuretFury, Virtuose, 5, false) && spends_parries(kPayback, Virtuose, kMaxParries, false) && !spends_parries(kPayback, Virtuose, 19, true) && !spends_parries(kSpark, Virtuose, 20, true));
+    CHECK(parry_damage(kPercee) == 2 && parry_damage(kMomentumStrike) == 3 && parry_damage(kPayback) == kPaybackTimes && parry_damage(kFleuretFury) == 1);
+    CHECK(skill_name("percee") == kPercee && skill_name("Firerise") == kSwiftStride && skill_name("GuardUP") == kGuardUp);
+    CHECK(e33::skill_text::with_effect("Marked.\n<keyword id=\"Stance_Virtuose\">Virtuose Stance</>: Costs 2 AP", "Stance_Virtuose", "(X)", "L.") == "Marked.\n<keyword id=\"Stance_Virtuose\">Virtuose Stance</>: Costs 2 AP (X)");
     CHECK(missing_card(0, 0) == "Sun" && missing_card(1, 0) == "Moon" && missing_card(0, 2) == "Sun" && missing_card(1, 1) == "Sun");
 }
 

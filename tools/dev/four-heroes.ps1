@@ -686,7 +686,7 @@ try {
         # What the co-op effects did, for the comparison: numbers after each one, in order.
         $did = @{}
         if ($HeroSkills) {
-            foreach ($e in @(& $ev '"ev":"hs_(ap|full_ap|powerful|mark_ap|mark_charge|team_heal|crit_ap|shell|defenseless|rebirth|rush|regen|regen_heal|burn|mark|shield|stun|second_turn|mayhem|mayhem_added|mayhem_hits|mayhem_burn|mayhem_shield|mayhem_heal|mayhem_raised|stains)"')) {
+            foreach ($e in @(& $ev '"ev":"hs_(parry|parry_burn|parry_lost|parry_skill|parry_damage|counter_shield|egide_heal|fleuret_shields|next_hit|spark_burn|swift_ap|mezzo|mezzo_forte|curse|payback_break|ap|full_ap|powerful|mark_ap|mark_charge|team_heal|crit_ap|shell|defenseless|rebirth|rush|regen|regen_heal|burn|mark|shield|stun|second_turn|mayhem|mayhem_added|mayhem_hits|mayhem_burn|mayhem_shield|mayhem_heal|mayhem_raised|stains)"')) {
                 $x = $e.data; $k = [int]$e.turn
                 $say1 = @("spot", "unit", "ally", "hero", "enemy", "skill", "spent", "element", "kind", "critical", "of", "landed", "amount", "after", "ok") | Where-Object { $null -ne $x.$_ } | ForEach-Object { "$($x.$_)" -replace '^BP_(EnemyBattle_)?|_C$', '' }
                 $did[$k] += " [$($e.ev.Substring(3)) $($say1 -join ' ')]"

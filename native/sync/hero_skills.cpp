@@ -7,6 +7,15 @@
 //  - From Fire: each heal it gives Gustave goes to every other hero too, as the same share of their health;
 //  - Shatter: when it breaks an enemy, the same as Overcharge, once however many it breaks;
 //  - Strike Storm: every critical hit gives a random ally 1 AP;
+//  - Maelle's parries: in Defensive a full counter gives a random ally a shield; in Offensive each parry puts 2 Burn on the attacker; in Virtuose
+//    each one counts, up to 20, until Maelle is hit. In Virtuose four skills spend that count: Fleuret Fury 5 (2 shields for Maelle), Percée 10
+//    (4 times the damage on a Marked enemy instead of 2), Momentum Strike 15 (6 times, and the game's own Curse on Maelle), Payback 20 (4 times, sure Break);
+//  - Offensive Switch: the next ally to hit the target lands a critical hit;
+//  - Spark: if the target burns already, another enemy gets 3 Burn too;
+//  - Swift Stride: always 2 AP back if an ally gave the target its Burn;
+//  - Guard Up: reaches every hero, and enemies that attack one hero attack Maelle until Maelle's next turn;
+//  - Mezzo Forte, in Defensive with every enemy both burning and Marked: Maelle goes to Virtuose and plays again;
+//  - Égide: each parry for an ally heals that ally by 10 %;
 //  - Immolation, when it spends an Ice Stain: every hero has 25 % more critical chance on that enemy while it burns;
 //  - Wildfire, when it spends two Ice or Light Stains: the same, on every enemy it hits. It doesn't add to Immolation's;
 //  - Rockslide, when it spends a Lightning, an Ice and a Fire Stain (Light stands in): the target is Defenseless for three turns;
@@ -60,6 +69,7 @@ const char* const kStun = "BP_BattleBuff_Stun_C";
 const char* const kPowerfulStatus = "BP_BattleBuff_Powerful_125_C";   // the game's Powerful (logs of 2026-12-29)
 const char* const kGreaterPowerful = "BP_BattleBuff_GreaterPowerful_C";
 const char* const kMarked = "BP_BattleBuff_Marked_C";
+const char* const kCursed = "BP_BattleBuff_Cursed_C";   // the hero dies when it runs out (the game's list of statuses, logs of 2026-12-29)
 const char* const kSun = "BP_BattleBuff_Foretell_Charge_Sun_C";
 const char* const kMoon = "BP_BattleBuff_Foretell_Charge_Moon_C";
 
@@ -102,6 +112,17 @@ struct Fight {
     bool shared = false;            // From Fire: its heal went to the others
     bool sharing = false;           // inside that
     bool on_fire = false;           // it hit a burning enemy
+    int parries = 0;                // Maelle's count
+    int parried = 0, parry_stance = 0;   // parries this turn, and Maelle's stance at the last one
+    bool countered = false;         // this turn's counter gave its shield
+    int stance = 0;                 // Maelle's when the skill was chosen
+    bool struck = false;            // the skill's first hit is being or was dealt
+    bool ally_fire = false;         // Swift Stride: an ally gave the target its Burn
+    int regained = 0;               // the AP that the game itself gave back
+    bool encore = false, again = false;   // Mezzo Forte: its condition was met; the second turn was given
+    bool curse = false;             // Momentum Strike spent parries
+    UObject* sure_break = nullptr;  // the enemy (stats) that Payback is to break
+    std::map<UObject*, int> exposed;   // enemies (stats) hit by an Offensive Switch and by no ally since, and the spot of its Maelle
     bool looked = false;            // classes of this fight found
 };
 Fight g;
@@ -114,7 +135,7 @@ bool on()
     auto& s = coop::s;
     if (!(balance::skills_on() && s.role != coop::Role::Solo && s.battle.active && s.battle.turn > 0 && !s.repairing)) return false;
     if (g.id != s.battle.id || s.battle.turn < g.turn) { g = {}; g.id = s.battle.id; }
-    if (g.turn != s.battle.turn) { g.turn = s.battle.turn; g.crits = 0; }
+    if (g.turn != s.battle.turn) { g.turn = s.battle.turn; g.crits = 0; g.parried = 0; g.countered = false; }
     return true;
 }
 
@@ -200,7 +221,7 @@ void light_stain(UObject* hero)
     log().write("hs_break_gift", JsonObj().add("hero", "Lune").add("before", text(before)).add("after", text(after)).add("ok", ok), turn());
 }
 
-void virtuose(UObject* hero)
+void virtuose(UObject* hero, const char* event = "hs_break_gift")
 {
     UObject* c = component(hero, "StanceMechanic");
     const int64_t before = ue::get_int(c, STR("CurrentStance"), -1);
@@ -209,7 +230,7 @@ void virtuose(UObject* hero)
     const int64_t after = ue::get_int(c, STR("CurrentStance"), -1);
     std::string buff;
     for (const auto& b : game::buffs(game::stats(hero))) if (b.cls.find("_Stance_") != std::string::npos) buff += (buff.empty() ? "" : " ") + b.cls;
-    log().write("hs_break_gift", JsonObj().add("hero", "Maelle").add("before", before).add("after", after).add("buff", buff).add("ok", after == Virtuose), turn());
+    log().write(event, JsonObj().add("hero", "Maelle").add("before", before).add("after", after).add("buff", buff).add("ok", after == Virtuose), turn());
 }
 
 void missing_card_for(UObject* hero)
@@ -303,7 +324,7 @@ void before_crit_roll(UObject* damages)
 {
     if (!on()) return;
     const bool sure = std::find(g_sure_crits.begin(), g_sure_crits.end(), g.skill) != g_sure_crits.end() && g.sure < 3 && g.adding < 2;   // a critical hit of these skills brings one more hit: never without end
-    if (g.marked.empty() && !sure) return;
+    if (g.marked.empty() && g.exposed.empty() && !sure) return;
     UObject* target = ue::get_object(damages, STR("TargetCharacter"));
     UObject* attacker = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
     if (!attacker || !game::is_player(attacker)) return;
@@ -311,6 +332,7 @@ void before_crit_roll(UObject* damages)
         if (burning(target)) more_crit(damages, attacker, kCritPoints, "hs_crit");
         else g.marked.erase(it);
     }
+    if (const auto it = g.exposed.find(target); it != g.exposed.end() && game::spot(attacker) != it->second) more_crit(damages, attacker, 100, "hs_next_crit");
     if (sure && !game::is_player(ue::component_owner(target))) { ++g.sure; more_crit(damages, attacker, 100, "hs_sure_crit"); }
 }
 
@@ -362,15 +384,21 @@ void taunt_start()
     ui::toast("taunt_start", {shown(game::find_unit(true, to))}, 5);
 }
 
+// Onto the hero whose skill it is. The newest taunt counts.
+void taunt_self()
+{
+    g.taunter = g.taunt_to = g.actor;
+    g.taunt_owner = coop::detail::owner_of_spot(g.actor);
+    log().write("hs_taunt", JsonObj().add("on", true).add("by", g.actor).add("owner", g.taunt_owner).add("to", g.actor), turn());
+    ui::toast("taunt_start", {shown(game::find_unit(true, g.actor))}, 5);
+}
+
 // Gustave's Powerful, at the end of his turn, before the game takes one turn off his own statuses.
 void powerful_for_all()
 {
     for (UObject* h : game::players())
         if (!game::is_dead_fast(h)) give_status(game::stats(h), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful");
-    g.taunter = g.taunt_to = g.actor;   // the newest taunt counts
-    g.taunt_owner = coop::detail::owner_of_spot(g.actor);
-    log().write("hs_taunt", JsonObj().add("on", true).add("by", g.actor).add("owner", g.taunt_owner).add("to", g.actor), turn());
-    ui::toast("taunt_start", {shown(game::find_unit(true, g.actor))}, 5);
+    taunt_self();
 }
 
 void retarget(HookCtx& ctx, UFunction* f, const wchar_t* out, const char* name)
@@ -648,13 +676,19 @@ void give_stun(UObject* e)
     log().write("hs_stun", JsonObj().add("enemy", game::char_class(e)).add("spot", game::spot(e)).add("had", had).add("ok", stunned(st)).add("is_stun", ue::get_bool(st, STR("IsStun"))).add("err", err), turn());
 }
 
+void play_again()
+{
+    game::ModCall mod;
+    ue::Call again(game::stats(game::find_unit(true, g.actor)), STR("Force Play Again"));   // the game's own second turn
+    if (again) again.set_bool(STR("ShouldPlayTooltip"), true).set_bool(STR("PreventChainedPlayAgain"), false).invoke();
+    log().write("hs_second_turn", JsonObj().add("ok", again && again.out_bool(STR("HasAppliedForcePlayAgain"))).add("found", static_cast<bool>(again)), turn());
+}
+
 void mayhem_ice()
 {
     game::ModCall mod;
     for (UObject* e : game::enemies()) give_stun(e);
-    ue::Call again(game::stats(game::find_unit(true, g.actor)), STR("Force Play Again"));   // the game's own second turn
-    if (again) again.set_bool(STR("ShouldPlayTooltip"), true).set_bool(STR("PreventChainedPlayAgain"), false).invoke();
-    log().write("hs_second_turn", JsonObj().add("ok", again && again.out_bool(STR("HasAppliedForcePlayAgain"))).add("found", static_cast<bool>(again)), turn());
+    play_again();
 }
 
 void mayhem_burn(UObject* stats)
@@ -812,6 +846,236 @@ void mayhem_turn_end()
     g.mayhem = 0;
 }
 
+// ---- Maelle
+
+int stance_of(UObject* hero) { return static_cast<int>(ue::get_int(component(hero, "StanceMechanic"), STR("CurrentStance"), 0)); }
+
+UObject* maelle()
+{
+    for (UObject* h : game::players()) if (is(h, "Maelle")) return h;
+    return nullptr;
+}
+
+std::string frames_of(HookCtx& ctx, int most = 10)
+{
+    std::string out;
+    FFrame* fr = ctx.TheStack.PreviousFrame();
+    for (int i = 0; fr && i < most; ++i) {
+        out += (out.empty() ? "" : " ") + game::char_class(fr->Object()) + ":" + ue::short_name(fr->Node());
+        FFrame* prev = fr->PreviousFrame();
+        if (prev == fr) break;
+        fr = prev;
+    }
+    return out;
+}
+
+// Burn that takes its damage, not a hit.
+bool from_burn(HookCtx& ctx) { return frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
+
+void add_shields(UObject* hero, int amount, const char* event)
+{
+    game::ModCall mod;
+    UObject* st = game::stats(hero);
+    const int64_t before = ue::get_int(st, STR("CurrentShieldPoints"), -1);
+    ue::Call c(st, STR("AddShieldPoints"));
+    if (c) c.set_int(STR("Amount"), amount).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+    const int64_t after = ue::get_int(st, STR("CurrentShieldPoints"), -1);
+    log().write(event, JsonObj().add("hero", game::char_class(hero)).add("spot", game::spot(hero)).add("before", before).add("after", after).add("ok", hero && after == before + amount), turn());
+}
+
+void add_burn(UObject* stats, int stacks, int turns, UObject* by, const char* event)
+{
+    UObject* enemy = ue::component_owner(stats);
+    if (!enemy || game::is_dead_fast(enemy)) return;
+    game::ModCall mod;
+    game::find_status_classes();
+    const int before = burn_stacks(stats);
+    std::string err;
+    game::add_buff(stats, kBurn, stacks, turns, false, err, game::stats(by), nullptr, true);
+    const int after = burn_stacks(stats);
+    log().write(event, JsonObj().add("enemy", game::char_class(enemy)).add("spot", game::spot(enemy)).add("before", before).add("after", after).add("ok", after >= before + stacks).add("err", err), turn());
+}
+
+// The ally whose place Maelle took for this hit (Égide). The game keeps it on Maelle; else it is the hero whose own hit led here.
+UObject* covered_ally(HookCtx& ctx, UObject* hero)
+{
+    UObject* ally = ue::component_owner(ue::get_object(ctx.Context, STR("CurrentInterceptedCharacter")));
+    if (ally && ally != hero && game::is_player(ally)) return ally;
+    FFrame* fr = ctx.TheStack.PreviousFrame();
+    for (int i = 0; fr && i < 10; ++i) {
+        UObject* o = fr->Object();
+        if (o && o != ctx.Context && ue::short_name(fr->Node()).find("ReceiveDamage") != std::string::npos)
+            if (UObject* who = ue::component_owner(o); who && who != hero && game::is_player(who)) return who;
+        FFrame* prev = fr->PreviousFrame();
+        if (prev == fr) break;
+        fr = prev;
+    }
+    return nullptr;
+}
+
+void egide_heal(UObject* ally, UObject* by)
+{
+    if (game::is_dead_fast(ally)) return;
+    g.sharing = true;   // not a heal of the skill that is running
+    {
+        game::ModCall mod;
+        UObject* st = game::stats(ally);
+        const double max = game::max_hp(ally), before = ue::get_double(st, STR("CurrentHP")), amount = kEgideHeal * max;
+        ue::Call c(st, STR("RecoverHP"));
+        if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), game::stats(by)).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+        const double after = ue::get_double(st, STR("CurrentHP"));
+        log().write("hs_egide_heal", JsonObj().add("ally", game::char_class(ally)).add("spot", game::spot(ally)).add("amount", amount).add("before", before).add("after", after).add("max", max)
+                                         .add("ok", c && after >= std::min(max, before + amount) - 1), turn());
+    }
+    g.sharing = false;
+}
+
+// An enemy's hit on Maelle, after the game has decided. The result is the same on both PCs, whichever of them plays Maelle (coop_defense.cpp).
+void maelle_defends(HookCtx& ctx, UFunction* f)
+{
+    UObject* hero = ue::component_owner(ctx.Context);
+    if (!hero || !game::is_player(hero) || !is(hero, "Maelle")) return;
+    UObject* from = game::damage_source_character(ue::read_param_object(ctx, f, STR("DamageBuilder")));
+    UObject* enemy = ue::component_owner(from);
+    if (!enemy || game::is_player(enemy)) return;
+    if (ue::read_out_bool(ctx, f, STR("ParrySuccess")).value_or(false)) {
+        g.parry_stance = stance_of(hero);
+        ++g.parried;
+        if (g.parry_stance == Virtuose) g.parries = std::min(kMaxParries, g.parries + 1);
+        UObject* ally = covered_ally(ctx, hero);
+        log().write("hs_parry", JsonObj().add("stance", g.parry_stance).add("parries", g.parries).add("for", ally ? game::spot(ally) : -1), turn());
+        if (g.parry_stance == Offensive) add_burn(from, kParryBurn, kParryBurnTurns, hero, "hs_parry_burn");
+        if (ally) egide_heal(ally, hero);
+        return;
+    }
+    if (g.parries == 0 || ue::read_out_bool(ctx, f, STR("DodgeSuccess")).value_or(false) || !ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false)) return;
+    UObject* damages = ue::read_out_object(ctx, f, STR("BattleDamages"));
+    if (!damages || ue::get_bool(damages, STR("IsAbsorbedByShield")) || from_burn(ctx)) return;
+    log().write("hs_parry_lost", JsonObj().add("parries", g.parries).add("reason", ue::get_int(damages, STR("DamageReason"))), turn());
+    g.parries = 0;
+}
+
+// Maelle's counter begins: the game starts one only when every hit was parried.
+void maelle_counters(UObject* hero)
+{
+    if (g.countered || g.parried == 0 || g.parry_stance != Defensive) return;
+    g.countered = true;
+    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:counter_shield"), 0);
+    if (UObject* ally = game::find_unit(true, random_ally(team(), game::spot(hero), u))) add_shields(ally, 1, "hs_counter_shield");
+}
+
+bool every_enemy_burns_marked()
+{
+    int n = 0;
+    for (UObject* e : game::enemies()) {
+        if (game::is_dead_fast(e)) continue;
+        if (!burning(game::stats(e)) || !has_mark(game::stats(e))) return false;
+        ++n;
+    }
+    return n > 0;
+}
+
+bool burned_by_ally(UObject* stats, UObject* hero)
+{
+    for (const auto& b : game::buffs(stats)) {
+        if (b.cls != kBurn) continue;
+        UObject* by = ue::component_owner(ue::get_object(b.instance, STR("SourceCharacterStats")));
+        if (by && by != hero && game::is_player(by)) return true;
+    }
+    return false;
+}
+
+bool one_of_maelles(std::string_view skill)
+{
+    return parry_cost(skill) || skill == kOffensiveSwitch || skill == kSpark || skill == kSwiftStride;
+}
+
+// Just before the first hit of one of these skills.
+void maelle_strikes(UObject* stats, UObject* builder, UObject* hero)
+{
+    g.struck = true;
+    g.on_fire = burning(stats);
+    g.ally_fire = burned_by_ally(stats, hero);
+    const bool marked = has_mark(stats);
+    const int had = g.parries;
+    const bool spend = spends_parries(g.skill, g.stance, had, marked);
+    if (parry_cost(g.skill))
+        log().write("hs_parry_skill", JsonObj().add("skill", g.skill).add("stance", g.stance).add("parries", had).add("marked", marked).add("spent", spend ? parry_cost(g.skill) : 0), turn());
+    if (!spend) return;
+    g.parries -= parry_cost(g.skill);
+    if (g.skill == kFleuretFury) { add_shields(hero, kFleuretShields, "hs_fleuret_shields"); return; }
+    const double before = ue::get_double(builder, STR("FinalDamageMultiplier")), times = parry_damage(g.skill);
+    if (before > 0) ue::set_double(builder, STR("FinalDamageMultiplier"), before * times);
+    log().write("hs_parry_damage", JsonObj().add("mult_before", before).add("mult", ue::get_double(builder, STR("FinalDamageMultiplier"))).add("times", times).add("ok", before > 0), turn());
+    if (g.skill == kMomentumStrike) g.curse = true;
+    if (g.skill == kPayback && !stunned(stats)) {   // with a full bar the skill's own Break does the rest
+        const int64_t max = ue::get_int(stats, STR("StunBreakBarMax"));
+        if (max > 0) { ue::set_int(stats, STR("StunBreakBarCurrent"), max); g.sure_break = stats; }
+        log().write("hs_payback_bar", JsonObj().add("max", max).add("ok", max > 0), turn());
+    }
+}
+
+void maelle_hit(UObject* stats, UObject* hero)
+{
+    if (g.skill == kOffensiveSwitch) {
+        g.exposed[stats] = g.actor;
+        log().write("hs_exposed", JsonObj().add("enemy", game::char_class(ue::component_owner(stats))).add("spot", game::spot(ue::component_owner(stats))), turn());
+    }
+    if (g.skill == kSpark && g.on_fire) {
+        g.on_fire = false;   // once
+        std::vector<Hero> others;
+        for (UObject* e : game::enemies()) others.push_back({game::spot(e), 0, !game::is_dead_fast(e), 0});
+        const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:spark"), 0);
+        const int to = random_ally(others, game::spot(ue::component_owner(stats)), u);
+        if (to >= 0) add_burn(game::stats(game::find_unit(false, to)), kSparkBurn, kSparkBurnTurns, hero, "hs_spark_burn");
+    }
+}
+
+void maelle_turn_end()
+{
+    UObject* hero = game::find_unit(true, g.actor);
+    UObject* st = game::stats(hero);
+    if (!hero || !is(hero, "Maelle")) return;
+    if (g.skill == kSwiftStride && g.ally_fire) {
+        const int missing = kSwiftStrideAp - g.regained;
+        const int64_t before = std::llround(ue::get_double(st, STR("CurrentAP")));
+        if (missing > 0) {
+            game::ModCall mod;
+            ue::Call c(st, STR("GainAP"));
+            if (c) c.set_int(STR("Amount"), missing).invoke();
+        }
+        log().write("hs_swift_ap", JsonObj().add("game_gave", g.regained).add("before", before).add("after", static_cast<int64_t>(std::llround(ue::get_double(st, STR("CurrentAP"))))), turn());
+    }
+    if (g.skill == kGuardUp) {
+        for (UObject* h : game::players()) if (!game::is_dead_fast(h)) give_shell(h);
+        taunt_self();
+    }
+    if (g.encore) {
+        if (!g.again) { g.again = true; play_again(); }
+        game::ModCall mod;
+        virtuose(hero, "hs_mezzo_forte");
+        ue::set_bool(component(hero, "StanceMechanic"), STR("HasSwitchedStanceDuringTurn"), true);   // else the game takes the stance away at the end of the turn
+        g.encore = false;
+    }
+    if (g.curse) {   // the game takes one turn off when this one ends. A Curse that is already there stays as it is
+        g.curse = false;
+        if (status_turns(st, kCursed, kCursed, 99) == 0) give_status(st, kCursed, kCursed, kCurseTurns + 1, "hs_curse");
+    }
+    if (g.sure_break) {
+        UObject* enemy = ue::component_owner(g.sure_break);
+        const int64_t bar = ue::get_int(g.sure_break, STR("StunBreakBarCurrent")), max = ue::get_int(g.sure_break, STR("StunBreakBarMax"));
+        const bool down = !enemy || game::is_dead_fast(enemy);
+        bool ours = false;
+        if (!down && !stunned(g.sure_break) && bar >= max) {   // the skill's own Break didn't come
+            game::ModCall mod;
+            ue::Call c(g.sure_break, STR("TryPerformBreakStun"));
+            if (c) { c.set_object(STR("SourceCharacter"), st).set_int(STR("Reason"), 0).invoke(); ours = c.out_bool(STR("Success")); }
+        }
+        log().write("hs_payback_break", JsonObj().add("down", down).add("by_us", ours).add("ok", down || ours || stunned(g.sure_break) || bar < max), turn());
+        g.sure_break = nullptr;
+    }
+}
+
 // ----
 
 void stains_spent(UObject* hero)
@@ -835,6 +1099,20 @@ void stains_spent(UObject* hero)
 
 void test_sure_crits(const std::vector<std::string>& skills) { g_sure_crits = skills; }
 
+int parry_count(int& spot)
+{
+    static double next = 0;
+    static int shown_spot = -1;   // Maelle's while there is something to show; looked up a few times a second
+    if (!on()) return -1;
+    if (seconds() >= next) {
+        next = seconds() + 0.2;
+        UObject* h = maelle();
+        shown_spot = h && !game::is_dead_fast(h) && (g.parries > 0 || stance_of(h) == Virtuose) ? game::spot(h) : -1;
+    }
+    spot = shown_spot;
+    return spot < 0 ? -1 : g.parries;
+}
+
 int taunted_spot() { return on() && g.taunter >= 0 ? keep_target(team(), g.taunt_to, g.taunt_owner, g.taunter) : -1; }
 
 void tick()
@@ -851,6 +1129,8 @@ void tick()
         g.next_hit = seconds() + kMayhemGap;
         mayhem_next_hit();
     }
+    if (playing && g.parried > 0 && !g.countered && g.parry_stance == Defensive)   // if the hook on the counter's start isn't reached
+        if (UObject* h = maelle(); h && ue::get_bool(h, STR("IsPerformingCounterAttack"))) maelle_counters(h);
     if (!playing || g.looked) return;
     g.looked = true;
     if (!damages_done.empty()) bus.recheck(damages_done + L":RollCriticalHit");
@@ -886,7 +1166,9 @@ void init(HookBus& bus)
         g.stain_effect = false;
         g.owed = 0;
         g.risen = nullptr;
-        g.broke = g.shared = g.on_fire = false;
+        g.broke = g.shared = g.on_fire = g.struck = g.ally_fire = g.encore = g.again = g.curse = false;
+        g.regained = g.stance = 0;
+        g.sure_break = nullptr;
         g.hit.clear();
         if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;
         g.actor = game::spot(cur);
@@ -898,6 +1180,11 @@ void init(HookBus& bus)
         g.to_come.clear();
         g.stains_at_start = g.skill == kMayhem ? stains(cur) : std::vector<int>{};
         g.sure = 0;
+        if (is(cur, "Maelle")) {
+            g.stance = stance_of(cur);
+            g.encore = g.skill == kMezzoForte && g.stance == Defensive && every_enemy_burns_marked();
+            if (g.skill == kMezzoForte) log().write("hs_mezzo", JsonObj().add("stance", g.stance).add("effect", g.encore), turn());
+        }
         if (g.skill != kHealingLight) return;
         std::vector<UObject*> to;
         if (auto* arr = static_cast<FScriptArray*>(ue::param_address(ctx, f, STR("TargetedCharacters"))))
@@ -912,6 +1199,7 @@ void init(HookBus& bus)
         if (g.skill.empty() || !on() || g.skill.empty() || !game::is_player(ctx.Context) || game::spot(ctx.Context) != g.actor) return;   // on() clears what an earlier fight left
         if (g.skill == kMayhem) mayhem_turn_end();
         gustave_turn_end();
+        maelle_turn_end();
     });
     bus.post(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx& ctx, UFunction*) {
         if (!on() || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) return;
@@ -924,6 +1212,7 @@ void init(HookBus& bus)
         g.skill.clear();
         g.stain_effect = false;
         g.hit.clear();
+        if (g.parries > 0) if (UObject* h = maelle(); !h || game::is_dead_fast(h)) g.parries = 0;
         if (g.taunter < 0) return;
         UObject* who = game::find_unit(true, g.taunter);
         if (ctx.Context == who) taunt_end("own turn");
@@ -936,6 +1225,30 @@ void init(HookBus& bus)
         if (it == g.shot.end()) return;
         if (!has_mark(ctx.Context)) g.shot.erase(it);
         else if (!coop::s.enemy_turn || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) g.shot_hit = ctx.Context;   // not a Burn that a hero gave it
+    });
+    bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (g.struck || !one_of_maelles(g.skill) || !on() || !one_of_maelles(g.skill)) return;   // on() clears what an earlier fight left
+        UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
+        UObject* who = ue::component_owner(ctx.Context);
+        UObject* attacker = ue::component_owner(game::damage_source_character(builder));
+        if (who && !game::is_player(who) && attacker && game::is_player(attacker) && game::spot(attacker) == g.actor && !from_burn(ctx)) maelle_strikes(ctx.Context, builder, attacker);
+    });
+    // The counter's start, for each hero that takes part.
+    bus.pre(fn(game::path::BattleChar, L"SetIsCounterAttacking"), [](HookCtx& ctx, UFunction* f) {
+        if (g.parried == 0 || !on() || !game::is_player(ctx.Context) || !is(ctx.Context, "Maelle") || !ue::read_param_object(ctx, f, STR("CounteredCharacter"))) return;
+        maelle_counters(ctx.Context);
+    });
+    bus.post(fn(game::path::Stats, L"GainAP"), [](HookCtx& ctx, UFunction* f) {
+        if ((g.skill != kSwiftStride && !g.encore) || !on() || game::mod_call_depth() > 0) return;
+        UObject* who = ue::component_owner(ctx.Context);
+        if (!who || !game::is_player(who) || game::spot(who) != g.actor) return;
+        const int64_t amount = ue::read_param_int(ctx, f, STR("Amount")).value_or(0), reason = ue::read_param_int(ctx, f, STR("ChangeReason")).value_or(-1);
+        const std::string frames = frames_of(ctx, 6);
+        const bool other = frames.find("BP_LU_") != std::string::npos || frames.find("BP_BattleBuff_") != std::string::npos;   // a picto's or a status's
+        log().write("hs_ap_seen", JsonObj().add("skill", g.skill).add("amount", amount).add("reason", reason).add("counted", !other).add("frames", frames), turn());
+        if (other) return;
+        g.regained += static_cast<int>(amount);
+        if (g.encore && !g.again) { g.again = true; play_again(); }   // while the skill still runs, as with Mayhem
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
         if (g.skill != kMayhem || g.adding || !on() || g.skill != kMayhem) return;   // an added hit uses the changed builder again; on() clears what an earlier fight left
@@ -959,6 +1272,14 @@ void init(HookBus& bus)
             g.shot_hit = nullptr;
             if (damages && ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false)) mark_hit(ctx.Context, ue::component_owner(ue::get_object(damages, STR("SourceCharacter"))));
         }
+        maelle_defends(ctx, f);
+        if (const auto it = g.exposed.find(ctx.Context); it != g.exposed.end() && damages && ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false)) {
+            UObject* by = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
+            if (by && game::is_player(by) && game::spot(by) != it->second && !from_burn(ctx)) {
+                log().write("hs_next_hit", JsonObj().add("by", game::char_class(by)).add("critical", ue::get_bool(damages, STR("IsCriticalHit"))), turn());
+                g.exposed.erase(it);
+            }
+        }
         if (g.adding) return;
         if (damages && g_damages_class.empty()) g_damages_class = class_path(damages);
         if (g.skill.empty() || !damages || !ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false)) return;
@@ -975,6 +1296,7 @@ void init(HookBus& bus)
             if (g.stain_effect) { game::ModCall mod; give_ap(1); }
             else ++g.owed;
         }
+        if (g.skill == kOffensiveSwitch || g.skill == kSpark) maelle_hit(ctx.Context, attacker);
         if (g.skill == kMarkingShot) g.hit.insert(ctx.Context);
         if (g.skill == kFromFire && burning(ctx.Context)) g.on_fire = true;
         if (g.skill == kStrikeStorm && ue::get_bool(damages, STR("IsCriticalHit"))) { game::ModCall mod; crit_ap(); }

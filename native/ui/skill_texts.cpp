@@ -39,6 +39,16 @@ constexpr Entry kSkills[] = {
     {"skill_from_fire", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_FromFire.DA_Skill_Gustave_FromFire"},
     {"skill_shatter", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_PerfectBreak.DA_Skill_Gustave_PerfectBreak"},
     {"skill_strike_storm", L"/Game/Gameplay/SkillTree/Content/Gustave/DA_Skill_Gustave_Strikestorm.DA_Skill_Gustave_Strikestorm"},
+    {"skill_offensive_switch", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_OffensiveSwitch.DA_Skill_Maelle_OffensiveSwitch"},
+    {"skill_spark", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW18_Spark.DA_Skill_Maelle_NEW18_Spark"},
+    {"skill_swift_stride", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW4_FireRise.DA_Skill_Maelle_NEW4_FireRise"},
+    {"skill_guard_up", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_GuardUp.DA_Skill_Maelle_GuardUp"},
+    {"skill_mezzo_forte", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW11_MezzoForte.DA_Skill_Maelle_NEW11_MezzoForte"},
+    {"skill_egide", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW7_Egide.DA_Skill_Maelle_NEW7_Egide"},
+    {"skill_percee", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW14_Percee.DA_Skill_Maelle_NEW14_Percee"},
+    {"skill_fleuret_fury", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_FleuretFury.DA_Skill_Maelle_FleuretFury"},
+    {"skill_momentum_strike", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_MomentumStrike.DA_Skill_Maelle_MomentumStrike"},
+    {"skill_payback", L"/Game/Gameplay/SkillTree/Content/Maelle/Skills/DA_Skill_Maelle_NEW13_Payback.DA_Skill_Maelle_NEW13_Payback"},
     {"skill_immolation", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Immolation.DA_Skill_Lune_Immolation"},
     {"skill_wildfire", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_Wildfire.DA_Skill_Lune_Wildfire"},
     {"skill_rockslide", L"/Game/Gameplay/SkillTree/Content/Lune/Skills/DA_Skill_Lune_EarthSpike.DA_Skill_Lune_EarthSpike"},
@@ -112,8 +122,8 @@ bool apply(UObject* skill, const Entry& e, const wchar_t* field, bool on)
     if (game.empty()) return false;
     // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
     const std::string key = e.key, line = ui::text(key + "_line");
-    // Two skills reach more heroes than the game's text says. In From Fire's that is all there is to say.
-    const bool other = (key == "skill_powerful" || key == "skill_from_fire") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
+    // Three skills reach more heroes than the game's text says. In From Fire's that is all there is to say.
+    const bool other = (key == "skill_powerful" || key == "skill_from_fire" || key == "skill_guard_up") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
     const std::string want = other && key == "skill_from_fire" ? game : key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
     if (ours_in && s.shown == want) return false;
     const Bytes made = make(want);

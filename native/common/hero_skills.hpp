@@ -18,6 +18,16 @@ inline constexpr std::string_view kRecovery = "PerfectRecovery_Gustave";
 inline constexpr std::string_view kFromFire = "FromFire_Gustave";
 inline constexpr std::string_view kShatter = "PerfectBreak_Gustave";
 inline constexpr std::string_view kStrikeStorm = "StrikeStorm_Gustave";
+inline constexpr std::string_view kOffensiveSwitch = "OffensiveSwitch";
+inline constexpr std::string_view kSpark = "Spark";
+inline constexpr std::string_view kSwiftStride = "FireRise";
+inline constexpr std::string_view kGuardUp = "GuardUp";
+inline constexpr std::string_view kMezzoForte = "MezzoForte";
+inline constexpr std::string_view kEgide = "Egide";
+inline constexpr std::string_view kPercee = "Percee";
+inline constexpr std::string_view kFleuretFury = "FleuretFury";
+inline constexpr std::string_view kMomentumStrike = "MomentumStrike";
+inline constexpr std::string_view kPayback = "Payback";
 inline constexpr std::string_view kImmolation = "Immolation";
 inline constexpr std::string_view kWildfire = "Wildfire";
 inline constexpr std::string_view kRockslide = "RockSlide";
@@ -35,7 +45,7 @@ inline constexpr std::string_view kMayhem = "Mayhem";
 inline std::string skill_name(std::string_view game)
 {
     auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
-    for (auto ours : {kLumiereAssault, kOvercharge, kPowerful, kMarkingShot, kRecovery, kFromFire, kShatter, kStrikeStorm, kImmolation, kWildfire, kRockslide, kRebirth, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
+    for (auto ours : {kLumiereAssault, kOvercharge, kPowerful, kMarkingShot, kRecovery, kFromFire, kShatter, kStrikeStorm, kOffensiveSwitch, kSpark, kSwiftStride, kGuardUp, kMezzoForte, kEgide, kPercee, kFleuretFury, kMomentumStrike, kPayback, kImmolation, kWildfire, kRockslide, kRebirth, kIceLance, kHealingLight, kThunderfall, kElectrify, kThermalTransfer, kEarthRising, kMayhem})
         if (std::equal(ours.begin(), ours.end(), game.begin(), game.end(), [&](char a, char b) { return low(a) == low(b); })) return std::string(ours);
     return std::string(game);
 }
@@ -55,6 +65,41 @@ inline constexpr int kRegenTurns = 3;   // as long as the game's own Regen from 
 enum Element : int { Fire = 2, Ice = 3, Lightning = 4, Earth = 5, Dark = 6, Light = 7 };
 // E_StanceType: 1 after Offensive Switch, 2 after Percée (logs of 2026-12-29). Virtuose is the only one left.
 enum Stance : int { Stanceless = 0, Offensive = 1, Defensive = 2, Virtuose = 3 };
+
+// Maelle's parries (Dan's choices, 2026-12-30). In Virtuose each one adds one to a count that some of Maelle's skills spend; a hit takes all.
+inline constexpr int kMaxParries = 20;
+inline constexpr int kParryBurn = 2, kParryBurnTurns = 3;   // in Offensive, on the attacker; Burn already grows with Maelle's attack
+inline constexpr double kEgideHeal = 0.1;                   // share of the covered ally's health for each parry
+inline constexpr int kFleuretShields = 2;
+inline constexpr double kGameMarkedTimes = 2;               // what the game's Percée and Momentum Strike do to a Marked enemy (turnbasedlovers.com)
+inline constexpr double kPerceeTimes = 4, kMomentumTimes = 6;   // instead of that
+inline constexpr double kPaybackTimes = 4;
+inline constexpr int kCurseTurns = 2;                       // Maelle's own turns after the one of Momentum Strike
+inline constexpr int kSparkBurn = 3, kSparkBurnTurns = 3;   // for the second enemy: as the game's own
+inline constexpr int kSwiftStrideAp = 2;
+
+// What the skill spends, 0: none.
+inline int parry_cost(std::string_view skill)
+{
+    if (skill == kFleuretFury) return 5;
+    if (skill == kPercee) return 10;
+    if (skill == kMomentumStrike) return 15;
+    if (skill == kPayback) return 20;
+    return 0;
+}
+
+// Only in Virtuose, only with enough of them, and for two skills only on a Marked enemy: else the skill works as in the game and nothing is spent.
+inline bool spends_parries(std::string_view skill, int stance, int parries, bool target_marked)
+{
+    const int cost = parry_cost(skill);
+    if (!cost || stance != Virtuose || parries < cost) return false;
+    return target_marked || (skill != kPercee && skill != kMomentumStrike);
+}
+
+inline double parry_damage(std::string_view skill)
+{
+    return skill == kPercee ? kPerceeTimes / kGameMarkedTimes : skill == kMomentumStrike ? kMomentumTimes / kGameMarkedTimes : skill == kPayback ? kPaybackTimes : 1;
+}
 
 // Stains that are in "before" and no longer in "after".
 inline std::vector<int> spent(std::vector<int> before, const std::vector<int>& after)

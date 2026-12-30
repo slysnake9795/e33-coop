@@ -339,8 +339,8 @@ void tick_badges()
     g_counts["badges_shown_max"] = std::max(g_counts["badges_shown_max"], shown);
 }
 
-// --- Fight: TAUNT tag over the portrait (bottom of the screen) of the hero that a taunt sends the attacks to ------------------
-// The tag is ours, in the battle screen's own canvas, and follows the place where the game draws that hero's life bar.
+// --- Fight: tags over a hero's portrait (bottom of the screen): TAUNT for the one that a taunt sends the attacks to, PARRY for Maelle's count ---
+// Each tag is ours, in the battle screen's own canvas, and follows the place where the game draws that hero's life bar.
 
 struct Vec { double x = 0, y = 0; };
 
@@ -387,17 +387,22 @@ bool place_in(UObject* canvas, UObject* w, Vec& at, Vec& size)
     return size.x > 1 && size.y > 1;
 }
 
-void tick_taunt()
+struct Tag {
+    const wchar_t* name; const char* prefix; const char* event; const char* count; uint32_t rim, words;
+    int logged_spot = -1; bool logged_error = false; std::string shown;
+};
+
+// "over": how many tags the portrait already has under this one.
+void tick_tag(Tag& t, int spot, const std::string& says, int over)
 {
-    static int logged_spot = -1;
-    static bool logged_error = false;
-    const int spot = game::in_battle() ? hero_skills::taunted_spot() : -1;
+    auto& logged_spot = t.logged_spot;
+    auto& logged_error = t.logged_error;
     if (spot < 0 && logged_spot < 0) return;
     if (!game::in_battle()) { logged_spot = -1; return; }   // the game took its battle screen down, with the tag
     UObject* screen = ue::get_object(game::battle_manager(), L"BattleScreenWidget");
     UObject* canvas = ue::get_object(screen, L"CanvasPanel_0");
     UObject* row = ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits");
-    const auto tags = ours(canvas, "E33Coop_Taunt");
+    const auto tags = ours(canvas, t.prefix);
     UObject* portrait = nullptr;
     if (UObject* st = spot >= 0 ? game::stats(game::find_unit(true, spot)) : nullptr)
         for (UObject* p : ue::get_object_array(row, L"CharacterPortraitWidgets"))
@@ -405,12 +410,12 @@ void tick_taunt()
     Vec bar, bar_size, box, box_size;
     const bool placed = portrait && visible(row) && visible(portrait) && place_in(canvas, ue::get_object(portrait, L"WBP_HUD_LifeBar"), bar, bar_size);
     if (!placed) {   // no taunt, or the game hides the portraits for a moment
-        for (UObject* t : tags) remove_widget(t);
+        for (UObject* w : tags) remove_widget(w);
         if (spot >= 0 && !logged_error) {
             logged_error = true;
-            log().write("hs_tag_waits", JsonObj().add("spot", spot).add("canvas", canvas != nullptr).add("row", row != nullptr).add("portrait", portrait != nullptr));
+            log().write("hs_tag_waits", JsonObj().add("tag", t.event).add("spot", spot).add("canvas", canvas != nullptr).add("row", row != nullptr).add("portrait", portrait != nullptr));
         }
-        if (spot < 0) { logged_spot = -1; logged_error = false; log().write("hs_tag", JsonObj().add("on", false)); }
+        if (spot < 0) { logged_spot = -1; logged_error = false; log().write(t.event, JsonObj().add("on", false)); }
         return;
     }
     // The head ends about 110 units above the life bar at 1080p; the portrait's own box says it exactly when it is close to that.
@@ -424,13 +429,14 @@ void tick_taunt()
         if (p != portrait && place_in(canvas, ue::get_object(p, L"WBP_HUD_LifeBar"), at, size)) usual = std::min(usual, size.x);
     }
     top -= std::clamp(bar_size.x / usual - 1.0, 0.0, 0.5) * 150;
+    top -= over * 36;
     UObject* tag = tags.empty() ? nullptr : tags.front();
     if (!tag) {
         UObject* font = ue::get_object(ue::get_object(screen, L"WBP_HUD_BattleActionTooltip"), L"TitleText");
         UObject* outer = tree_of(screen);
-        UObject* rim = border(outer, col(0xd8322c), 2, HFill, VFill, L"Taunt");
+        UObject* rim = border(outer, col(t.rim), 2, HFill, VFill, t.name);
         UObject* fill = border(outer, col(0x120a0a, 0.92f), 0, HCenter, VCenter);
-        UObject* words = text(outer, ui::text("taunt_tag"), col(0xff6a5c), 20, font);
+        UObject* words = text(outer, says, col(t.words), 20, font);
         if (!rim || !fill || !words) return;
         pad(fill, 10, 1, 10, 3);
         add_child(fill, L"SetContent", words);
@@ -441,15 +447,34 @@ void tick_taunt()
         if (fit) fit.set_bool(L"InbAutoSize", true).invoke();
         call_vec2(slot, L"SetAlignment", L"InAlignment", 0.5, 1.0);   // the given point is the middle of its lower edge
         call_int(rim, L"SetVisibility", L"InVisibility", kHitTestInvisible);
-        ++g_counts["taunt_tags"];
+        ++g_counts[t.count];
         tag = rim;
+        t.shown = says;
+    }
+    if (t.shown != says) {
+        auto inside = [](UObject* w) { const auto slots = ue::get_object_array(w, L"Slots"); return slots.empty() ? nullptr : ue::get_object(slots.front(), L"Content"); };
+        if (UObject* words = inside(inside(tag))) set_text(words, says);
+        t.shown = says;
     }
     call_vec2(ue::get_object(tag, L"Slot"), L"SetPosition", L"InPosition", bar.x + bar_size.x / 2, top - 4);
     if (spot != logged_spot) {
         logged_spot = spot;
-        log().write("hs_tag", JsonObj().add("on", true).add("spot", spot).add("x", bar.x + bar_size.x / 2).add("y", top - 4).add("bar_y", bar.y).add("bar_w", bar_size.x).add("bar_h", bar_size.y)
+        log().write(t.event, JsonObj().add("on", true).add("spot", spot).add("x", bar.x + bar_size.x / 2).add("y", top - 4).add("bar_y", bar.y).add("bar_w", bar_size.x).add("bar_h", bar_size.y)
                                   .add("portrait_y", boxed ? box.y : -1.0).add("portrait_h", boxed ? box_size.y : -1.0).add("shown", ue::get_object(tag, L"Slot") != nullptr));
     }
+}
+
+void tick_tags()
+{
+    static Tag taunt{L"Taunt", "E33Coop_Taunt", "hs_tag", "taunt_tags", 0xd8322c, 0xff6a5c};
+    static Tag parry{L"Parry", "E33Coop_Parry", "hs_parry_tag", "parry_tags", 0x8a5cd8, 0xc9a6ff};
+    const bool fight = game::in_battle();
+    const int taunted = fight ? hero_skills::taunted_spot() : -1;
+    int at = -1;
+    const int parries = fight ? hero_skills::parry_count(at) : -1;
+    if (parries < 0) at = -1;
+    tick_tag(taunt, taunted, ui::text("taunt_tag"), 0);
+    tick_tag(parry, at, ui::text("parry_tag", {std::to_string(parries)}), at >= 0 && at == taunted ? 1 : 0);
 }
 
 // --- Menu pause : panneau « Coop » et touches ----------------------------------------------------
@@ -1103,7 +1128,7 @@ void tick(double dt)
     g_next = g_now + 0.25;   // ProcessEvent : pas à chaque image
     if (!coop::ready()) return;
     subscribe();
-    if (coop::active()) { if (!coop::alone()) tick_badges(); tick_taunt(); }
+    if (coop::active()) { if (!coop::alone()) tick_badges(); tick_tags(); }
     tick_pause();
 }
 
