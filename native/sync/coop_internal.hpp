@@ -312,6 +312,7 @@ struct State {
     UObject* early_turn_actor = nullptr;
     double early_turn_at = -1;
     double early_start_at = -1;
+    std::optional<proto::StateSync> start_state;           // client: the host's turn 1 state of the last fight, reused for the pictos when that fight is retried
     double battle_request_at = -1e9;   // client meneur : dernière demande de combat envoyée à l'hôte (D34)
     double world_ready_s = 0;
     double next_trigger_try = 0;

@@ -365,14 +365,21 @@ void give_start_pictos(UObject* hero, UObject* st)
     if (!announced) return;
     // BattleStart reçu : s.battle est celui de ce combat (remis à zéro). Avant, il est encore celui du combat précédent.
     auto ready = [] { return s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && s.battle.host_sync.count(1) > 0; };
+    // Retry of the fight just lost: both games restart together and go back to the same restart state, but the host's turn 1 only comes about
+    // 2 s after the heroes get their gear here, and the image froze that long (2026-12-29, three retries). The host's pictos are those of the lost fight,
+    // so its turn 1 is used again. Turn 1 of the new fight still checks them. The retry notice is the only one with a seed but no enemy and no encounter.
+    const proto::BattleStart* notice = s.early_start && s.now - s.early_start_at < 30.0 ? &*s.early_start : nullptr;
+    const bool again = !ready() && !s.pending_start && notice && notice->rng_seed != 0 && notice->rng_seed == s.setup.seed
+        && notice->world_enemy.empty() && notice->encounter.empty() && s.start_state && s.last_start && s.start_state->battle_id == s.last_start->battle_id;
     const double from = s.now;
-    if (!ready() && (s.setup.pictos_timeout || !wait_for("start_pictos", ready, 5.0))) {
+    if (!again && !ready() && (s.setup.pictos_timeout || !wait_for("start_pictos", ready, 5.0))) {
         s.setup.pictos_timeout = true;
         bump("start_pictos_timeouts");
         log().write("coop_start_pictos", JsonObj().add("hero", game::char_class(hero)).add("why", "host state not received"));
         return;
     }
-    const proto::StateSync& host = s.battle.host_sync[1];
+    if (again) bump("start_pictos_from_last_fight");
+    const proto::StateSync& host = again ? *s.start_state : s.battle.host_sync[1];
     const proto::UnitState* hu = nullptr;
     for (auto& u : host.units) if (u.unit.kind == proto::ActorKind::Hero && u.cls == game::char_class(hero)) hu = &u;
     if (!hu) return;
@@ -420,7 +427,7 @@ void give_start_pictos(UObject* hero, UObject* st)
     bump("start_pictos_added", added);
     bump("start_pictos_removed", removed);
     bump("start_pictos_failed", failed);
-    log().write("coop_start_pictos", JsonObj().add("hero", game::char_class(hero)).add("had", had).add("same", static_cast<int64_t>(same)).add("order_known", host.order_known).add("match", match).add("added", added).add("removed", removed)
+    log().write("coop_start_pictos", JsonObj().add("hero", game::char_class(hero)).add("again", again).add("had", had).add("same", static_cast<int64_t>(same)).add("order_known", host.order_known).add("match", match).add("added", added).add("removed", removed)
                                          .add("failed", failed).add("waited_s", s.now - from).add("names", names).add("errors", errors));
 }
 

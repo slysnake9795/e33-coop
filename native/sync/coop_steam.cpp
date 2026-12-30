@@ -239,6 +239,7 @@ void back_to_neutral(const char* why)
     s.pending_start.reset();
     s.last_start.reset();
     s.early_start.reset();
+    s.start_state.reset();
     duel_reset();
     s.early_start_at = -1;
     s.world_ready_s = 0;

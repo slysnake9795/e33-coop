@@ -718,7 +718,10 @@ void handle(Peer& p, proto::Message& m)
     if (auto* ts = std::get_if<proto::TurnStart>(&m)) {
         if (ts->battle_id == s.battle.id) s.battle.host_turns[ts->turn] = *ts;
     } else if (auto* ss = std::get_if<proto::StateSync>(&m)) {
-        if (ss->battle_id == s.battle.id) s.battle.host_sync[ss->turn] = *ss;
+        if (ss->battle_id == s.battle.id) {
+            s.battle.host_sync[ss->turn] = *ss;
+            if (ss->turn == 1 && ss->reason == 0) s.start_state = *ss;
+        }
     } else if (auto* dw = std::get_if<proto::Draws>(&m)) {
         if (dw->battle_id == s.battle.id)
             for (auto& d : dw->draws) s.battle.host_draws[dw->turn][(static_cast<uint64_t>(d.key) << 16) | d.rank] = d.value;
