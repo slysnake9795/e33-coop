@@ -280,4 +280,45 @@ inline bool visible(UObject* w)
     return c && c.invoke() && c.out_bool(L"ReturnValue");
 }
 
+// --- Where a widget is on the screen ---
+
+struct Vec { double x = 0, y = 0; };
+
+// A widget's place on screen as the engine keeps it (FGeometry, copied as it is). Empty: not drawn yet.
+inline std::vector<uint8_t> geometry(UObject* w)
+{
+    ue::Call c(w, L"GetCachedGeometry");
+    if (!c || !c.invoke()) return {};
+    const auto* p = static_cast<const uint8_t*>(c.param_ptr(L"ReturnValue"));
+    return p ? std::vector<uint8_t>(p, p + c.param_size(L"ReturnValue")) : std::vector<uint8_t>{};
+}
+
+inline bool geometry_call(const wchar_t* fn, const std::vector<uint8_t>& geo, const wchar_t* param, Vec in, Vec& out)
+{
+    ue::Call c(ue::find_object(L"/Script/UMG.Default__SlateBlueprintLibrary"), fn);
+    if (!c || geo.empty() || c.param_size(L"Geometry") != geo.size() || c.param_size(L"ReturnValue") != sizeof(Vec)) return false;
+    c.set_raw(L"Geometry", geo.data());
+    if (param) {
+        void* d = c.param_ptr(param);
+        if (!d || c.param_size(param) != sizeof(Vec)) return false;
+        std::memcpy(d, &in, sizeof in);
+    }
+    if (!c.invoke()) return false;
+    std::memcpy(&out, c.param_ptr(L"ReturnValue"), sizeof out);
+    return true;
+}
+
+// Top left corner and size of "w" in the canvas's own units.
+inline bool place_in(UObject* canvas, UObject* w, Vec& at, Vec& size)
+{
+    const auto gc = geometry(canvas), gw = geometry(w);
+    Vec local, a, b, a2, b2;
+    if (!geometry_call(L"GetLocalSize", gw, nullptr, {}, local) || local.x < 1 || local.y < 1) return false;
+    if (!geometry_call(L"LocalToAbsolute", gw, L"LocalCoordinate", {0, 0}, a) || !geometry_call(L"LocalToAbsolute", gw, L"LocalCoordinate", local, b)) return false;
+    if (!geometry_call(L"AbsoluteToLocal", gc, L"AbsoluteCoordinate", a, a2) || !geometry_call(L"AbsoluteToLocal", gc, L"AbsoluteCoordinate", b, b2)) return false;
+    at = a2;
+    size = {b2.x - a2.x, b2.y - a2.y};
+    return size.x > 1 && size.y > 1;
+}
+
 } // namespace e33::widgets

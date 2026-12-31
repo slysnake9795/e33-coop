@@ -873,3 +873,13 @@ the start.
 That player leads for as long as it lasts, the watcher's hero goes exactly where theirs does, frame by frame, and the camera turns behind it unless the mouse is
 moved. The watcher starts nothing: no talks, fights, ways out. It ends by itself when the team has a hero for each player (Lune, or Sophie if the game lists her).
 **Not done**: a second playable hero in the prologue (Maelle, Sophie); Dan wants to come back to it later. Not yet seen in the game.
+
+## D51 — Plates as bronze slabs, and one card that explains them (2026-12-31, Dan's choice)
+
+**Decision** (`native/ui/plates_ui.cpp`): riveted bronze slabs behind the right end of the boss's health bar, one per plate. They must not look like the game's own
+shields, which are silver and sit on the bar. A lost plate cracks in two and falls, its outline stays; during a Break the others hang loose, gray and cracked.
+The pictures are drawn by `assets/plates/draw.js`, shipped in the mod's folder (`plates`) and read by the game's `ImportFileAsTexture2D`. If that fails, plain boxes.
+**The card**: once per playthrough, on the first turn against the first enemy with plates, on both PCs. The fight waits until everybody has closed it (Space, Enter,
+or by itself after 90 s). `plates_card.txt` in the mod's folder keeps the team's level at that time; a fight at a lower level belongs to a new playthrough.
+**Off** until it is proven in the game: `-e33platesui=1` turns it on. **Open**: the name of the bar's widget. It is looked for by its place, else the place
+measured on pictures of the game is used; a test launch lists what is up there (`plates_hud_map`).
