@@ -203,8 +203,8 @@ void study(UObject* anim, const std::string& what)
     before = std::move(now);
 }
 
-// -e33climblook=1 (play-along.ps1): what drives the climbing pose, on the player's hero and on the body that shows another one. Before such a move, as it
-// begins, 0.7 s into it and after it: the climbing component, the animation blueprint and the states it is in, and the ones linked to it.
+// -e33climblook=1 (play-along.ps1): what drives the climbing pose, on the player's hero and on the body that shows another one. As such a move
+// begins, 0.7 s into it and after it: what changed in the climbing component, the animation blueprint and the ones linked to it. Nothing before the first one.
 void climb_look(UObject* pawn, UObject* anim, bool climbing, const char* who)
 {
     static const bool wanted = cmdline::arg(L"e33climblook") == L"1";
@@ -216,28 +216,28 @@ void climb_look(UObject* pawn, UObject* anim, bool climbing, const char* who)
     const char* when = nullptr;
     if (climbing != b.on) { b.on = climbing; b.since = s.now; b.next = climbing ? s.now + 0.7 : 1e18; when = climbing ? "begins" : "over"; }
     else if (climbing && s.now >= b.next) { b.next = 1e18; when = "going"; }
-    else if (b.was.empty()) when = "before";
     if (!when) return;
     std::map<std::string, std::string> now;
     auto take = [&](const char* name, const reflect::Leaves& l) { for (const auto& [k, v] : l) if (now.size() < 3000) now[std::string(name) + "." + k] = v.substr(0, 80); };
     UObject* mesh = ue::get_object(pawn, STR("Mesh"));
     if (UObject* cc = ue::get_object(pawn, STR("BP_ClimbingComponent"))) take("climb", reflect::object_fields(cc));
-    take("linked", reflect::field(mesh, STR("LinkedInstances")));
     now["mesh.anim"] = ue::short_name(anim->GetClassPrivate());
     for (const auto& f : fields(anim, true)) now["anim." + f.name] = text_of(anim, f);
-    std::string states;
-    for (int i = 0; i < 40; ++i) {
-        ue::Call c(anim, STR("GetCurrentStateName"));
-        if (!c || !c.set_int(STR("MachineIndex"), i).invoke()) break;
-        const auto* n = static_cast<const FName*>(c.param_ptr(STR("ReturnValue")));
-        const std::string t = n ? ue::to_utf8(n->ToString()) : std::string();
-        if (!t.empty() && t != "None") states += (states.empty() ? "" : " ") + std::to_string(i) + ":" + t;
+    // Not the names of the animation states: GetCurrentStateName takes any number for a state machine, reads something else there and crashes (build 133 test).
+    if (auto* ap = mesh ? CastField<FArrayProperty>(ue::prop(mesh, STR("LinkedInstances"))) : nullptr; ap && CastField<FObjectProperty>(ap->GetInner())) {
+        auto* arr = static_cast<FScriptArray*>(ap->ContainerPtrToValuePtr<void>(mesh));
+        for (int32 i = 0; i < std::min(arr->Num(), 8); ++i)
+            if (UObject* o = static_cast<UObject**>(arr->GetData())[i]; o && o != anim) {
+                const std::string at = "linked" + std::to_string(i);
+                now[at] = ue::short_name(o->GetClassPrivate());
+                for (const auto& f : fields(o, true)) now[at + "." + f.name] = text_of(o, f);
+            }
     }
     std::string list;
     for (const auto& [k, v] : now)
-        if (const auto it = b.was.find(k); !b.was.empty() && (it == b.was.end() || it->second != v)) list += (list.empty() ? "" : "; ") + k + " " + (it == b.was.end() ? "?" : it->second) + ">" + v;
+        if (const auto it = b.was.find(k); it == b.was.end() ? v != "0" && v != "0,0,0" && v != "0.000" && v != "null" && v != "false" : it->second != v) list += (list.empty() ? "" : "; ") + k + " " + (it == b.was.end() ? "?" : it->second) + ">" + v;
     ++written;
-    log().write("climb_look", JsonObj().add("who", who).add("when", when).add("states", states).add("fields", static_cast<int64_t>(now.size())).add("changed", list.substr(0, 8000)));
+    log().write("climb_look", JsonObj().add("who", who).add("when", when).add("fields", static_cast<int64_t>(now.size())).add("changed", list.substr(0, 8000)));
     b.was = std::move(now);
 }
 
