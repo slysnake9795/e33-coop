@@ -1,5 +1,5 @@
 # Runs armor-test.ps1 from start to end without the game, in GitHub Actions: a stand-in for Steam writes the files that the game would.
-# Checks: three launches with valid scenarios, a good run has no BAD line, a difference between the sides and a hit over the limit are reported, the installed build comes back.
+# Checks: three launches with valid scenarios, a good run has no BAD line, a difference between the sides, a hit over the limit and a plate taken by another skill are reported, the installed build comes back.
 $ErrorActionPreference = "Stop"
 $root = Join-Path $env:RUNNER_TEMP "sim"
 $win64 = Join-Path $root "game"; $build = Join-Path $root "build"; $saves = Join-Path $root "saves"; $tools = Join-Path $root "tools"
@@ -26,7 +26,8 @@ foreach ($t in 1..9) {
     $l += '{"ev":"armor_hit","turn":' + $t + ',"data":{"on":"Frey","enemy":false,"armored":true,"times":0.8,"lost":30,"landed":true,"ok":true}}'
 }
 $l += '{"ev":"armor_hit","turn":7,"data":{"on":"SM_Boss_Eveque","enemy":true,"broken":true,"element":1,"times":1.2,"lost":50,"allowed":2225,"landed":true}}'
-foreach ($b in "UnleashCharge 1", "UnleashCharge 2", "Immolation 1", "counter:Maelle 1", "GrimPrediction 1", "PerfectBreak_Gustave 2", "RockSlide 2", "break 1") { $l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"' + $b.Split(" ")[0] + '","plates":' + $b.Split(" ")[1] + ',"left":2}}' }
+foreach ($b in "UnleashCharge 1", "UnleashCharge 2", "break 1") { $l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"' + $b.Split(" ")[0] + '","plates":' + $b.Split(" ")[1] + ',"left":2}}' }
+if ($env:SPOIL -and $client) { $l += '{"ev":"armor_plate_broken","turn":6,"data":{"why":"Immolation","plates":1,"left":1}}' }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 if ($sc.name -like "*host") { Set-Content (Join-Path $dir "recording.jsonl") '{"type": "TurnStart"}' }
 Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"battle ended"}'
@@ -41,7 +42,7 @@ try {
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 3) "three fights"
-        Check ($(if ($spoil) { $said.Count -eq 2 } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
+        Check ($(if ($spoil) { $said.Count -eq 3 } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (Test-Path "$run.zip") "zip written"
     }

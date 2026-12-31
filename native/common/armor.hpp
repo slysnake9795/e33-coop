@@ -74,10 +74,10 @@ struct Breaks { int plates = 0, more = 0; };
 inline bool operator==(const Breaks& a, const Breaks& b) { return a.plates == b.plates && a.more == b.more; }
 using Breakers = std::map<std::string, Breaks>;
 
-inline Breakers default_breakers()   // every hero has one from the start
+// Besides a Break, which always does. Only this one early on (Dan, 2026-12-31). A later skill is one more entry here, or a line in balance.txt: "breaker RockSlide 2 2".
+inline Breakers default_breakers()
 {
-    using namespace hero_skills;
-    return {{std::string(kOvercharge), {1, 2}}, {std::string(kImmolation), {0, 1}}, {"counter:Maelle", {1, 1}}, {std::string(kTwilightSlash), {0, 1}}, {std::string(kShatter), {2, 2}}, {std::string(kRockslide), {2, 2}}};
+    return {{std::string(hero_skills::kOvercharge), {1, 2}}};
 }
 
 inline Breaks breaks(const Breakers& all, const std::string& what)

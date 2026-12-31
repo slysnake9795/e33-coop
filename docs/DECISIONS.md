@@ -806,9 +806,11 @@ still does.
 numbers in `native/common/armor.hpp` and `balance.txt`).
 - Enemies have plates; only Évêque for now, 3. Each blocks 9.5% of every hit, whatever its kind (10 plates: 95%). While one is up, an attack takes at most 20% of
   the health with one plate, down to 5% with ten; that is applied in `ReduceHP`. A Break (the yellow bar) takes one plate off, whoever causes
-  it (Dan's idea). So does a list in the rules, once per use of a skill (a proposal; `breakers off` leaves only the Break), and an attack that does both counts once: Overcharge 1 or 2 with full charges, Immolation 1 when it spends an Ice Stain, Maelle's counterattack 1, Twilight Slash 1 on an
-  enemy with Foretell, Shatter and Rockslide 2. Percée goes past plates and limit, but only when it
-  cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
+  it (Dan's idea). Early on Gustave's Overcharge is the only skill that also does (Dan, 2026-12-31): 1, or 2 with full charges; an attack that does both counts once.
+  Later skills can join: one entry in `default_breakers()` or a `breaker` line in `balance.txt`; `breakers off` leaves only the Break. Percée goes past plates and limit,
+  but only when it cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
+  Of the starting skills only Overcharge can Break (the game's own texts), so with Gustave down a new team takes no plates off until someone learns a skill that can:
+  Rockslide, Mayhem with four Stains, Fleuret Fury, Payback, Revenge, or Sciel's Shadow Drop, Doom and Final Path.
 - Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap. Defense is taken
   out of physical hits and counts for all the others.
 - Plates left and armor are part of what the two PCs compare each turn (`Coop.Plates`, `Coop.Armor`).

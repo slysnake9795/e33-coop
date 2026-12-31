@@ -111,13 +111,13 @@ static void test_balance()
         CHECK(near(armor_lets_through(n, 16, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 16, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
         CHECK(near(without_defense(110, 7) * 110 / 124, 1) && without_defense(0, 7) == 1 && without_defense(110, 0) == 1);
         CHECK(sent.breakers == r.breakers && sent.piercing == r.piercing && r.piercing.count("Percee") && text(r).size() < 3000 && from_host("boss 1 1 1").breakers.empty());
-        CHECK((breaks(r.breakers, "UnleashCharge") == Breaks{1, 2}) && (breaks(r.breakers, "Immolation") == Breaks{0, 1}) && breaks(r.breakers, "counter:Maelle").plates == 1 && breaks(r.breakers, "counter:Lune").plates == 0);
+        CHECK(r.breakers.size() == 1 && (breaks(r.breakers, "UnleashCharge") == Breaks{1, 2}) && breaks(r.breakers, "Immolation") == Breaks{} && breaks(r.breakers, "counter:Maelle") == Breaks{});
         const Rules z = from_host(text(parse("breakers off\nbreak_plates = 2", defaults(), &bad)));
         CHECK(bad.size() == 4 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
         const Numbers w = from_host(text(parse("broken = 50, 0", defaults(), &bad))).armor_numbers;
         CHECK(bad.size() == 4 && w.broken_bonus == 50 && broken_attack_limit(w, 3, 1000) == -1 && broken_attack_limit(n, 3, 1000) == 250 && broken_attack_limit(n, 0, 1000) == -1);
-        const Rules q = from_host(text(parse("breaker immolation = 0, 0\nbreaker Spark = 1, 1\npierce Percee off\npierce Spark on", defaults(), &bad)));
-        CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 0 && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
+        const Rules q = from_host(text(parse("breaker immolation = 0, 1\nbreaker Spark = 1, 1\nbreaker UnleashCharge = 0, 0\npierce Percee off\npierce Spark on", defaults(), &bad)));
+        CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 1 && breaks(q.breakers, "UnleashCharge") == Breaks{} && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
     }
     using e33::skills::Skill; using e33::skills::goblu_skill;
     CHECK(goblu_skill({"ReceiveDamage", "PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "JumpAttackActionEvent"}) == Skill::Jumps);

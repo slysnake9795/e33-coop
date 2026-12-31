@@ -1,6 +1,6 @@
 # First version of plates (Eveque) and hero armor (pictos with Defense), see docs/DECISIONS.md D46. Three fights against Eveque with all four heroes:
-#   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Eveque has 10 plates, so that every breaker
-#            shows, and Gustave is far too strong, so that the limit per attack does.
+#   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Eveque has 10 plates, so that Overcharge
+#            and Breaks show and skills like Immolation, Rockslide and Shatter can be seen to take none, and Gustave is far too strong, so that the limit per attack does.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must count the same plates and the same damage.
 #   play     by hand: all four heroes, one player, level 4, their starting skills, two pictos each, Eveque with the normal 3 plates. Ends when the fight is won or lost.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
@@ -86,7 +86,7 @@ function New-Scenario($stage) {
         $sc.launch_args = @("-e33solo=1", "-e33updates=off")
         return $sc
     }
-    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{ stance = 3; parries = 10; statuses = @(, @{ unit = "E0"; buff = "Marked"; source = "H0"; stacks = 1; turns = 3 }) }, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }, @{}) }   # second turn: Percee can cash in its parries, in the fifth it can't. Third and sixth turn: Eveque's yellow bar is full, and Fleuret Fury, which isn't on the list, breaks it
+    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{ stance = 3; parries = 10; statuses = @(, @{ unit = "E0"; buff = "Marked"; source = "H0"; stacks = 1; turns = 3 }) }, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }, @{}) }   # second turn: Percee can cash in its parries, in the fifth it can't. Third and sixth turn: Eveque's yellow bar is full, and Fleuret Fury, which takes no plate by itself, breaks it
     $sc.target_hero = "Maelle"; $sc.full_charge = @(3)   # for Gustave's second Overcharge
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 840; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
@@ -114,9 +114,11 @@ function Show-Armor($ev, $stage) {
     $broken = @(& $ev '"ev":"armor_plate_broken"')
     Say ($broken.Count -or $stage -eq "play") "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
     if ($stage -ne "play") {
-        $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, not full"; "UnleashCharge 2" = "Overcharge, full"; "Immolation 1" = "Immolation with an Ice Stain"; "counter:Maelle 1" = "Maelle's counterattack"; "GrimPrediction 1" = "Twilight Slash on Foretell"; "PerfectBreak_Gustave 2" = "Shatter"; "RockSlide 2" = "Rockslide"; "break 1" = "a Break" }
+        $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, not full"; "UnleashCharge 2" = "Overcharge, full"; "break 1" = "a Break" }
         foreach ($k in $want.Keys) { Say (@($broken | Where-Object { "$($_.data.why) $($_.data.plates)" -eq $k }).Count) "   seen: $($want[$k]), $($k.Split(' ')[1]) off" }
     }
+    $other = @($broken | Where-Object { $_.data.why -notin "UnleashCharge", "break" })
+    Say (-not $other) "plates taken by anything but a Break or Overcharge: $($other.Count)$(if ($other) { ' (' + (@($other | ForEach-Object { $_.data.why } | Sort-Object -Unique) -join ', ') + ')' })"
     Write-Host "   Breaks (yellow bar full, then a skill that can Break): $(@(& $ev '"ev":"armor_break"').Count)"
     $open = @($onEnemy | Where-Object { $_.data.broken }); $phys = @($open | Where-Object { $_.data.element -eq 1 })
     Say ($stage -eq "play" -or ($open.Count -and -not @($open | Where-Object { [math]::Abs($_.data.times - $(if ($_.data.element -eq 1) { 1.2 } else { 1 })) -gt 0.001 }).Count)) "hits while it was broken, plates ignored: $($open.Count), $($phys.Count) of them physical with 20% more; recovered $(@(& $ev '"ev":"armor_recovered"').Count) times"
