@@ -1,8 +1,8 @@
 // Both players walk freely (step 3 of free characters). Always on: no player follows another in a level.
 //
 // One player still leads at any moment, and everything that already works for a leader who changes (F8) is used as it is:
-//  - The other one's own stick and keys work, nothing steers their hero. They are only brought over when they are too far away, or when a scene
-//    or a talk starts at the leader's.
+//  - The other one's own stick and keys work, nothing steers their hero. They are only brought over when a scene or a talk
+//    starts at the leader's, or when they press F4.
 //  - Who starts something (a scene, a talk, a chest, a shot, a way out) takes the lead at that moment, so the other game takes part as with any
 //    leader. Once it is over the lead goes back to where it was.
 //  - Ropes, climbing holds and grapple points are each player's own: not replayed for the other hero.
@@ -16,8 +16,7 @@ namespace e33::explore::detail::own {
 
 namespace {
 
-constexpr double kTooFar = 6000;         // units, about 60 m
-constexpr double kNear = 600;            // close enough for a scene
+constexpr double kNear = 600;            // units, about 6 m: close enough for a scene
 constexpr double kLend = 3.0;            // the lead goes back that long after the last thing that needed it
 constexpr double kSettled = 6.0;         // enemies change sides only once a player has led that long
 
@@ -25,7 +24,6 @@ struct {
     bool lent = false;                   // this player took the lead for one thing only
     uint8_t home = 0;                    // who led before
     double lent_at = 0;
-    double far_since = -1;
     uint8_t seen = 0xFF, settled = 0;    // who leads, and who has led for a while
     double seen_at = 0;
     double brought_at = -100;
@@ -53,7 +51,6 @@ bool bring(const char* why, double off)
     trail(p, me.pos, R);
     game::teleport_pawn(pawn, R.pos, R.yaw);
     w.brought_at = s.now;
-    w.far_since = -1;
     bump("free_brought");
     log().write("free_brought", JsonObj().add("why", why).add("off", std::round(off)));
     return true;
@@ -158,18 +155,21 @@ bool come_for_scene()
     return off > kNear && bring("scene", off);
 }
 
-// In place of the steering in follow_tick.
+// In place of the steering in follow_tick. Being far away pulls nobody over: who wants to be with the other player (or is stuck) presses F4.
 void free_tick()
 {
     const double off = off_leader();
-    const auto& p = *s.last_pilot;
-    const bool stands = s.now - s.last_pilot_at < 1 && (p.move == 1 || p.move == proto::kMoveUnknown) && !(p.flags & proto::kPilotAttached);
     s.follow_error = off;
-    // The lead that the other player has only for a moment (an item far away, a shot) pulls nobody over (build 112 test: Gustave was brought 69 m to an
-    // item that Lune had picked up).
-    if (off <= kTooFar || !stands || scene_on_here() || settled_leader() == s.me) { w.far_since = -1; return; }
-    if (w.far_since < 0) w.far_since = s.now;
-    else if (s.now - w.far_since > 1) bring("too far", off);
+    static bool was = false;
+    const bool down = (GetAsyncKeyState(VK_F4) & 0x8000) != 0 && !(GetAsyncKeyState(VK_MENU) & 0x8000);   // not Alt+F4
+    const bool pressed = down && !was;
+    was = down;
+    if (!pressed || scene_on_here() || off < 0) return;
+    const auto& p = *s.last_pilot;
+    if ((p.move != 1 && p.move != proto::kMoveUnknown) || (p.flags & proto::kPilotAttached)) return;   // on a rope or in the air: there is no ground there
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid == GetCurrentProcessId() && s.now - s.last_pilot_at < 1) bring("asked", off);
 }
 
 void lead_tick()

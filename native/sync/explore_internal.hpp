@@ -450,10 +450,12 @@ struct Shown {                                      // on one body
     std::map<std::string, std::string> links;   // what was written into the rope's and the wall's own animation, and whether it was still there a frame later
     int links_kept = 0, links_lost = 0;
     double special_since = -1;
+    int root_mode = -1;                 // what the body had, while a rope or wall is shown by a montage
     void apply(UObject* pawn, const proto::PilotState& p);
 private:
     void show_montage(UObject* anim, const proto::PilotState& p);
     void show_state(UObject* pawn, UObject* anim, const proto::PilotState& p);
+    void give_root_back(UObject* anim);
 };
 } // namespace pose
 

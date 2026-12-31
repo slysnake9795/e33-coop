@@ -38,7 +38,7 @@ constexpr Entry kTexts[] = {
     {"heroes_not_now", "F5 (qui joue quel héros) : hors combat, menus du jeu fermés", "F5 (who plays which hero): outside fights, with the game's menus closed"},
     {"hero_not_yours", "{0} est à {1}", "{0} is {1}'s"},
     {"owners_summary", "Équipe : {0}", "Party: {0}"},
-    {"keys_client", "Coop : F8 prendre la main · F5 qui joue quel héros · F9 options", "Coop: F8 take control · F5 who plays which hero · F9 options"},
+    {"keys_client", "Coop : F4 rejoindre l'autre joueur · F8 prendre la main · F5 qui joue quel héros · F9 options", "Coop: F4 go to the other player · F8 take control · F5 who plays which hero · F9 options"},
     {"your_turn", "À vous de jouer", "Your turn"},
     {"turn_timer", "Tour de {0} : {1} s", "{0}'s turn: {1} s"},
     {"battle_close_menu", "Combat lancé : fermez le menu pour le rejoindre", "Battle started: close the menu to join it"},

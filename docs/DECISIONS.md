@@ -761,7 +761,7 @@ own hero after the leader in a level, showing the leader's hero on it, ending it
 rope), and the measures of how smoothly it followed (`follow_*`, scenarios `p8_sprint_*`).
 
 What still moves a player's hero, on purpose: the world map (the leader moves for both, `mount.cpp` and `follow_tick`), a talk or cutscene of the other player
-(brought over), standing more than 60 m from a leader who stands still (brought over), and a level the leader has gone to (`explore_maps.cpp`).
+(brought over), F4 (goes to the leader; until build 137 this happened by itself beyond 60 m from a leader who stood still), and a level the leader has gone to (`explore_maps.cpp`).
 
 ## D43 — Climbing is shown by name on the follower's body (2026-12-31)
 

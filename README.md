@@ -119,6 +119,7 @@ Une invitation acceptée en pleine partie attend le retour au menu principal, po
 |---|---|---|
 | **F7** | partie chargée | Ouvrir la partie au coop, inviter des amis Steam |
 | **F7** | au menu principal | Rejoindre la partie coop d'un ami ; s'il n'y en a pas, ouvrir la sienne (nouvelle partie ensemble) |
+| **F4** | celui qui ne mène pas | Rejoindre l'autre joueur (dans un niveau) |
 | **F8** | tous | Prendre la main en exploration (devenir le pilote) |
 | **F5** | hors combat, menus du jeu fermés | Qui joue quel héros : l'hôte choisit (flèches), l'autre joueur regarde |
 | **F9** / **Maj+F9** | tous | Choisir une ligne du panneau Coop (personnage ou option) / la changer |

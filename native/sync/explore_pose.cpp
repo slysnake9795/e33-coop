@@ -465,11 +465,23 @@ void Shown::apply(UObject* pawn, const proto::PilotState& p)
         if (ue::Call c(pawn, STR("SetMovementState")); c) c.set_int(STR("NewState"), p.move == 3 ? 2 : 1).set_bool(STR("bForce"), true).invoke();   // ALS: 1 on the ground, 2 in the air
     }
     // The game's own pose for a rope or a wall comes from the linked blueprints. If they don't keep what they are given, the plain animation is played instead.
-    if (p.montage.find("|hang|") != std::string::npos && (s.now - special_since < 0.15 || links_kept > 4 * links_lost)) {
+    const bool hangs = p.montage.find("|hang|") != std::string::npos;
+    if (hangs && (s.now - special_since < 0.15 || links_kept > 4 * links_lost)) {
         if (!playing.empty()) { proto::PilotState none = p; none.montage.clear(); show_montage(anim, none); }
+        give_root_back(anim);
         return;
     }
+    // These carry the way from the hero's middle to the rope in their root: played as a montage it was taken out, and Gustave hung an arm's length beside
+    // the rope (build 136 test). So nothing is taken out of the root meanwhile.
+    if (hangs && root_mode < 0) { root_mode = static_cast<int>(ue::get_int(anim, STR("RootMotionMode"), 3)); ue::set_int(anim, STR("RootMotionMode"), 0); }
+    else if (!hangs) give_root_back(anim);
     if (!p.montage.empty() || !playing.empty()) show_montage(anim, p);
+}
+
+void Shown::give_root_back(UObject* anim)
+{
+    if (root_mode >= 0) ue::set_int(anim, STR("RootMotionMode"), root_mode);
+    root_mode = -1;
 }
 
 } // namespace e33::explore::detail::pose
