@@ -7,6 +7,7 @@
 // "breaker UnleashCharge 1 2": plates that a skill takes off, and how many when it has what it is built around. "pierce Percee on": goes past plates and limit when it spends its parries.
 // "broken 20 25": while it is broken, percent more physical damage, and percent of its health that one attack can take (0: no limit).
 // "break_plates 1": plates that go when the enemy is broken. "breakers off": only that takes plates off, no skill of the list.
+// "hero_armor off": heroes without armor, Defense against every hit as in the game; plates stay.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
 
@@ -34,6 +35,7 @@ struct Rules {
     bool duo = false;                           // two heroes in merchant fights (sync/duel.cpp)
     bool skills = false;                        // some bosses' own skills do more (sync/skills.cpp)
     bool armor_on = false;                        // plates and armor (sync/armor.cpp)
+    bool hero_armor = true;                       // off: heroes as in the game, only enemies have plates
     std::map<std::string, int> plates;
     armor::Numbers armor_numbers;
     armor::Breakers breakers;
@@ -44,7 +46,7 @@ struct Rules {
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, {{"SM_Boss_Eveque", 3}}, {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, {{"SM_Boss_Eveque", 3}}, {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -69,6 +71,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.size() == 2 && w[0] == "skills" && (w[1] == "on" || w[1] == "off")) { base.skills = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "duo" && (w[1] == "on" || w[1] == "off")) { base.duo = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "armor" && (w[1] == "on" || w[1] == "off")) { base.armor_on = w[1] == "on"; continue; }
+        if (w.size() == 2 && w[0] == "hero_armor" && (w[1] == "on" || w[1] == "off")) { base.hero_armor = w[1] == "on"; continue; }
         if (w.size() == 3 && w[0] == "pierce" && w[1].size() <= 60 && (w[2] == "on" || w[2] == "off")) {
             if (w[2] == "on") base.piercing.insert(hero_skills::skill_name(w[1])); else base.piercing.erase(hero_skills::skill_name(w[1]));
             continue;
@@ -130,6 +133,7 @@ inline std::string text(const Rules& r)
     out += r.skills ? ";skills on" : ";skills off";
     const auto& a = r.armor_numbers;
     out += r.armor_on ? ";armor on" : ";armor off";
+    out += r.hero_armor ? ";hero_armor on" : ";hero_armor off";
     out += ";plate " + num(a.plate) + " " + num(a.limit_one) + " " + num(a.limit_ten) + ";picto_armor " + num(a.picto_share) + " " + num(a.picto_flat) + " " + num(a.curve);
     for (const auto& [n, c] : r.plates) out += ";plates " + n + " " + std::to_string(c);
     out += std::string(r.breaker_list ? ";breakers on" : ";breakers off") + ";break_plates " + std::to_string(r.break_plates) + ";broken " + num(a.broken_bonus) + " " + num(a.broken_limit);

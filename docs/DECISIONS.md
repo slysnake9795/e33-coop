@@ -813,6 +813,8 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
   Rockslide, Mayhem with four Stains, Fleuret Fury, Payback, Revenge, or Sciel's Shadow Drop, Doom and Final Path.
 - Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap. Defense is taken
   out of physical hits and counts for all the others.
+- Switches in the host's `balance.txt`, read when the game starts and sent with each fight: `plates SM_Boss_Eveque = 0` (no plates), `hero_armor off` (heroes as in the
+  game), `broken = 0, 25` (no extra physical damage on a broken enemy), `armor off` (all three).
 - Plates left and armor are part of what the two PCs compare each turn (`Coop.Plates`, `Coop.Armor`).
 
 **Why**: `IgnoreTargetDefense` was untried and never true in 691 measured hits, while the game's formula for Defense, attack / (attack + 2 x Defense), is measured, so it is

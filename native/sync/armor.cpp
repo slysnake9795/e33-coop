@@ -102,7 +102,7 @@ void look_at_pictos()
             if (place.first != kPictoPlace) continue;
             const auto it = items.find(item);
             const double defense = it == items.end() ? 0 : item_defense(it->second);
-            const int a = picto_armor(numbers(), defense);
+            const int a = balance::now().hero_armor ? picto_armor(numbers(), defense) : 0;
             total += a;
             from += (from.empty() ? "" : ", ") + item + " " + std::to_string(std::lround(defense)) + ":" + std::to_string(a) + (it == items.end() ? " not found" : "");
         }
@@ -189,7 +189,7 @@ void hit_on_enemy(Blow& b, UObject* enemy, UObject* hero)
 
 void hit_on_hero(Blow& b, UObject* hero, UObject* attacker_stats, double straight)
 {
-    if (!attacker_stats || straight != 0 || b.had <= 0) return;
+    if (!balance::now().hero_armor || !attacker_stats || straight != 0 || b.had <= 0) return;
     UObject* attacker = ue::component_owner(attacker_stats);
     if (!attacker || game::is_player(attacker) || !b.physical) return;
     const auto it = g.armor.find(game::spot(hero));
@@ -315,6 +315,7 @@ void tick()
     const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if (t < next) return;
     next = t + 0.25;
+    if (g.id && !coop::s.battle.active) { g = {}; g_blows.clear(); }   // nothing of a finished fight stays, its enemies are gone
     std::string line;
     bool sundered = false;
     if (game::in_battle() && ready()) {
@@ -324,7 +325,7 @@ void tick()
             if (p.start == 0 && !game::is_dead_fast(e) && is_broken(game::stats(e))) sundered = true;
             if (p.start > 0 && !game::is_dead_fast(e)) add(ui::text(is_broken(game::stats(e)) ? "plates_open" : "plates_line", {std::to_string(p.left), std::to_string(p.start)}));
         }
-        if (sundered) add(ui::text("sundered_line", {std::to_string(std::lround(numbers().broken_bonus))}));
+        if (sundered && numbers().broken_bonus > 0) add(ui::text("sundered_line", {std::to_string(std::lround(numbers().broken_bonus))}));
         std::string heroes;
         for (UObject* h : game::players())
             if (const auto it = g.armor.find(game::spot(h)); it != g.armor.end() && it->second > 0) heroes += (heroes.empty() ? "" : ", ") + coop::hero_label(game::hardcoded_name(h)) + " " + std::to_string(it->second);
@@ -342,7 +343,11 @@ void init(HookBus& bus)
         g.skill.clear();
         g_blows.clear();
         if (!on()) return;
+        // One that died while it was broken may be gone from memory: only those still in the fight are looked at.
+        std::set<UObject*> here;
+        for (UObject* e : game::enemies()) if (e && !game::is_dead_fast(e)) here.insert(game::stats(e));
         for (auto it = g.broken.begin(); it != g.broken.end();) {
+            if (!here.count(it->first)) { it = g.broken.erase(it); continue; }
             if (is_broken(it->first)) { ++it; continue; }
             const int left = g.plates.count(it->first) ? g.plates[it->first].left : 0;
             log().write("armor_recovered", JsonObj().add("left", left), turn());
