@@ -213,6 +213,7 @@ void on_session_end()
     ui::clear_status("pause");
     ui::clear_status("wait");
     ui::clear_status("waited");
+    ui::clear_status("wait_load");
 }
 
 void hold_pause(const char* reason, bool on)

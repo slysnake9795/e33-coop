@@ -40,9 +40,28 @@ void send_snapshot(uint8_t player)
                                          .add("hash", hex64(h)).add("level", level));
 }
 
+// The host's game stands still while a player loads it: about 50 s on the slower of two real PCs (2026-12-29). Before, the host walked on in that
+// time, and a scene that began then was never sent to the player who was still loading (sharing() is false), above all right after the intro of a new game.
+void hold_while_loading_tick()
+{
+    constexpr double kLoadHoldMax = 180.0;   // then the host goes on alone
+    static double began = 0;
+    std::vector<uint8_t> who;
+    for (auto& [player, pj] : s.peers)
+        if (pj.state == JoinState::Sent && s.now - pj.since < kLoadHoldMax) who.push_back(player);
+    const bool want = !who.empty() && !game::in_battle(), held = pause_held("join_load");
+    if (want) ui::set_status_text("wait_load", "waiting_players", presence::wait_text(who, s.now, s.net.name_of));
+    if (want == held) return;
+    hold_pause("join_load", want);
+    if (!want) ui::clear_status("wait_load");
+    if (want) { began = s.now; bump("join_load_holds"); }
+    log().write("coop_join_load_hold", JsonObj().add("on", want).add("waited_s", s.now - began).add("still_loading", static_cast<int64_t>(who.size())));
+}
+
 void host_join_tick()
 {
     for (auto& [player, pj] : s.peers) presence::set_joining(player, pj.state == JoinState::Sent, s.now);   // charge notre instantané
+    hold_while_loading_tick();
     for (auto& [player, pj] : s.peers) {
         // Instantané jamais envoyé pendant la narration du client ni dans les 3 s qui suivent : le 2026-10-23 (essai à
         // deux PC), deux chargements demandés dans la seconde de la fin d'un dialogue sont restés sur l'écran noir.

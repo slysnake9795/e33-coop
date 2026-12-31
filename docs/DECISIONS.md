@@ -829,3 +829,15 @@ turns 15 and 23), and a guide says the same. So physical hits come to 1.2 x 1.2 
 **Breaks per fight**: the bar is full after damage of `BreakBarHPPercent` of the enemy's health (`DT_jRPG_Enemies`): Évêque and Goblu 30, Sakapatate 50, Lampmaster and the
 mirror Renoir 60, Paintress 40, Simon 90, most normal enemies 80 or 120. Basic hits fill it by exactly the health they take, some skills by less. So by damage alone about three
 Breaks against Évêque and one against Simon. If plates also slow the bar (`bar_before` and `break_bar` in `armor_hit` show it), they protect themselves.
+
+---
+
+## D47 — The host waits while a player loads the host's game (2026-12-31)
+
+**Seen**: Dan's first prologue with two PCs: "right now the cutscene does not wait for the second player". Which scene, and why, isn't known yet (no log).
+**Found in the code**: from sending its game until the other PC has loaded it, the host played on alone, and a scene that began in that time was not sent
+(`sharing()` is false until the player is in). The slower of two real PCs took 50 s (log of 2026-12-29). In a new game this comes right after the intro.
+**Decision**: the host's game is paused during that time, 180 s at most, with "... is loading your game" on the screen (`hold_while_loading_tick`). The same for
+any joining and for a game sent again. Not in a fight. Not yet seen in the game.
+**Not covered**: the opening of a new game starts on each PC as soon as that PC has loaded, and skipping it isn't shared; who is through first waits at the end.
+A scene that begins while the other player loads an area also starts there late (`coop_scene_lag` in the log says by how much).
