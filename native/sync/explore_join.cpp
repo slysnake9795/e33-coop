@@ -107,6 +107,13 @@ void start_intro()
 
 void follow_new_game()
 {
+    if (s.cj == S::ClientJoin::None && !game::main_menu() && !game::controller()) {   // the game is still starting (an invitation opened it): from its menu on
+        if (s.follow_asked_at < 0) log().write("coop_new_game_later", JsonObj());
+        s.follow_asked_at = s.now;
+        s.menu_since = -1;
+        return;
+    }
+    s.follow_asked_at = -1;
     if (s.cj != S::ClientJoin::None || !game::main_menu()) {
         bump("new_games_ignored");
         log().write("coop_new_game_ignored", JsonObj().add("main_menu", game::main_menu()).add("join_state", static_cast<int>(s.cj)));
@@ -128,6 +135,12 @@ void follow_new_game()
 
 void client_join_tick()
 {
+    if (s.follow_asked_at >= 0 && s.now >= s.menu_look) {
+        s.menu_look = s.now + 0.5;   // main_menu() searches the game's objects
+        if (!game::main_menu()) s.menu_since = -1;
+        else if (s.menu_since < 0) s.menu_since = s.now;
+        if (game::controller() || (s.menu_since >= 0 && s.now - s.menu_since > 3.0)) follow_new_game();
+    }
     if (s.game_asked_at >= 0 && s.now - s.game_asked_at > 30.0) {
         // No answer yet: the host may still be loading, or in a scene. Asked again, and written down (never a silent wait).
         s.game_asked_at = s.now;

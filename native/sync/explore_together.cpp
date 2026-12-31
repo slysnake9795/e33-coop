@@ -298,6 +298,11 @@ void sequence_began()
 void sequence_over()
 {
     sc.skip_mine.clear();
+    if (sc.skip_at >= 0) {   // skipped. The next cutscene can begin within a second and isn't meant (build 158 skipped the title along with the opening)
+        bump("scene_skips_ok");
+        log().write("coop_scene_skip_done", JsonObj().add("tries", sc.skip_tries).add("still_playing", false).add("after_s", s.now - sc.skip_at));
+        sc.skip_at = -1;
+    }
     s.gate_scene.clear();
     if (g_start.on()) { g_start.go(); ui::clear_status("wait_scene"); }
     if (g_ahead.on()) { g_ahead.go(); ui::clear_status("ahead"); }

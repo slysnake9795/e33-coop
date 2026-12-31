@@ -203,8 +203,8 @@ void scene_tick()
             sc.skip_seen_playing = true;
             sc.next_skip_try = s.now + 1.0;
             ++sc.skip_tries;
-            game::skip_cinematic();
             log().write("coop_scene_skip_try", JsonObj().add("try", sc.skip_tries).add("after_s", s.now - sc.skip_at));
+            game::skip_cinematic();   // can end the cutscene at once: sequence_over
         } else {
             bump(sc.skip_seen_playing && !playing ? "scene_skips_ok" : "scene_skips_failed");
             log().write("coop_scene_skip_done", JsonObj().add("tries", sc.skip_tries).add("still_playing", playing).add("after_s", s.now - sc.skip_at));
