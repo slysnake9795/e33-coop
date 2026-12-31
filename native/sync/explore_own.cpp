@@ -4,6 +4,7 @@
 // hero is taken over: its behavior tree is stopped, its own movement is off, and it is put where that player's own game says they are, frame by frame,
 // with their speed and way of moving, from which the game's animation makes the steps (docs/DECISIONS.md D44).
 //  - The game makes new bodies in a fight and in a loading: they are looked up again and taken over again.
+//  - Both play the same hero while the team has only one (the prologue: Gustave). Then that hidden body shows the other player.
 //  - The hero being played has a body too, hidden. In the camp there are none until they are asked for, and then they are hidden.
 //  - A body keeps the gait the game last gave it: the gait is set here, always.
 //  - After a loading the game plays the first hero again: the own hero is set again.
@@ -195,6 +196,11 @@ void set_mode(Body& b, UObject* cmc)
         if (ue::Call j(b.pawn, STR("OnJumped")); j) { j.invoke(); bump("own_heroes_hops"); }   // what the game tells its animation at a jump
 }
 
+void set_hidden(UObject* pawn, bool on)
+{
+    if (ue::Call h(pawn, STR("SetActorHiddenInGame")); pawn && h) h.set_bool(STR("bNewHidden"), on).invoke();
+}
+
 // alive: the body is known to be still there, so the game can have it back.
 void drop(Body& b, const char* why, bool alive)
 {
@@ -202,7 +208,8 @@ void drop(Body& b, const char* why, bool alive)
     if (alive) {
         hold(b, false);
         if (UObject* me = game::explore_pawn()) { pass_through(me, b.pawn, false); pass_through(b.pawn, me, false); }
-        if (ue::Call l(b.brain, STR("RestartLogic")); b.brain && l) l.invoke();
+        if (b.hero == mine) set_hidden(b.pawn, true);   // the game keeps the body of the played hero hidden, asleep
+        else if (ue::Call l(b.brain, STR("RestartLogic")); b.brain && l) l.invoke();
     }
     log().write("own_dropped", JsonObj().add("hero", b.hero).add("why", why).add("given_back", alive));
     b.pawn = b.brain = nullptr;
@@ -289,7 +296,7 @@ void place(Body& b, double dt)
 
 void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
 {
-    const bool can = s.now - b.at < kFresh && b.last.level == level && !b.last.chr.empty() && b.last.chr != mine && !(b.last.flags & (proto::kPilotWorldMap | proto::kPilotMount));
+    const bool can = s.now - b.at < kFresh && b.last.level == level && !b.last.chr.empty() && !(b.last.flags & (proto::kPilotWorldMap | proto::kPilotMount));
     if (!can) {   // that player is loading or gone for a moment: their hero is hidden at once
         if (b.pawn) sweep_all = static_cast<int>(std::size(kFollowers));
         drop(b, "no position", true);
@@ -297,7 +304,10 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
     }
     if (b.hero != b.last.chr) { drop(b, "other hero", true); b.hero = b.last.chr; b.look_at = 0; b.missing_since = -1; }
     look_up(b, player);
-    if (b.pawn && b.held && scene_on()) hold(b, false);
+    if (b.pawn && b.held && scene_on()) {
+        hold(b, false);
+        if (b.hero == mine) set_hidden(b.pawn, true);   // no second Gustave in a scene; shown again after it
+    }
     if (!b.pawn || scene_on()) return;   // a scene hides and moves the followers by itself
     if (s.now >= b.check_at) {
         b.check_at = s.now + 1;

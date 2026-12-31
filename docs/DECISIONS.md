@@ -841,3 +841,12 @@ Breaks against Évêque and one against Simon. If plates also slow the bar (`bar
 any joining and for a game sent again. Not in a fight. Not yet seen in the game.
 **Not covered**: the opening of a new game starts on each PC as soon as that PC has loaded, and skipping it isn't shared; who is through first waits at the end.
 A scene that begins while the other player loads an area also starts there late (`coop_scene_lag` in the log says by how much).
+
+## D48 — The other player can be seen in the prologue too (2026-12-31)
+
+**Found in the code**: the prologue's team is Gustave alone (`party` in `twopc_prologue.jsonl`), the host's. So both players walk as Gustave, and up to build 150
+a player with the same hero as one's own was not shown at all.
+**Decision**: the game's own hidden body of the played hero shows the other player then (`explore_own.cpp`). It is hidden in talks and scenes and when it
+isn't needed any more. Not yet seen in the game; whether that body exists in Lumière, or can be asked for as in the camp, is open (`own_asked`, `own_taken`).
+**Not decided**: what the second player does in fights with one hero (they watch today), and whether they get another hero. Nothing is changed for Sophie,
+who joins in the prologue: if the game lists her in the team, she goes to the second player, whose game then tries to walk as her (`own_hero` in the log).
