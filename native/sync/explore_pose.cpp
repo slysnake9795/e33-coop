@@ -25,6 +25,11 @@ struct Field { std::string name; FProperty* p; char kind; };   // kind: b bool, 
 constexpr const char* kSpeaksOf[] = {"climb", "rope", "grap", "hook", "ledge", "mantl", "ladder", "swing", "hang"};
 constexpr size_t kMaxText = 480;
 
+// The game's own animations for hanging on something. On the hero they don't run as montages (build 131 test), so they are told by name.
+const std::string kRopeUp = "/Game/Animations/WorldInteractions/Rope/Maelle_ClimbingRope_Loop.Maelle_ClimbingRope_Loop";
+const std::string kRopeDown = "/Game/Animations/WorldInteractions/Rope/Maelle_ClimbingRopeDown_Loop.Maelle_ClimbingRopeDown_Loop";
+const std::string kWallHang = "/Game/Animations/AnimPacks/Exploration/ClimbLedge_Anim_Pack/Char_climb_hang_idle_UE5.Char_climb_hang_idle_UE5";
+
 char kind_of(FProperty* p)
 {
     if (CastField<FBoolProperty>(p)) return 'b';
@@ -123,7 +128,8 @@ UObject* montage_at(const std::string& path)
         if (s.now - it->second.at < (it->second.o ? 5.0 : 30.0)) return it->second.o;
     }
     if (known.size() > 200) known.clear();
-    UObject* o = ue::find_object(ue::from_utf8(path).c_str());
+    const bool ours = path == kRopeUp || path == kRopeDown || path == kWallHang;   // these are loaded if they aren't yet
+    UObject* o = ours ? game::load_asset(ue::from_utf8(path).c_str()) : ue::find_object(ue::from_utf8(path).c_str());
     if (o && !ue::is_a(o, STR("AnimMontage")) && !ue::is_a(o, STR("AnimSequenceBase"))) o = nullptr;
     if (!o) { bump("own_pose_unknown"); log().write("own_pose_unknown", JsonObj().add("montage", path)); }
     known[path] = {o, s.now};
@@ -221,6 +227,9 @@ void climb_look(UObject* pawn, UObject* anim, bool climbing, const char* who)
     auto take = [&](const char* name, const reflect::Leaves& l) { for (const auto& [k, v] : l) if (now.size() < 3000) now[std::string(name) + "." + k] = v.substr(0, 80); };
     UObject* mesh = ue::get_object(pawn, STR("Mesh"));
     if (UObject* cc = ue::get_object(pawn, STR("BP_ClimbingComponent"))) take("climb", reflect::object_fields(cc));
+    for (FProperty* p : TFieldRange<FProperty>(pawn->GetClassPrivate(), EFieldIterationFlags::IncludeSuper))   // the rope, the grapple
+        if (const std::string name = ue::to_utf8(p->GetName()); CastField<FObjectProperty>(p) && name.find("CapacityComponent") != std::string::npos)
+            if (UObject* o = *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(pawn))) for (const auto& f : fields(o, true)) now[name + "." + f.name] = text_of(o, f);
     now["mesh.anim"] = ue::short_name(anim->GetClassPrivate());
     for (const auto& f : fields(anim, true)) now["anim." + f.name] = text_of(anim, f);
     // Not the names of the animation states: GetCurrentStateName takes any number for a state machine, reads something else there and crashes (build 133 test).
@@ -239,6 +248,28 @@ void climb_look(UObject* pawn, UObject* anim, bool climbing, const char* who)
     ++written;
     log().write("climb_look", JsonObj().add("who", who).add("when", when).add("fields", static_cast<int64_t>(now.size())).add("changed", list.substr(0, 8000)));
     b.was = std::move(now);
+}
+
+// Hanging on a rope or a wall without a montage: which of the game's animations shows it, how far into it and how fast. On a rope it follows the way the
+// hero goes, and stops with it.
+void hang(UObject* pawn, proto::PilotState& m)
+{
+    static double at = -100, z = 0, up = 0, pos = 0;
+    static std::string path;
+    if (m.move != 6 || !m.montage.empty()) { at = -100; path.clear(); return; }
+    const double dt = s.now - at;
+    if (dt > 0.5) { up = pos = 0; path.clear(); }
+    else if (dt > 0.001) up += ((m.z - z) / dt - up) * std::min(1.0, dt / 0.15);
+    const bool wall = ue::get_int(ue::get_object(pawn, STR("BP_ClimbingComponent")), STR("CurrentState")) != 0;
+    const std::string& want = wall ? kWallHang : up < -20 ? kRopeDown : up > 20 || path.empty() ? kRopeUp : path;
+    const double rate = wall || std::fabs(up) > 20 ? 1 : 0;
+    if (want != path) { path = want; pos = 0; }
+    else if (dt <= 0.5) pos += dt * rate;
+    at = s.now;
+    z = m.z;
+    m.montage = "anim|DefaultSlot|1000|hang|" + path;
+    m.montage_pos = static_cast<float>(pos);
+    m.montage_rate = static_cast<float>(rate);
 }
 
 } // namespace
@@ -264,6 +295,7 @@ void read(UObject* pawn, proto::PilotState& m)
                 m.montage_rate = static_cast<float>(ask_montage(anim, STR("Montage_GetPlayRate"), montage, 1));
             }
         }
+    hang(pawn, m);
     if (special(m)) {
         for (const wchar_t* f : {STR("MovementState"), STR("MovementAction")})
             m.pose += "@" + ue::to_utf8(f) + "=" + std::to_string(ue::get_int(pawn, f)) + ";";

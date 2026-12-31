@@ -762,3 +762,11 @@ rope), and the measures of how smoothly it followed (`follow_*`, scenarios `p8_s
 
 What still moves a player's hero, on purpose: the world map (the leader moves for both, `mount.cpp` and `follow_tick`), a talk or cutscene of the other player
 (brought over), standing more than 60 m from a leader who stands still (brought over), and a level the leader has gone to (`explore_maps.cpp`).
+
+## D43 — Climbing is shown by name on the follower's body (2026-12-31)
+
+The other player's hero stays the game's own follower (D-notes in `explore_own.cpp`), also on ropes and walls. A second body of the player's class
+(BP_jRPG_Character_World_C) would have the climbing parts, but nothing would drive them, since that body has no player, and several places in the mod take
+the first pawn of that class for the player. So the player's game tells what is seen (on a rope going up, down or still, hanging on a wall), and the other
+one plays the game's own animation for it on the body, which is placed along the player's way (`hang` in `explore_pose.cpp`). Ledges, grapples and strikes
+run as montages and are told as such. Not yet seen in the game.
