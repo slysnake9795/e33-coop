@@ -1,3 +1,4 @@
+#include "version_name.hpp"
 #include "update.hpp"
 
 #include <atomic>
@@ -174,6 +175,10 @@ void on_version_mismatch(bool we_older, const std::string& other, const std::str
                                                .add("joining", joining).add("policy", pol));
     const std::string ov = other_version.empty() ? "?" : other_version;
     if (!s.enabled) return;   // tests : journal seulement (textes de refus inchangés)
+    if (release::parse_version(other_version) && release::compare_versions(other_version, E33COOP_VERSION) == 0) {   // the same version, another build of ours: an update from the net wouldn't help
+        ui::toast("builds_differ", {other, ov, version_name()}, 20.0);
+        return;
+    }
     if (!we_older) {
         ui::toast("update_need_other", {other, ov, E33COOP_VERSION}, 14.0);
         return;

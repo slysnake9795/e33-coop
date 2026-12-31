@@ -77,7 +77,8 @@ static std::vector<proto::Message> samples()
             proto::WorldLeaves{1, "inventory2", 0xFEDCBA9876543210ull, 0, 2, {{"item:CritChanceOnWeak", "1"}, {"level:Weapon_X", "4"}}},
             proto::WorldLeaves{1, "flags", 7, 1, 2, {{"NID_CuratorTutorial", "1"}}}, proto::WorldLeaves{1, "gold", 0, 0, 1, {}},
             proto::DuelHero{1, "Lune"},
-            proto::Reached{1, proto::ReachedWhat::Scene, 0, "MyFlowerP1"}, proto::Reached{0, proto::ReachedWhat::Question, 2, "BP_Dialogue_Gardens_Maelle_FirstDuel_C_"}};
+            proto::Reached{1, proto::ReachedWhat::Scene, 0, "MyFlowerP1"}, proto::Reached{0, proto::ReachedWhat::Question, 2, "BP_Dialogue_Gardens_Maelle_FirstDuel_C_"},
+            proto::ScenePos{1, true, 61250, "MyFlowerP1"}};
 }
 
 static void test_roundtrip()

@@ -237,6 +237,8 @@ void on_peer_left(uint8_t player)
     s.remote_pause.erase(player);
     s.new_game_with.erase(player);
     s.at_scene.erase(player);
+    s.last_scene.erase(player);
+    s.scene_place.erase(player);
     sc.skip_others.erase(player);
     s.at_question.erase(player);
     presence::forget(player);
@@ -383,10 +385,15 @@ bool handle(uint8_t from, const proto::Message& m)
     if (auto* ns = std::get_if<proto::NarrativeState>(&m)) {
         if (s.host) { if (ns->player != from) return true; s.net.relay(m, from, true); }
         if (ns->active && !s.remote_narr[ns->player]) s.remote_narr_since[ns->player] = s.now;
-        if (!ns->active && s.remote_narr[ns->player]) { sc.remote_end_at[ns->player] = s.now; s.remote_narr_end[ns->player] = s.now; s.at_question.erase(ns->player); s.at_scene.erase(ns->player); }
+        if (!ns->active && s.remote_narr[ns->player]) { sc.remote_end_at[ns->player] = s.now; s.remote_narr_end[ns->player] = s.now; s.at_question.erase(ns->player); s.at_scene.erase(ns->player); s.scene_place.erase(ns->player); }
         s.remote_narr[ns->player] = ns->active;
         presence::set_narrative(ns->player, ns->active, ns->kind == proto::NarrativeKind::Cinematic, s.now);
         log().write("coop_narrative_remote", JsonObj().add("player", static_cast<int>(ns->player)).add("active", ns->active).add("seq", ns->seq));
+        return true;
+    }
+    if (auto* sp = std::get_if<proto::ScenePos>(&m)) {
+        if (s.host) { if (sp->player != from) return true; s.net.relay(m, from, true); }
+        if (sp->player != s.me) s.scene_place[sp->player] = {*sp, s.now};
         return true;
     }
     if (auto* re = std::get_if<proto::Reached>(&m)) {

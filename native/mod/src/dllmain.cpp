@@ -13,6 +13,7 @@
 #include <Unreal/Hooks.hpp>
 #include <Unreal/UObjectGlobals.hpp>
 
+#include "version_name.hpp"
 #include "../../common/jsonlog.hpp"
 #include "../../common/prof.hpp"
 #include "../../hooks/game.hpp"
@@ -41,7 +42,7 @@ using namespace RC::Unreal;
 
 namespace {
 
-constexpr const char* kModVersion = E33COOP_VERSION;   // fichier VERSION
+const char* const kModVersion = e33::version_name();
 // STR(x) colle son préfixe avant l'expansion de x : un niveau de plus.
 #define E33_STR2(x) STR(x)
 #define E33_STR(x) E33_STR2(x)

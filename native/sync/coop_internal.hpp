@@ -2,6 +2,7 @@
 // Découpage de l'ancien coop.cpp (2026-10-25) : même code, réparti par thème.
 #pragma once
 
+#include "version_name.hpp"
 #include "coop.hpp"
 
 #include <algorithm>
@@ -61,7 +62,7 @@ using RC::Unreal::UFunction;
 
 namespace e33::coop::detail {
 
-constexpr const char* kModVersion = E33COOP_VERSION;   // fichier VERSION (CMake)
+inline const char* const kModVersion = version_name();   // the VERSION file and the number of the build
 constexpr double kDefenseTimeout = 3.0;
 constexpr double kComboTimeout = 3.0;
 // Parade en duo : PA gagnés par héros qui a paré, et raison passée à GainAP (EAPChangeReason, libellés non dumpés :

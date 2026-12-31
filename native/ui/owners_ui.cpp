@@ -1,3 +1,4 @@
+#include "version_name.hpp"
 #include "owners_ui.hpp"
 
 #include <algorithm>
@@ -783,7 +784,7 @@ void tick_pause()
         log().write("owners_ui_error", JsonObj().add("what", "nav buttons").add("built", static_cast<int64_t>(nav_rows.size())));
         return;
     }
-    add_vb(vb, text(outer, std::string("E33 Coop ") + E33COOP_VERSION, kDim, 13, font), 14, 0);   // version installée
+    add_vb(vb, text(outer, std::string("E33 Coop ") + e33::version_name(), kDim, 13, font), 14, 0);   // version installée
     add_child(bg, L"SetContent", vb);
     add_child(root, L"SetContent", bg);
     // Boutons : la souris doit atteindre les lignes (racine et fond « non testés eux-mêmes »).

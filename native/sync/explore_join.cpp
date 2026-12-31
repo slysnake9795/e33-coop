@@ -100,6 +100,8 @@ void start_intro()
     s.intro_calm_since = -1;
     s.new_game_with.clear();
     s.at_scene.clear();
+    s.last_scene.clear();
+    s.scene_place.clear();
     if (!s.host) s.new_game_with.insert(0);
 }
 
