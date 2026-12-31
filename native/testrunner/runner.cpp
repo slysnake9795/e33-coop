@@ -2009,6 +2009,13 @@ bool find_spots(bool first)
         return false;
     }
     if (g.step_t - since < 2) return false;
+    if (at >= std::size(kOver)) {   // back over the start, and its ground is there again
+        double g3[3]{};
+        if (!walkable(start, g3, 400) && g.step_t - since < 8) return false;
+        game::teleport_pawn(pawn, start, 0);
+        game::set_movement_mode(pawn, 3);
+        return true;
+    }
     int found = 0;
     for (const wchar_t* cls : {STR("BP_GPE_Rope_C"), STR("BP_Holds_C"), STR("BP_GrapplePoint_C")})
         for (UObject* o : game::actor_instances(cls)) {
@@ -2024,8 +2031,9 @@ bool find_spots(bool first)
     log().write("tr_spots_look", JsonObj().add("at", static_cast<int64_t>(at)).add("new", found));
     since = -1;
     if (++at < std::size(kOver)) return false;
-    game::teleport_pawn(pawn, start, 0);
-    game::set_movement_mode(pawn, 3);   // the last bit down
+    const double over[3] = {start[0], start[1], start[2] + 400};
+    game::teleport_pawn(pawn, over, 0);
+    since = g.step_t;
     // What a person tries, in this order: the rope and the ledge from that session, exact places, then what was found.
     std::vector<Spot> list = {{"rope", "", {-16098, 13090, -112}, -94, true}, {"ledge", "", {-24319, 13943, -790}, 134, true}};
     for (const char* what : {"BP_GrapplePoint_C", "BP_Holds_C", "BP_GPE_Rope_C"}) {
@@ -2039,65 +2047,93 @@ bool find_spots(bool first)
     }
     spots = std::move(list);
     log().write("tr_spots", JsonObj().add("spots", static_cast<int64_t>(spots.size())));
-    say("TEST: ready. Press F9 for the first spot");
-    return true;
+    say("TEST: ready in a moment. Then F9 puts you at the first spot");
+    return false;
 }
 
 // F9: beside the next of them, then the camp, then the test ends (true). Home: back to the one before.
-bool to_next_spot(UObject* pawn, bool again)
+// Only what is near the hero is loaded, the ground too: the hero waits in the air over the spot until there is ground to stand on.
+size_t spot_next = 0, spot_going = 0;
+double spot_at = -1;                     // when the hero was put over it, -1: not on the way
+double spot_back[4]{};
+bool spot_have = false, spot_camp = false;
+
+void go_to_spot(UObject* pawn)
 {
-    static size_t next = 0;
-    static bool camp = false;
-    static double last[3]{}, last_yaw = 0;
-    static bool have = false;
-    if (again) {
-        const bool ok = have && !camp && game::teleport_pawn(pawn, last, last_yaw);
-        log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", "again").add("n", static_cast<int64_t>(next)));
-        return false;
-    }
-    if (camp) return true;
+    const Spot& s = spots[spot_going = spot_next++];
+    const double over[3] = {s.pos[0], s.pos[1], s.pos[2] + 400};
     game::passive_world_enemies();
-    while (next < spots.size()) {
-        const Spot& s = spots[next++];
-        const std::string n = " (" + std::to_string(next) + " of " + std::to_string(spots.size() + 1) + ")";
-        double g3[3] = {s.pos[0], s.pos[1], s.pos[2]}, yaw = s.yaw;
-        bool ok = s.exact;
-        // The ground closest to it, below rather than above.
-        for (int ring = 0; !ok && ring < 5; ++ring)
-            for (int i = 0; !ok && i < 12; ++i) {
-                const double a = i * 3.14159265358979 / 6, r = 200 + ring * 250;
-                const double want[3] = {s.pos[0] + r * std::cos(a), s.pos[1] + r * std::sin(a), s.pos[2] - 300};
-                if (!walkable(want, g3, 700)) continue;
-                g3[2] += 95;
-                yaw = std::atan2(s.pos[1] - g3[1], s.pos[0] - g3[0]) * 180.0 / 3.14159265358979;
-                ok = true;
-            }
-        if (!ok) {   // that part isn't loaded from here: put over it, F9 again asks for the ground there
-            const double over[3] = {s.pos[0], s.pos[1], s.pos[2] + 300};
-            static std::string tried;
-            if (tried != s.name) { tried = s.name; --next; game::set_movement_mode(pawn, 5); game::teleport_pawn(pawn, over, 0); log().write("tr_spot_key", JsonObj().add("ok", false).add("what", s.what).add("name", s.name).add("why", "loading it")); say("TEST: loading that place, press F9 again in 3 seconds"); return false; }
-            log().write("tr_spot_key", JsonObj().add("ok", false).add("what", s.what).add("name", s.name).add("why", "no ground near it"));
-            continue;
+    game::set_movement_mode(pawn, 5);
+    game::teleport_pawn(pawn, over, s.yaw);
+    spot_at = g.step_t;
+    say("TEST: going to the next spot, a few seconds");
+}
+
+bool spot_ground(const Spot& s, double out[3], double& yaw)
+{
+    yaw = s.yaw;
+    if (s.exact) { if (!walkable(s.pos, out, 400)) return false; out[2] += 95; return true; }
+    for (int ring = 0; ring < 6; ++ring)   // the ground closest to it, below rather than above
+        for (int i = 0; i < 12; ++i) {
+            const double a = i * 3.14159265358979 / 6, r = 150 + ring * 250;
+            const double want[3] = {s.pos[0] + r * std::cos(a), s.pos[1] + r * std::sin(a), s.pos[2] - 300};
+            if (!walkable(want, out, 700)) continue;
+            out[2] += 95;
+            yaw = std::atan2(s.pos[1] - out[1], s.pos[0] - out[0]) * 180.0 / 3.14159265358979;
+            return true;
         }
-        ok = game::teleport_pawn(pawn, g3, yaw);
-        game::set_movement_mode(pawn, 3);
-        std::copy(g3, g3 + 3, last);
-        last_yaw = yaw;
-        have = true;
-        ue::Call look(game::controller(), STR("SetControlRotation"));
-        if (look && look.param_size(STR("NewRotation")) == 24) { const double r[3] = {0, yaw, 0}; look.set_raw(STR("NewRotation"), r).invoke(); }
-        log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", s.what).add("name", s.name).add("x", std::round(g3[0])).add("y", std::round(g3[1])).add("z", std::round(g3[2])));
-        say(s.what == "rope" ? "TEST: a rope in front of you. Climb up, then wait for Gustave" + n
-            : s.what == "ledge" ? "TEST: a ledge in front of you. Pull yourself up, then jump around" + n
-            : s.what == "BP_GrapplePoint_C" ? "TEST: a grapple point near you. Use it, then wait for Gustave" + n
-            : s.what == "BP_Holds_C" ? "TEST: a wall to climb near you. Climb it, then wait for Gustave" + n
-                                     : "TEST: another rope. Climb it, then wait for Gustave" + n);
-        return false;
-    }
-    camp = true;
+    return false;
+}
+
+void to_camp()
+{
+    spot_camp = true;
     const bool ok = game::change_map(L"Level_Camp_Main", L"");
     log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", "camp"));
     say("TEST: the last one, the camp. Run and jump around, F9 ends the test");
+}
+
+void spot_tick(UObject* pawn)
+{
+    if (spot_at < 0 || g.step_t - spot_at < 2.5) return;
+    const Spot& s = spots[spot_going];
+    double g3[3]{}, yaw = 0;
+    if (!spot_ground(s, g3, yaw)) {
+        if (g.step_t - spot_at < 9) return;
+        log().write("tr_spot_key", JsonObj().add("ok", false).add("what", s.what).add("name", s.name).add("why", "no ground near it"));
+        if (spot_next < spots.size()) go_to_spot(pawn);
+        else { spot_at = -1; to_camp(); }
+        return;
+    }
+    spot_at = -1;
+    const bool ok = game::teleport_pawn(pawn, g3, yaw);
+    game::set_movement_mode(pawn, 3);
+    std::copy(g3, g3 + 3, spot_back);
+    spot_back[3] = yaw;
+    spot_have = true;
+    ue::Call look(game::controller(), STR("SetControlRotation"));
+    if (look && look.param_size(STR("NewRotation")) == 24) { const double r[3] = {0, yaw, 0}; look.set_raw(STR("NewRotation"), r).invoke(); }
+    log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", s.what).add("name", s.name).add("x", std::round(g3[0])).add("y", std::round(g3[1])).add("z", std::round(g3[2])));
+    const std::string n = " (" + std::to_string(spot_going + 1) + " of " + std::to_string(spots.size() + 1) + ")";
+    say(s.what == "rope" ? "TEST: a rope in front of you. Climb up, step aside and watch Gustave" + n
+        : s.what == "ledge" ? "TEST: a ledge ahead of you. Pull yourself up, then jump around" + n
+        : s.what == "BP_GrapplePoint_C" ? "TEST: a grapple point near you. Use it, step aside and watch Gustave" + n
+        : s.what == "BP_Holds_C" ? "TEST: a wall to climb near you. Climb it, step aside and watch Gustave" + n
+                                 : "TEST: another rope. Climb it, step aside and watch Gustave" + n);
+}
+
+bool to_next_spot(UObject* pawn, bool again)
+{
+    if (spot_at >= 0) return false;   // on the way
+    if (again) {
+        const bool ok = spot_have && !spot_camp && game::teleport_pawn(pawn, spot_back, spot_back[3]);
+        if (ok) game::set_movement_mode(pawn, 3);
+        log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", "again").add("n", static_cast<int64_t>(spot_next)));
+        return false;
+    }
+    if (spot_camp) return true;
+    if (spot_next < spots.size()) go_to_spot(pawn);
+    else to_camp();
     return false;
 }
 
@@ -2115,6 +2151,7 @@ void person_keys(bool first, const std::string& kind)
         was[i] = down;
     }
     UObject* pawn = game::explore_pawn();
+    if (kind == "spots" && pawn && !game::in_battle() && !game::map_change_in_progress()) spot_tick(pawn);
     if ((!first && !hit[0] && !hit[1]) || !pawn || game::in_battle() || game::map_change_in_progress()) return;
     double me[3]{};
     if (!game::location(pawn, me)) return;
