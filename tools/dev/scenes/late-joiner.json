@@ -1,0 +1,13 @@
+{"about": "Joins a new game, is 12 s late at the opening, pauses it for 8 s, agrees to a skip 6 s later, is 8 s late at the title and is through with it 6 s after the game",
+ "steps": [
+  {"wait": "new_game"},
+  {"wait": "reached", "scene": "MyFlowerP1", "after_s": 12, "do": "narrative"},
+  {"do": "reached", "scene": "MyFlowerP1"},
+  {"wait": "playing", "after_s": 6, "do": "pause"},
+  {"after_s": 8, "do": "resume"},
+  {"wait": "paused"},
+  {"wait": "skip", "after_s": 6, "do": "skip"},
+  {"wait": "reached", "scene": "PrologueTitle", "after_s": 8},
+  {"do": "reached", "scene": "PrologueTitle"},
+  {"wait": "over", "after_s": 6, "do": "over"}
+]}

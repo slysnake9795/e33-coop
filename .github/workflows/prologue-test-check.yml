@@ -5,6 +5,7 @@ on:
     paths:
       - "tools/dev/prologue-test.ps1"
       - "tools/dev/simulate-prologue-test.ps1"
+      - "tools/dev/scenes/**"
       - ".github/workflows/prologue-test-check.yml"
 
 permissions:

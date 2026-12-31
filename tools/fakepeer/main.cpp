@@ -1654,8 +1654,9 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
 // fakepeer scenes --connect ip:port | --port P   --script steps.json
 // Stands in for the other PC, as the joining player (--connect) or as the host (--port): loads late, pauses, skips, ends at another time. Its cutscene has a
 // clock of its own that does what the mod does: it starts once the game is there too, and waits when it is ahead (D49).
-// Steps, one after the other: {"wait":"new_game"|"reached"|"paused"|"playing"|"skip"|"over","scene":"..","after_s":5,"do":"new_game"|"narrative"|"reached"|"pause"|
+// Steps, one after the other: {"wait":"new_game"|"reached"|"paused"|"playing"|"skip"|"over"|"rejected","scene":"..","after_s":5,"do":"new_game"|"narrative"|"reached"|"pause"|
 // "resume"|"skip"|"over","scene":".."}. "wait" counts from the last step on; "reached" also counts if it was before.
+// "mod_version" in the script: the version it says it has (else the one of this build).
 int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
 {
     std::string err;
@@ -1679,7 +1680,7 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
         open(a.connect);
         proto::Hello h;
         h.game_build = 23765773;
-        h.mod_version = e33::version_name();
+        h.mod_version = script["mod_version"].as_string(e33::version_name());
         h.player_name = "Stand-in";
         h.instance_id = 0xFA4E;
         h.join = true;
@@ -1691,6 +1692,7 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
     std::map<std::string, double> seen;        // scenes of the game, and what it said since the last step
     std::string scene, theirs;                 // this player's cutscene, the game's
     double pos = 0, their_pos = -1, their_at = 0;
+    double game_ahead = 0, game_behind = 0;    // s, the most that the two pictures were apart
     bool paused = false, left = false;
     const double deadline = now_s() + a.timeout;
     while (now_s() < deadline && !left && at < steps.size()) {
@@ -1711,6 +1713,7 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
                 from = t_now;
             } else if (auto* w = std::get_if<proto::JoinWait>(&m)) { if (w->reason == "new_game") seen["new_game"] = t_now; }
             else if (std::get_if<proto::Bye>(&m)) left = true;
+            else if (std::get_if<proto::Reject>(&m)) seen["rejected"] = t_now;
             else if (auto* r = std::get_if<proto::Reached>(&m)) { if (r->player == game && r->what == proto::ReachedWhat::Scene) { theirs = r->scene; seen["reached " + r->scene] = t_now; } }
             else if (auto* k = std::get_if<proto::SceneSkip>(&m)) { if (k->player == game) seen["skip"] = t_now; }
             else if (auto* n = std::get_if<proto::NarrativeState>(&m)) { if (n->player == game && !n->active) { seen["over"] = t_now; theirs.clear(); } }
@@ -1719,6 +1722,7 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
                 their_pos = s->scene == scene ? s->t_ms / 1000.0 : -1;
                 their_at = t_now;
                 seen[s->paused ? "paused" : "playing"] = t_now;
+                if (their_pos >= 0) { game_ahead = std::max(game_ahead, their_pos - pos); game_behind = std::max(game_behind, pos - their_pos); }
             }
         }
         // The cutscene here
@@ -1753,6 +1757,8 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     const bool ok = at >= steps.size() && !invalid;
+    log.write("done", JsonObj().add("ok", ok).add("steps", static_cast<int64_t>(at)).add("of", static_cast<int64_t>(steps.size())).add("invalid", invalid)
+                          .add("game_ahead_s", game_ahead).add("game_behind_s", game_behind));
     const double stay = now_s() + a.end_after;
     while (link && now_s() < stay) {   // the last messages arrive
         net::Datagram d;
@@ -1760,7 +1766,6 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
         link->update(now_s());
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    log.write("done", JsonObj().add("ok", ok).add("steps", static_cast<int64_t>(at)).add("of", static_cast<int64_t>(steps.size())).add("invalid", invalid));
     return ok ? 0 : 1;
 }
 

@@ -1,0 +1,13 @@
+{"about": "Hosts a new game, is at the opening first, pauses it for 8 s, wants to skip it before the game does, and is through with the title first",
+ "steps": [
+  {"after_s": 10, "do": "new_game"},
+  {"after_s": 1, "do": "narrative"},
+  {"after_s": 1, "do": "reached", "scene": "MyFlowerP1"},
+  {"wait": "reached", "scene": "MyFlowerP1"},
+  {"wait": "playing", "after_s": 6, "do": "pause"},
+  {"after_s": 8, "do": "resume"},
+  {"wait": "paused", "do": "skip"},
+  {"wait": "reached", "scene": "PrologueTitle"},
+  {"do": "reached", "scene": "PrologueTitle"},
+  {"after_s": 5, "do": "over"}
+]}

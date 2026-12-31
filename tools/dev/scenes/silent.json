@@ -1,0 +1,6 @@
+{"about": "Joins a new game and is in the opening, but never says where, like an older build",
+ "steps": [
+  {"wait": "new_game"},
+  {"wait": "reached", "scene": "MyFlowerP1", "do": "narrative"},
+  {"after_s": 60}
+]}

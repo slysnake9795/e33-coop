@@ -85,7 +85,11 @@ std::vector<uint8_t> missing_at_scene()
             if (std::find(s.scenes_seen.begin(), s.scenes_seen.end(), it->second.scene) == s.scenes_seen.end()) continue;
         }
         // The opening: they are in it and don't say where. Something is wrong there, and nobody sits in front of a black picture for that.
-        if (const auto it = s.remote_narr_since.find(p); s.intro && s.remote_narr[p] && it != s.remote_narr_since.end() && s.now - std::max(it->second, s.gate_since) > kSilent) continue;
+        if (s.intro && s.remote_narr[p]) {
+            double heard = std::max(s.gate_since, s.remote_narr_since[p]);
+            if (const auto it = s.scene_place.find(p); it != s.scene_place.end()) heard = std::max(heard, it->second.at);
+            if (s.now - heard > kSilent) continue;
+        }
         if (s.intro || coming(p, s.gate_since)) out.push_back(p);
     }
     return out;
