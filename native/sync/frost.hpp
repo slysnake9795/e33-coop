@@ -12,6 +12,8 @@ namespace e33::frost {
 
 void init(HookBus& bus);   // after armor
 void tick();               // the line on screen
+bool turn_missed();        // the turn that runs is that of a frozen one: nobody acts in it, also not in the moment until the next one begins
+void test_freeze(RC::Unreal::UObject* character);   // test only: gives it just the frost that freezes it
 
 // For the comparison between the PCs. Part of hero_skills::shared_fields and set_shared, same rules as there.
 std::vector<std::pair<std::string, int64_t>> shared_fields(RC::Unreal::UObject* character);

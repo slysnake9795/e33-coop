@@ -47,6 +47,7 @@ struct Fight {
     int number = 0;                     // turns begun, counted here
     std::map<UObject*, Unit> units;     // by stats, only those that had anything
     int actor = -1;                     // spot of the hero whose skill runs
+    int missed = -1;                    // turn (number) that a frozen one misses
 };
 Fight g;
 
@@ -287,12 +288,27 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
     if (!stats || (!s.any() && !g.units.count(stats))) return;
     Unit& u = unit(stats);
     s.begun = character == game::current_character() && !countering() && (s.frozen > 0 || s.after > 0);
+    if (s.begun && s.frozen > 0) g.missed = g.number;
     if (const int step = value("Coop.FrostStep")) u.step = step / 100.0;
     u.s = s;
     put_speed(stats, u);
     put_skip(stats, u);
     tell("frost_from_host", character, u);
     show_order();
+}
+
+bool turn_missed() { return g.missed >= 0 && g.missed == g.number && ready(); }
+
+void test_freeze(UObject* character)
+{
+    UObject* stats = game::stats(character);
+    if (!stats || !on() || game::is_dead_fast(character)) return;
+    Unit& u = unit(stats);
+    if (u.s.frozen) return;
+    u.s = {};
+    u.s.frost = needed(numbers(), u.own, u.step);
+    tell("frost_test", character, u);
+    changed(stats, character, u);
 }
 
 void tick()
@@ -331,6 +347,7 @@ void init(HookBus& bus)
         const auto it = g.units.find(game::stats(ctx.Context));
         if (it == g.units.end()) return;
         turn_begins(it->second.s);
+        if (it->second.s.frozen > 0) g.missed = g.number;
         if (it->second.s.begun) tell("frost_turn", ctx.Context, it->second);
     });
     bus.pre(fn(game::path::BattleChar, L"OnTurnEnded"), [](HookCtx& ctx, UFunction*) {
@@ -341,6 +358,7 @@ void init(HookBus& bus)
     });
     bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
         g.actor = -1;
+        if (turn_missed()) log().write("frost_acted", JsonObj(), turn());   // should never be
         UObject* cur = game::current_character();
         if (on() && cur && game::is_player(cur) && ue::get_int(game::battle_manager(), STR("SelectedAction")) == game::ActSkill) g.actor = game::spot(cur);
     });
