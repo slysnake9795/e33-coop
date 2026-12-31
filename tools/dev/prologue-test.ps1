@@ -52,20 +52,21 @@ New-Item -ItemType Directory -Force $batch, $safe | Out-Null
 $was = $null
 $back = $false
 $savesOk = $false
+$good = $false
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
     $dir = Join-Path $batch "opening"
     New-Item -ItemType Directory -Force $dir | Out-Null
     $sc = [ordered]@{ name = "prologue_opening"; new_game = $true; wait_players = 0; timeout_s = $TimeoutSec; actions = @(@{ type = "attack" }); defense = @("fail")
-        launch_args = @("-e33updates=off"); explore = @(@{ do = "scene_check" }, @{ do = "end" }) }
+        launch_args = @("-e33role=host", "-e33port=7777", "-e33updates=off"); explore = @(@{ do = "scene_check"; timeout = 90 }, @{ do = "end" }) }
     $scenario = Join-Path $dir "scenario.json"
     [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 8))
     Copy-Item $Saves (Join-Path $safe "saves") -Recurse   # before the game starts
     $was = Get-Files (Join-Path $safe "saves")
     Write-Host "The game starts, begins a new game and closes by itself. Hands off for about 3 minutes."
     $t0 = Get-Date
-    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33role=host" "-e33port=7777" "-e33test=$scenario" "-e33run=$dir"
+    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
     $game = $null
     while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
@@ -84,7 +85,8 @@ try {
     if (-not $log) { throw "the mod wrote no log" }
     $looks = @{}
     foreach ($l in @(Select-String -Path $log.FullName -Pattern '"ev":"tr_scene_check"' | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") })) { $d = ($l | ConvertFrom-Json).data; $looks[$d.what] = $d }
-    function Say($ok, $text) { Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    function Say($ok, $text) { $line = "$(if ($ok) { 'OK ' } else { $script:good = $false; 'BAD' }) $text"; Write-Host "   $line"; Add-Content (Join-Path $batch "results.txt") $line }
+    $good = $true
     Say ($looks.Count -eq 6) "the test went through to its end: $($looks.Count) of 6 looks"
     Say ($looks.running.moved_s -gt 2) "the opening plays: $($looks.running.moved_s) s in 4 s"
     Say ($looks.game_paused -and $looks.game_paused.moved_s -ge 0 -and $looks.game_paused.moved_s -lt 0.3 -and $looks.game_paused.playing) "it stands still while the game waits: $($looks.game_paused.moved_s) s"
@@ -92,6 +94,7 @@ try {
     Say ($looks.skip_refused.playing) "a skip is refused while the other player watches"
     Say ($looks.skip_allowed -and -not $looks.skip_allowed.playing) "a skip works when both want it"
 } catch {
+    $good = $false
     Write-Host "BAD the script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")
 } finally {
@@ -122,4 +125,5 @@ for ($i = 1; $i -le 10; $i++) {
 }
 Write-Host "Done, send me this file: $zip"
 Write-Host "Your normal build is back and your saves are as they were: $($back -and $savesOk)"
-Write-Host ($back -and $savesOk)
+Write-Host "Everything OK (False here: send the zip all the same): $($back -and $savesOk -and $good)"
+Write-Host ($back -and $savesOk -and $good)

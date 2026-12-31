@@ -13,7 +13,7 @@ $fake = Join-Path $root "fake-steam.ps1"
 $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33test=", ""
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
-if (-not $sc.new_game -or $sc.explore[0].do -ne "scene_check") { throw "scenario" }
+if (-not $sc.new_game -or $sc.explore[0].do -ne "scene_check" -or $sc.launch_args -notcontains "-e33role=host") { throw "scenario" }
 Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
 $l = @('{"ev":"coop_sequence_started","data":{}}')
 foreach ($w in @("running", 4, "true"), @("game_paused", 0, "true"), @("running_again", 3.9, "true"), @("skip_menu", 0, "true"), @("skip_refused", 0, "true"), @("skip_allowed", 0, "false")) {
