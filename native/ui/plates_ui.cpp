@@ -9,7 +9,6 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <map>
 #include <vector>
 
@@ -36,7 +35,8 @@ namespace {
 constexpr double kUnit = 1.17;                                 // one unit of the drawing (assets/plates/draw.js)
 constexpr double kTileW = 36 * kUnit, kTileH = 48 * kUnit;     // a picture; the plate itself is 24 x 36 at (6, 5) in it
 constexpr double kStep = 28 * kUnit;                           // from one plate to the next
-constexpr double kBarEnd = 349, kBarY = 75, kGap = 20;         // the bar's right end from the middle of the screen, and its height (measured on pictures of the game)
+constexpr double kBarEnd = 349, kBarY = 75, kGap = 20;         // the bar's right end from the middle of the screen, and its height (measured on pictures of the game: its widget is in the battle screen's
+                                                               // BossOverheadBox, whose own size says nothing about it)
 constexpr double kFall = 0.75;                                 // seconds
 constexpr double kCardMax = 90;                                // the card closes by itself, so that nobody is ever stuck
 
@@ -51,15 +51,13 @@ struct Shown {
     double fell_at = -10;
     std::string built;        // what the canvas shows now
     bool hud = false;         // the game shows its displays
-    bool looked = false;      // for the bar
-    double end = kBarEnd, y = kBarY;
 };
 Shown g;
 
 struct Card { bool open = false, closing = false, keys_up = false; double since = 0, ready_at = -1; uint64_t done_for = 0; };
 Card g_card;
 
-bool enabled() { return cmdline::arg(L"e33platesui") == L"1"; }
+bool enabled() { return cmdline::arg(L"e33platesui") != L"0"; }
 
 std::filesystem::path file(const wchar_t* name) { return cmdline::mod_dir_path() / L"plates" / (std::wstring(name) + L".png"); }
 
@@ -114,50 +112,6 @@ UObject* put(UObject* canvas, UObject* w, double x, double y, double width, doub
 
 bool size_of(UObject* w, Vec& size) { return geometry_call(L"GetLocalSize", geometry(w), nullptr, {}, size) && size.x > 100 && size.y > 100; }
 
-// --- The bar --------------------------------------------------------------------------------------
-
-// Its widget's name isn't known yet. It is looked for once per fight by its place: near the top, in the middle, long and flat. Not found: the measured place.
-void walk(UObject* w, int depth, int& seen, const std::function<bool(UObject*, int)>& look)
-{
-    if (!w || depth > 24 || ++seen > 4000 || !look(w, depth)) return;
-    if (UObject* tree = ue::get_object(w, L"WidgetTree")) walk(ue::get_object(tree, L"RootWidget"), depth + 1, seen, look);
-    for (UObject* slot : ue::get_object_array(w, L"Slots")) walk(ue::get_object(slot, L"Content"), depth + 1, seen, look);
-}
-
-void find_bar(UObject* screen, UObject* canvas, double middle)
-{
-    g.looked = true;
-    g.end = kBarEnd;
-    g.y = kBarY;
-    int seen = 0, told = 0;
-    double best = 1e9;
-    std::string name;
-    const bool tell = cmdline::test_mode();
-    walk(canvas, 0, seen, [&](UObject* w, int depth) {
-        const std::string n = ue::short_name(w);
-        if (n.rfind("E33Coop_", 0) == 0) return false;
-        Vec at, size;
-        if (depth == 0 || !place_in(canvas, w, at, size)) return true;
-        const double right = at.x + size.x - middle, left = middle - at.x;
-        const bool top = at.y >= 0 && at.y + size.y < 260;
-        if (tell && top && size.x < 1500 && told < 120) {
-            ++told;
-            log().write("plates_hud_map", JsonObj().add("name", n).add("class", ue::short_name(w->GetClassPrivate())).add("depth", depth).add("x", at.x - middle).add("y", at.y).add("w", size.x).add("h", size.y).add("visible", visible(w)));
-        }
-        const double y = at.y + size.y / 2;
-        const double off = std::abs(right - kBarEnd) + std::abs(left - kBarEnd) + 2 * std::abs(y - kBarY);
-        if (size.y < 60 && std::abs(right - left) < 16 && std::abs(right - kBarEnd) < 40 && std::abs(y - kBarY) < 25 && off < best && visible(w)) {
-            best = off;
-            name = n;
-            g.end = right;
-            g.y = y;
-        }
-        return true;
-    });
-    log().write("plates_bar", JsonObj().add("screen", ue::short_name(screen->GetClassPrivate())).add("found", !name.empty()).add("name", name).add("end", g.end).add("y", g.y).add("middle", middle).add("widgets", seen));
-    ++g_counts[name.empty() ? "bar_guessed" : "bar_found"];
-}
-
 // --- The plates -----------------------------------------------------------------------------------
 
 void remove_ours(UObject* canvas, const char* prefix)
@@ -185,7 +139,7 @@ void build(UObject* screen, UObject* canvas, double middle)
     }
     call_int(all, L"SetVisibility", L"InVisibility", kHitTestInvisible);
     // The first plate's own left edge comes kGap behind the bar, its middle at the bar's height.
-    if (!put(canvas, all, middle + g.end + kGap - 6 * kUnit, g.y - 23 * kUnit, kStep * g.start + kTileW, kTileH + 200)) return;
+    if (!put(canvas, all, middle + kBarEnd + kGap - 6 * kUnit, kBarY - 23 * kUnit, kStep * g.start + kTileW, kTileH + 200)) return;
     ++g_counts["plates_built"];
     log().write("plates_ui", JsonObj().add("start", g.start).add("left", g.left).add("broken", g.broken).add("falling", g.falling).add("pictures", static_cast<int64_t>(std::count_if(textures.begin(), textures.end(), [](const auto& t) { return t.second != nullptr; }))).add("wanted", static_cast<int64_t>(textures.size())));
 }
@@ -344,7 +298,6 @@ void tick(double dt)
     // Hidden while the game hides its own displays (scenes, attacks), like the tags over the portraits.
     const bool hud = visible(ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits"));
     g.hud = hud;
-    if (hud && !g.looked) find_bar(screen, canvas, size.x / 2);
     if (v.start != g.start || v.left != g.left || v.broken != g.broken) {
         const int lost = g.left > v.left && v.start > 0 ? g.left - v.left : 0;
         if (lost) { g.falling = lost; g.fell_at = g_now; }
@@ -355,7 +308,7 @@ void tick(double dt)
     }
     if (g.falling && !hud) g.fell_at = g_now;   // it falls when it can be seen
     if (g.falling && g_now - g.fell_at > kFall) g.falling = 0;
-    const std::string want = !hud || !g.looked ? "" : std::to_string(g.start) + "/" + std::to_string(g.left) + (g.broken ? "b" : "") + "-" + std::to_string(g.falling);
+    const std::string want = !hud ? "" : std::to_string(g.start) + "/" + std::to_string(g.left) + (g.broken ? "b" : "") + "-" + std::to_string(g.falling);
     if (want != g.built) {
         if (want.empty()) remove_ours(canvas, "E33Coop_Plates_");
         else build(screen, canvas, size.x / 2);

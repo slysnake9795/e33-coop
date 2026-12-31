@@ -90,7 +90,7 @@ function New-Scenario($stage) {
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1")
         return $sc
     }
-    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{ stance = 3; parries = 10; statuses = @(, @{ unit = "E0"; buff = "Marked"; source = "H0"; stacks = 1; turns = 3 }) }, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }, @{}) }   # second turn: Percee can cash in its parries, in the fifth it can't. Third and sixth turn: Eveque's yellow bar is full, and Fleuret Fury, which takes no plate by itself, breaks it
+    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{ "break" = 0 }, @{ stance = 3; parries = 10; statuses = @(, @{ unit = "E0"; buff = "Marked"; source = "H0"; stacks = 1; turns = 3 }) }, @{}, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }) }   # second turn: Percee can cash in its parries, in the fifth it can't. First, fourth and seventh turn (the fight can be over after four: Percee's hit has no limit): Eveque's yellow bar is full, and Fleuret Fury, which takes no plate by itself, breaks it
     $sc.target_hero = "Maelle"; $sc.full_charge = @(3)   # for Gustave's second Overcharge
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 840; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
@@ -102,7 +102,7 @@ function New-Scenario($stage) {
 }
 $defPlan = @(@("parry"), @("parry"), @("fail"), @("dodge", "fail"))   # Maelle is the target on every second enemy turn: they parry everything on half of those
 $acts = @((Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "PerfectBreak_Gustave"), (Skill "Lune" "IceGust"), (Skill "Lune" "Immolation"), (Skill "Lune" "RockSlide"),
-          (Skill "Maelle" "Spark"), (Skill "Maelle" "Percee"), (Skill "Maelle" "FleuretFury"), (Skill "Sciel" "Foretelling2"), (Skill "Sciel" "GrimPrediction"))
+          (Skill "Maelle" "FleuretFury"), (Skill "Maelle" "Percee"), (Skill "Maelle" "Spark"), (Skill "Sciel" "Foretelling2"), (Skill "Sciel" "GrimPrediction"))
 
 # What the logs say about plates and armor.
 function Show-Armor($ev, $stage) {
@@ -148,8 +148,6 @@ function Show-Pictures($ev, $stage) {
     $fail = @(& $ev '"ev":"plates_picture_error"'); if ($fail) { Write-Host "      $($fail[0].data | ConvertTo-Json -Compress)" }
     $fell = @($made | Where-Object { $_.data.falling -gt 0 }); $open = @($made | Where-Object { $_.data.broken })
     Say (($fell.Count -and $open.Count) -or $stage -eq "play") "seen falling off: $($fell.Count) times, hanging loose during a Break: $($open.Count) times"
-    $bar = @(& $ev '"ev":"plates_bar"') | Select-Object -First 1
-    if ($bar) { Write-Host "   health bar of the boss: $(if ($bar.data.found) { "found, $($bar.data.name)" } else { 'not found, plates at the measured place' }), end $([math]::Round($bar.data.end)), height $([math]::Round($bar.data.y))" }
     $card = @(& $ev '"ev":"plates_card"'); $shown = @($card | Where-Object { $_.data.open }); $closed = @($card | Where-Object { -not $_.data.open })
     Say ($shown.Count -eq 1 -and $closed.Count -eq 1) "card about plates: shown $($shown.Count) times, closed by $(@($closed | ForEach-Object { "$($_.data.why) after $([math]::Round($_.data.after_s)) s" }) -join ', ')"
     Say (@(& $ev '"ev":"coop_pause_local"' | Where-Object { $_.data.paused -and $_.data.in_battle }).Count) "the fight waited while the card was open"

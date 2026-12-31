@@ -1,5 +1,5 @@
 // The plates of an enemy as pictures behind the end of its health bar, and the one card that explains them (Dan, 2026-12-31).
-// Off until it is proven in the game: launch option -e33platesui=1. The line of text at the top of the screen (armor.cpp) is there either way.
+// On by default since the test of 2026-12-31 (build 158); launch option -e33platesui=0 turns both off. The line of text at the top of the screen (armor.cpp) is there either way.
 #pragma once
 
 #include <string>

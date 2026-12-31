@@ -811,7 +811,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
   but only when it cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
   Of the starting skills only Overcharge can Break (the game's own texts), so with Gustave down a new team takes no plates off until someone learns a skill that can:
   Rockslide, Mayhem with four Stains, Fleuret Fury, Payback, Revenge, or Sciel's Shadow Drop, Doom and Final Path.
-- Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap. Defense is taken
+- Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
   out of physical hits and counts for all the others.
 - Switches in the host's `balance.txt`, read when the game starts and sent with each fight: `plates SM_Boss_Eveque = 0` (no plates), `hero_armor off` (heroes as in the
   game), `broken = 0, 25` (no extra physical damage on a broken enemy), `armor off` (all three).
@@ -891,5 +891,6 @@ shields, which are silver and sit on the bar. A lost plate cracks in two and fal
 The pictures are drawn by `assets/plates/draw.js`, shipped in the mod's folder (`plates`) and read by the game's `ImportFileAsTexture2D`. If that fails, plain boxes.
 **The card**: once per playthrough, on the first turn against the first enemy with plates, on both PCs. The fight waits until everybody has closed it (Space, Enter,
 or by itself after 90 s). `plates_card.txt` in the mod's folder keeps the team's level at that time; a fight at a lower level belongs to a new playthrough.
-**Off** until it is proven in the game: `-e33platesui=1` turns it on. **Open**: the name of the bar's widget. It is looked for by its place, else the place
-measured on pictures of the game is used; a test launch lists what is up there (`plates_hud_map`).
+**Seen in the game** (build 158, one PC, Dan's hands and both sides with a stand-in): the pictures load, plates fall and hang loose, they sit right behind the bar,
+the card holds the fight and closes with Space. On by default since then; `-e33platesui=0` turns both off. The bar is in the battle screen's `BossOverheadBox`
+(a DynamicEntryBox, 500 wide, while the bar is drawn 698 wide), so the measured place stays.

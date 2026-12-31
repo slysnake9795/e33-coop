@@ -196,7 +196,8 @@ void hit_on_hero(Blow& b, UObject* hero, UObject* attacker_stats, double straigh
     b.attack = stat(attacker_stats, kAttackStat);
     b.defense = stat(b.target, kDefenseStat);
     b.power = b.attack * b.had * ue::get_double(b.builder, STR("AttackPowerMultiplier"), 1);
-    b.times = without_defense(b.attack, b.defense) * armor_lets_through(numbers(), it == g.armor.end() ? 0 : it->second, b.power);
+    // Armor counts in place of Defense, but never makes a hit worse than in the game: in the first test it did by a fifth, with early pictos.
+    b.times = physical_hit(numbers(), it == g.armor.end() ? 0 : it->second, b.power, b.attack, b.defense);
     b.armored = true;
 }
 

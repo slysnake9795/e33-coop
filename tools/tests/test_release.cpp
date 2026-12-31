@@ -360,6 +360,9 @@ void test_pictos()
 
 void test_plates_card()
 {
+    const e33::armor::Numbers n;   // hits of the first test: a heavy one, a light one
+    CHECK(e33::armor::physical_hit(n, 12, 181.5, 121, 25) == 1 && e33::armor::physical_hit(n, 0, 50, 100, 10) == 1);
+    CHECK(e33::armor::physical_hit(n, 12, 60.5, 121, 25) < 0.95 && e33::armor::physical_hit(n, 12, 60.5, 121, 25) > 0.94);
     using e33::plates_card::new_playthrough;
     CHECK(!new_playthrough(0, 1) && !new_playthrough(5, 5) && !new_playthrough(5, 6) && new_playthrough(5, 1) && !new_playthrough(5, 0));
 }

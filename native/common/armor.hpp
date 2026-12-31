@@ -68,6 +68,12 @@ inline double without_defense(double attack, double defense)
     return attack > 0 && defense > 0 ? (attack + 2 * defense) / attack : 1;
 }
 
+// A physical hit on a hero against the same hit in the game: armor or Defense, whichever holds back more.
+inline double physical_hit(const Numbers& n, double armor, double power, double attack, double defense)
+{
+    return std::min(1.0, without_defense(attack, defense) * armor_lets_through(n, armor, power));
+}
+
 // What takes plates off, by the game's name of the skill, or "counter:<hero>" for that hero's counterattack. more: when the skill has what it is built around:
 // Overcharge with full charges, a skill of Maelle's that spends parries, a skill of Lune's that spends the Stain it asks for, a skill of Sciel's on an enemy with Foretell. Once per use, however many hits.
 struct Breaks { int plates = 0, more = 0; };
