@@ -17,6 +17,7 @@ param(
     [int]$Seed = 1234,
     [int]$MaxTurns = 150,
     [int]$PictureEvery = 45,
+    [int]$SettleSec = 8,       # after each launch, for Steam to notice that the game has closed
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -219,7 +220,7 @@ try {
             if (((Get-Date) - $shot).TotalSeconds -ge $PictureEvery) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
-        Start-Sleep 8   # let Steam notice that the game has closed
+        Start-Sleep $SettleSec
         if (-not (Test-Path $res)) {
             $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
             $dmp | ForEach-Object { Copy-Item $_.FullName $dir }

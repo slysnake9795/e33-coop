@@ -19,9 +19,3 @@ jobs:
       - name: Play it through without the game (PowerShell 5.1)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\dev\simulate-data-test.ps1; exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: data-test-simulation
-          path: ${{ runner.temp }}/sim/**/*.json*
-          retention-days: 3

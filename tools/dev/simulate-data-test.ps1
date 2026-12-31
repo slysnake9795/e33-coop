@@ -23,7 +23,7 @@ if ($sc.encounter) {
 Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"battle ended"}'
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
 '@ | Set-Content $fake
-$common = @{ Build = $build; Win64 = $win64; Saves = $saves; SteamExe = $fake }
+$common = @{ Build = $build; Win64 = $win64; Saves = $saves; SteamExe = $fake; SettleSec = 1 }
 $test = Join-Path $PSScriptRoot "data-test.ps1"
 $bad = 0
 function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'BAD' }) $text"; if (-not $ok) { $script:bad++ } }
@@ -40,6 +40,7 @@ try {
     Check ((Count $work) -eq 28) "all launches played: $(Count $work) of 28"
     Check (& $installed) "installed build back"
     $run = @(Get-ChildItem $work -Directory)[0].FullName
+    foreach ($s in Get-ChildItem $run -Recurse -Filter scenario.json) { Write-Host "SCENARIO $($s.Directory.Name) $(Get-Content $s.FullName -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 12 -Compress)" }
     Remove-Item (Join-Path $run "lampmaster-strong\result.json")
     $old = (Get-Item (Join-Path $run "goblu-weak\result.json")).LastWriteTime
     & $test @common -Work $work -Resume $run
