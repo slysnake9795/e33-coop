@@ -53,7 +53,9 @@ void begin_turn_common(UObject* actor)
     // alive : les cibles au hasard sont tirées parmi les héros vivants d'ici, donc un mort d'un seul côté change la cible.
     std::string alive;
     for (UObject* h : game::players()) if (!game::is_dead_fast(h)) alive += (alive.empty() ? "" : ",") + std::to_string(game::spot(h));
-    log().write("coop_turn_begin", JsonObj().add("battle", s.battle.id).add("actor_kind", static_cast<int>(s.battle.turn_actor.kind))
+    std::string owners;
+    for (auto& [spot, player] : s.battle.owner_by_spot) owners += (owners.empty() ? "" : ",") + std::to_string(spot) + "=" + std::to_string(player);
+    log().write("coop_turn_begin", JsonObj().add("owners", owners).add("battle", s.battle.id).add("actor_kind", static_cast<int>(s.battle.turn_actor.kind))
                                        .add("actor_spot", static_cast<int>(s.battle.turn_actor.spot)).add("actor", game::char_class(actor))
                                        .raw("alive", "[" + alive + "]"), s.battle.turn);
     trace_enemy_state();

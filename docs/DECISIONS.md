@@ -746,7 +746,7 @@ learned on that hero stayed learned on that PC (`LoadCharacterState` doesn't tak
    the other player's heroes on it are pale, switched off, and their clicks aren't answered. The same goes for any other page that shows what something
    costs and has a card with a button per hero, in case the game has more of them later on. Other pages with a choice of heroes (who fights a merchant, whom to talk to) stay open. `menu_lock_page` lists every
    page with hero cards that was seen, locked or not.
-2. Heroes are given out in one place, the mod's own menu (`native/ui/hero_menu.cpp`, **F5**, outside fights, with the game's menus closed): arrow keys for the
+2. Heroes are given out in one place, the mod's own menu (`native/ui/hero_menu.cpp`, **F5**, since D54 also in fights, with the game's menus closed): arrow keys for the
    host, the other player can only look. F6 is gone, and the Coop panel in the pause menu only shows who has whom. So the
    scenarios `p6_panel*`, which used those rows, are deleted.
 
@@ -917,3 +917,16 @@ for the real place. The mod doesn't move them; it opens their angle for a fourth
 fight, real ones too, the log says when scenery stood between the camera and the attacker or half of the heroes (`fight_camera`, `fight_camera_sum`,
 `camera_watch.cpp`). Only if that shows it in real arenas: move the blocked camera forward, past the scenery.
 **Open**: neither has run in the game yet. Rocks without a collision shape for visibility would not be noticed.
+
+## D54 — Heroes change hands during a fight (2026-12-31, Dan's question about the first fight with a second hero)
+
+**Before** (build 161): F5 was closed in fights, and a hero who came in with a fight was the host's until its end.
+**Decision**:
+1. A hero in the fight who isn't in the team yet goes to the player with the fewest heroes in it, from the fight's start or from the turn after joining it (`fight_owner`).
+   What `heroes.txt` says from an older game counts only if it leaves nobody without a hero.
+2. F5 opens in fights too and shows who fights. A change counts **from the next turn on**, on both PCs: `Owners.from_turn` goes out before that turn's `TurnStart`, and
+   `begin_turn_common` applies it. So whoever plays or defends the running turn goes on with it. The arrow keys aren't taken away from the game there.
+3. If somebody fights who isn't in the host's team, the second PC gets the list of who fights (`coop_battle_party_more`).
+
+**Test**: `tools/dev/hero-fight-test.ps1` (one PC, three launches by itself), also tries `SM_EvequeLuneScript*1` to see when Lune comes in. `coop_turn_begin` logs each turn's owners.
+**Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet.
