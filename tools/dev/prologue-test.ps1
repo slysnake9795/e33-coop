@@ -1,12 +1,11 @@
-# Can a second player be Maelle, or Sophie, in the prologue? Asks the game itself, on one PC, nothing to press (about 3 minutes, two launches).
+# Cutscenes for two, what the game itself does (D49), on one PC, nothing to press (about 3 minutes, one launch).
 #   powershell -ExecutionPolicy Bypass -File prologue-test.ps1 -Build "...\build-NN"
-# Uses a copy of the newest save, which has to be from the prologue (the city of Lumiere). Each launch takes one of the two: who stands around, does the
-# game know the hero, does the player's body turn into them and walk, and does the game make a body for them beside Gustave, for the other PC.
+# Starts a new game that saves nothing. In its opening: does the cutscene stand still while the game is paused, does it go on afterwards, is a skip
+# refused while the other player still watches, and does it work once both want it.
 # The saves and the installed build are put back at the end, also after an error or Ctrl+C.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
-    [string]$Heroes = "Maelle,Sophie",
-    [int]$TimeoutSec = 240,
+    [int]$TimeoutSec = 300,
     [string]$Win64 = "",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -46,74 +45,52 @@ function Save-Picture($dir) {
     } catch { }   # the game is closing or loading: no picture this time
 }
 $Saves = (Get-Item $Saves).FullName.TrimEnd('\', '/')
-$mine = Get-ChildItem $Saves -Recurse -File -Filter "EXPEDITION_*.sav" | Where-Object { $_.BaseName -match '^EXPEDITION_\d+$' -and $_.FullName -notmatch 'e33coop|saves-backup' } |
-    Sort-Object LastWriteTime | Select-Object -Last 1
-if (-not $mine) { Stop-Here "no save of yours found in $Saves" }
-Write-Host "Using a copy of your newest save, $($mine.BaseName) from $($mine.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))."
-
 $name = (Get-Date -Format "yyyyMMdd-HHmmss") + "-prologue"
 $batch = Join-Path $Work $name
 $safe = Join-Path $Work "$name-saves"   # not in the zip
 New-Item -ItemType Directory -Force $batch, $safe | Out-Null
-$world = Join-Path $safe "world.sav"
-Copy-Item $mine.FullName $world
 $was = $null
 $back = $false
 $savesOk = $false
-function Step($op, $more = @{}) { $h = @{ do = "hero_walk"; op = $op }; foreach ($k in $more.Keys) { $h[$k] = $more[$k] }; $h }
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
-    foreach ($hero in $Heroes.Split(",")) {
-        $dir = Join-Path $batch $hero
-        New-Item -ItemType Directory -Force $dir | Out-Null
-        $walk = @{ do = "move"; dir = @(1, 0); s = 3 }
-        $steps = @(@{ do = "wait_world"; s = 3; timeout = 150 }, (Step "people" @{ why = "start" }), (Step "add" @{ hero = $hero }), (Step "watch" @{ s = 1 }),
-            (Step "as" @{ hero = $hero }), (Step "watch" @{ s = 4 }), $walk, (Step "people" @{ why = "as" }),
-            (Step "as" @{ hero = "Frey" }), (Step "watch" @{ s = 2 }), (Step "team" @{ heroes = "Frey,$hero" }), (Step "watch" @{ s = 4 }),
-            (Step "body" @{ hero = $hero }), (Step "watch" @{ s = 4 }), (Step "people" @{ why = "beside" }), @{ do = "end" })
-        $sc = [ordered]@{ name = "prologue_$hero"; save = "e33coop-test/PROLOGUE"; timeout_s = $TimeoutSec; actions = @(@{ type = "attack" }); defense = @("fail")
-            launch_args = @("-e33updates=off"); explore = $steps }
-        $scenario = Join-Path $dir "scenario.json"
-        [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 8))
-        if (-not $was) {
-            Copy-Item $Saves (Join-Path $safe "saves") -Recurse   # before the game starts; the first launch's save is a copy, autosave is off in tests
-            $was = Get-Files (Join-Path $safe "saves")
-        }
-        $test = Join-Path $Saves "e33coop-test"
-        New-Item -ItemType Directory -Force $test | Out-Null
-        Copy-Item $world (Join-Path $test "PROLOGUE.sav") -Force
-        Write-Host "Launch '$hero'. It loads and plays by itself, hands off for about a minute and a half."
-        $t0 = Get-Date
-        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
-        $game = $null
-        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-        if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
-        $log = $null; $ready = $false
-        while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 60) {
-            Start-Sleep 2
-            if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
-            if ($log -and -not $ready) { try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"fl_people"' -Quiet } catch { } }
-            if ($ready) { Save-Picture $dir }
-            if (Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }) { Start-Sleep 5; break }
-        }
-        if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "BAD still open (crash or timeout), closing it"; Stop-Process -Name $proc -Force }
-        Start-Sleep 6   # let Steam notice
-        Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 } | ForEach-Object { Copy-Item $_.FullName $dir; Write-Host "BAD the game crashed, crash file copied" }
+    $dir = Join-Path $batch "opening"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $sc = [ordered]@{ name = "prologue_opening"; new_game = $true; wait_players = 0; timeout_s = $TimeoutSec; actions = @(@{ type = "attack" }); defense = @("fail")
+        launch_args = @("-e33updates=off"); explore = @(@{ do = "scene_check" }, @{ do = "end" }) }
+    $scenario = Join-Path $dir "scenario.json"
+    [IO.File]::WriteAllText($scenario, ($sc | ConvertTo-Json -Depth 8))
+    Copy-Item $Saves (Join-Path $safe "saves") -Recurse   # before the game starts
+    $was = Get-Files (Join-Path $safe "saves")
+    Write-Host "The game starts, begins a new game and closes by itself. Hands off for about 3 minutes."
+    $t0 = Get-Date
+    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33role=host" "-e33port=7777" "-e33test=$scenario" "-e33run=$dir"
+    $game = $null
+    while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
+    $log = $null; $ready = $false
+    while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 60) {
+        Start-Sleep 2
         if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
-        if (-not $log) { Write-Host "BAD the mod wrote no log"; continue }
-        $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
-        $people = @(& $ev '"ev":"fl_people"')
-        $start = $people | Where-Object { $_.data.why -eq "start" } | Select-Object -First 1
-        $as = $people | Where-Object { $_.data.why -eq "as" } | Select-Object -First 1
-        $added = @(& $ev '"ev":"fl_be"') | Where-Object { $_.data.add } | Select-Object -First 1
-        $body = @(& $ev '"ev":"fl_body"') | Select-Object -First 1
-        Write-Host "   $(if ($start -and $start.data.level -like '*Lumiere*') { 'OK ' } else { 'BAD' }) in the prologue's city: $($start.data.level), team: $($start.data.team)"
-        Write-Host "       the game has $hero as a hero: $([bool]$added.data.ok) $($added.data.err)"
-        Write-Host "       your body: $($start.data.looks_like) before, $($as.data.looks_like) as $hero"
-        Write-Host "       a body for $hero beside Gustave: found $([bool]$body.data.found), shown $([bool]$body.data.shown)"
-        Write-Host "   $(if ($people.Count -eq 3) { 'OK ' } else { 'BAD' }) the test went through to its end: $($people.Count) of 3 looks"
+        if ($log -and -not $ready) { try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"coop_sequence_started"' -Quiet } catch { } }
+        if ($ready) { Save-Picture $dir }
+        if (Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }) { Start-Sleep 5; break }
     }
+    if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "BAD still open (crash or timeout), closing it"; Stop-Process -Name $proc -Force }
+    Start-Sleep 6   # let Steam notice
+    Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 } | ForEach-Object { Copy-Item $_.FullName $dir; Write-Host "BAD the game crashed, crash file copied" }
+    if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
+    if (-not $log) { throw "the mod wrote no log" }
+    $looks = @{}
+    foreach ($l in @(Select-String -Path $log.FullName -Pattern '"ev":"tr_scene_check"' | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") })) { $d = ($l | ConvertFrom-Json).data; $looks[$d.what] = $d }
+    function Say($ok, $text) { Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+    Say ($looks.Count -eq 6) "the test went through to its end: $($looks.Count) of 6 looks"
+    Say ($looks.running.moved_s -gt 2) "the opening plays: $($looks.running.moved_s) s in 4 s"
+    Say ($looks.game_paused -and $looks.game_paused.moved_s -ge 0 -and $looks.game_paused.moved_s -lt 0.3 -and $looks.game_paused.playing) "it stands still while the game waits: $($looks.game_paused.moved_s) s"
+    Say ($looks.running_again.moved_s -gt 2) "it goes on afterwards: $($looks.running_again.moved_s) s"
+    Say ($looks.skip_refused.playing) "a skip is refused while the other player watches"
+    Say ($looks.skip_allowed -and -not $looks.skip_allowed.playing) "a skip works when both want it"
 } catch {
     Write-Host "BAD the script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")

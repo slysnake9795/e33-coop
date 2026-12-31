@@ -176,6 +176,17 @@ struct S {
     double intro_since = -1;
     int intro_sequences_done = 0;                 // cinématiques du prologue terminées depuis le début de l'intro
     double intro_calm_since = -1;                 // pion jouable, sans cinématique, depuis
+    // Nobody goes on alone (explore_together.cpp)
+    std::set<uint8_t> new_game_with;              // new game together: who else is in it (known_players only knows them once they have joined)
+    std::string gate_scene;                       // cutscene that has just begun here and waits for the others, empty: none
+    double gate_since = -1;
+    std::deque<std::string> scenes_seen;          // the last ones that began here
+    std::map<uint8_t, proto::Reached> at_scene;   // the last cutscene that began at each other player's
+    std::map<uint8_t, double> coming_at;          // last time each other player was on the way (loading, in a scene, in a menu)
+    std::map<uint8_t, proto::Reached> at_question; // the last question each other player got to, in their current talk
+    int questions = 0;                            // questions of the current talk so far, here
+    double question_since = -1;
+    bool question_held = false;                   // the leader's answer waits for the others
     // Combat d'exploration
     std::string last_enemy;
     int last_engage = 0;
@@ -368,6 +379,7 @@ struct SceneSync {
     std::string interaction; double interaction_at = -1;
     std::string action; double action_at = -1;
     std::string touched; double touched_at = -1;  // what this player pressed the key at, published or not
+    std::string cine_key;                         // the last cutscene asked for here
     std::string cine_action;                      // action de jeu qui a appelé TriggerCinematic (pile d'appels)
     UObject* zone_in_call = nullptr;              // zone dans TryExecuteGameActionOnOverlap (pré -> post)
     uint32_t seq = 0;
@@ -379,10 +391,12 @@ struct SceneSync {
     bool apart = false;                           // in another talk than the leader (both started one at once): one's own answers count here
     double scene_rx_at = -1;                      // dernier SceneStart reçu (mesure du retard)
     std::string acted_scene; double acted_at = -1; int acted_method = 0; bool acted_checked = true;
-    // Suiveur : cinématique passée par le pilote, à passer ici aussi (réessayée : le jeu ignore un passage trop tôt)
+    // Everybody wants to skip: done here (tried again: the game ignores a skip that comes too early)
     double skip_at = -1, next_skip_try = 0; int skip_tries = 0; bool skip_seen_playing = false;
     double next_zone_look = 0;
-    double skip_called_at = -1;                   // SkipCinematic appelé ici (passage effectif si la séquence finit juste après)
+    std::string skip_mine;                        // cutscene this player wants to skip
+    std::map<uint8_t, std::string> skip_others;   // the same for the others
+    bool skip_blocked = false;                    // the game's own skip was refused, its pause flag has to be put back
     // Mesures (tests) : début de la scène ici après le début chez un autre, fin ici après la fin chez lui
     std::map<uint8_t, double> remote_end_at;
     int lag_max_ms = 0, end_late_max_ms = 0, barrier_wait_max_ms = 0;
@@ -406,6 +420,17 @@ constexpr WorldPart kWorldParts[] = {
 
 // --- Fonctions internes (définies dans les explore*.cpp) ---
 uint64_t fnv64(const std::vector<uint8_t>& b);
+std::string scene_name(std::string key);
+void sequence_began();
+void on_reached(const proto::Reached& r);
+bool skip_allowed();
+void sequence_over();
+void tell_newcomers(const proto::NarrativeState& n);
+void question_asked();
+void told_apart();
+bool ahead_at_question(uint8_t player);
+void together_tick();
+std::vector<UObject*> choice_options();
 std::string hex64(uint64_t h);
 void follow_stats_flush(bool force);
 void follow_stats_rx(const proto::PilotState& p);
@@ -462,6 +487,8 @@ void release_all(const char* why);
 bool scene_on_here();                               // a talk or a scene in this game
 // Walking freely (explore_free.cpp).
 bool walks_free();                                  // not leading, and nothing steers this player's hero
+bool watching();                                    // the whole team belongs to another player: this one only watches them
+int only_player();                                  // the player who has the whole team, -1: several
 bool claim(const char* why);                        // this player starts something: takes the lead for it. true: leads
 bool claim_area(const std::string& level);
 bool may_leave();                                   // the ways out of this area work for this player

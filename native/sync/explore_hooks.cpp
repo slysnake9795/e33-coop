@@ -86,6 +86,7 @@ void subscribe()
     });
     RC::Unreal::Hook::RegisterProcessEventPreCallback(&gpe_pe_hook, {false, false, STR("E33Coop"), STR("ExploreGPE")});
     bus.pre(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:OnChoiceMade", [](HookCtx& ctx, UFunction* f) {
+        if (s.question_held && !s.replaying) { bump("choices_not_waited"); log().write("coop_choice_early", JsonObj()); }
         s.choice_pending = false;
         s.choice_hover_want = -1;
         if (s.replaying || !s.active || !sharing() || sc.apart) return;
@@ -106,10 +107,12 @@ void subscribe()
         s.choice_hover_sent = s.choice_hover_shown = -1;   // le survol voulu reçu avant la question ici est gardé
         s.choice_diag = 0;
         log().write("coop_choice_asked", JsonObj());
+        question_asked();
     });
     bus.post(L"/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C:OnSequenceStarted", [](HookCtx&, UFunction*) {
         s.sequence_playing = true;
         log().write("coop_sequence_started", JsonObj());
+        sequence_began();
     });
     bus.post(L"/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C:OnSequenceFinished", [](HookCtx&, UFunction*) {
         s.sequence_playing = false;
@@ -162,19 +165,20 @@ void subscribe()
         if (!d) return;
         on_local_scene(proto::NarrativeKind::Dialogue, "", object_path(d));
     });
-    // Passage : le jeu ignore parfois SkipCinematic (trop tôt, scène impossible à passer) ; on ne publie qu'un passage
-    // effectif, vu à la fin de la séquence peu après l'appel (OnSequenceFinished, avant la transition de sortie).
-    bus.pre(L"/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C:SkipCinematic", [](HookCtx&, UFunction*) {
-        sc.skip_called_at = s.now;
-        log().write("coop_skip_called", JsonObj().add("playing", game::playing_cinematic()).add("remote", sc.skip_at >= 0));
+    // A cutscene is skipped once everybody wants to. The game does nothing on SkipCinematic while its flag CinematicPaused is off
+    // (docs/GAME-INTERNALS.md), so the flag is off for the length of a call that comes too early.
+    bus.pre(L"/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C:SkipCinematic", [](HookCtx& ctx, UFunction*) {
+        const bool ok = skip_allowed();
+        log().write("coop_skip_called", JsonObj().add("playing", game::playing_cinematic()).add("allowed", ok));
+        if (!ok && ue::get_bool(ctx.Context, STR("CinematicPaused"))) sc.skip_blocked = ue::set_bool(ctx.Context, STR("CinematicPaused"), false);
+    });
+    bus.post(L"/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C:SkipCinematic", [](HookCtx& ctx, UFunction*) {
+        if (!sc.skip_blocked) return;
+        sc.skip_blocked = false;
+        ue::set_bool(ctx.Context, STR("CinematicPaused"), true);
     });
     bus.post(L"/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C:OnSequenceFinished", [](HookCtx&, UFunction*) {
-        if (sc.skip_called_at < 0 || s.now - sc.skip_called_at > 5.0) return;
-        sc.skip_called_at = -1;
-        if (!s.active || s.ended || !is_pilot() || !sharing() || sc.skip_at >= 0) return;
-        s.net.publish(proto::SceneSkip{s.me, ++sc.seq, sc.local_scene}, true);
-        bump("scene_skips_published");
-        log().write("coop_scene_skip", JsonObj().add("scene", sc.local_scene));
+        sequence_over();
     });
     bus.post(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:EndDialogue", [](HookCtx&, UFunction*) { s.choice_pending = false; s.pick_open = false; });
     // A dialogue that asks for a hero (arena fights): only the leader picks, the pick is made on the other side too (hero_pick_tick), so
@@ -211,6 +215,7 @@ void subscribe()
             s.net.send_to(player, proto::JoinWait{"new_game"});
             pj.state = JoinState::Waiting;
             pj.wait_sent = true;
+            s.new_game_with.insert(player);
             ++n;
         }
         bump("new_games_announced");

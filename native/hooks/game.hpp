@@ -261,6 +261,8 @@ bool pause_menu_visible();
 bool is_game_paused();             // UGameplayStatics::IsGamePaused
 // Carte de tutoriel ouverte (WBP_TutorialCard_C activée), nulle sinon. Parcourt tous les objets : pas à chaque image.
 UObject* tutorial_card();
+// Level sequences that are playing now, and where each one is, in seconds. Goes through all objects: only for a single look.
+std::map<UObject*, double> playing_sequences();
 double world_seconds();            // UGameplayStatics::GetTimeSeconds : n'avance pas quand le jeu est en pause
 bool back_to_title();              // contrôleur : BackToTitleMenu (retour au menu principal)
 // Exécute l'action « au passage » d'une zone de déclenchement (BP_GameActionTriggerZone_C dont le nom contient name_part).

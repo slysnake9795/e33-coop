@@ -45,6 +45,29 @@ void wait_for_notice(const std::string& encounter, const std::string& picked)
     if (!wait_for("duel_notice", [&] { return agreed_heroes(encounter, picked) != nullptr; }, kNoticeWait)) bump("duel_notices_missing");
 }
 
+// A fight that a talk begins, with the heroes the game gives it (the duel with Maelle in the prologue). Both games start it by themselves; the joining
+// player's waits for the host's notice with the seed. Before, that player's fight ran 25 s ahead of the host's and the two never met (logs of 2026-12-31).
+void talk_fight(const std::string& encounter, const std::string& id, const std::vector<std::string>& heroes)
+{
+    if (!game::in_dialogue() || !explore::shared()) return;
+    if (s.role == Role::Host) {
+        g_notice.emplace();
+        g_notice->encounter = encounter;
+        g_notice->enemy_global_id = id;
+        g_notice->party = heroes.empty() ? game::party_names() : heroes;
+        return;
+    }
+    if (!s.accepted) return;
+    const double from = s.now;
+    auto known = [&] {
+        return (s.pending_start && s.pending_start->encounter == encounter)
+            || (s.early_start && s.now - s.early_start_at < 30.0 && s.early_start->encounter == encounter);
+    };
+    const bool ok = known() || wait_for("talk_fight", known, kNoticeWait);
+    bump(ok ? "talk_fights_together" : "talk_fights_alone");
+    log().write("coop_talk_fight", JsonObj().add("encounter", encounter).add("host_there", ok).add("waited_s", s.now - from));
+}
+
 } // namespace
 
 void duel_prepare(HookCtx& ctx, UFunction* f)
@@ -52,7 +75,9 @@ void duel_prepare(HookCtx& ctx, UFunction* f)
     if (s.role == Role::Solo) return;
     std::string encounter, id;
     std::vector<std::string> heroes;
-    if (!game::start_params(ctx, f, encounter, id, heroes) || heroes.size() != 1) return;
+    if (!game::start_params(ctx, f, encounter, id, heroes)) return;
+    if (!duel::is_duel(encounter)) talk_fight(encounter, id, heroes);
+    if (heroes.size() != 1) return;
     if (!duel::is_duel(encounter)) {   // left as in the game, but worth knowing: one player only watches this one
         if (team().size() > 1) log().write("coop_one_hero_fight", JsonObj().add("encounter", encounter).add("hero", heroes[0]));
         return;

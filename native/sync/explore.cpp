@@ -214,6 +214,10 @@ void on_session_end()
     ui::clear_status("wait");
     ui::clear_status("waited");
     ui::clear_status("wait_load");
+    ui::clear_status("wait_scene");
+    ui::clear_status("skip");
+    s.gate_scene.clear();
+    s.question_held = false;
 }
 
 void hold_pause(const char* reason, bool on)
@@ -231,6 +235,10 @@ void on_peer_left(uint8_t player)
     s.remote_narr.erase(player);
     s.remote_narr_since.erase(player);
     s.remote_pause.erase(player);
+    s.new_game_with.erase(player);
+    s.at_scene.erase(player);
+    sc.skip_others.erase(player);
+    s.at_question.erase(player);
     presence::forget(player);
     if (s.host && s.pilot == player) { set_pilot(0, "pilot left"); s.net.publish(proto::PilotChange{0}, true); }
 }
@@ -375,10 +383,15 @@ bool handle(uint8_t from, const proto::Message& m)
     if (auto* ns = std::get_if<proto::NarrativeState>(&m)) {
         if (s.host) { if (ns->player != from) return true; s.net.relay(m, from, true); }
         if (ns->active && !s.remote_narr[ns->player]) s.remote_narr_since[ns->player] = s.now;
-        if (!ns->active && s.remote_narr[ns->player]) { sc.remote_end_at[ns->player] = s.now; s.remote_narr_end[ns->player] = s.now; }
+        if (!ns->active && s.remote_narr[ns->player]) { sc.remote_end_at[ns->player] = s.now; s.remote_narr_end[ns->player] = s.now; s.at_question.erase(ns->player); s.at_scene.erase(ns->player); }
         s.remote_narr[ns->player] = ns->active;
         presence::set_narrative(ns->player, ns->active, ns->kind == proto::NarrativeKind::Cinematic, s.now);
         log().write("coop_narrative_remote", JsonObj().add("player", static_cast<int>(ns->player)).add("active", ns->active).add("seq", ns->seq));
+        return true;
+    }
+    if (auto* re = std::get_if<proto::Reached>(&m)) {
+        if (s.host) { if (re->player != from) return true; s.net.relay(m, from, true); }
+        on_reached(*re);
         return true;
     }
     if (std::get_if<proto::BarrierRelease>(&m)) return true;
@@ -392,12 +405,11 @@ bool handle(uint8_t from, const proto::Message& m)
         return true;
     }
     if (auto* sk = std::get_if<proto::SceneSkip>(&m)) {
-        if (s.host) { if (sk->player != from || from != s.pilot) return true; s.net.relay(m, from, true); }
-        log().write("coop_scene_skip_remote", JsonObj().add("player", static_cast<int>(sk->player)).add("scene", sk->scene).add("local_scene", sc.local_scene));
-        if (sk->player == s.pilot && sk->player != s.me && sharing()) {
-            sc.skip_at = s.now; sc.next_skip_try = s.now; sc.skip_tries = 0; sc.skip_seen_playing = false;
-            bump("scene_skips_received");
-        }
+        if (s.host) { if (sk->player != from) return true; s.net.relay(m, from, true); }
+        if (sk->player == s.me) return true;
+        sc.skip_others[sk->player] = sk->scene;
+        bump("scene_skips_received");
+        log().write("coop_scene_skip_remote", JsonObj().add("player", static_cast<int>(sk->player)).add("scene", sk->scene).add("here", sc.cine_key));
         return true;
     }
     if (auto* ps = std::get_if<proto::PauseState>(&m)) {
@@ -435,6 +447,7 @@ void tick(double now)
     }
     replay_tick();
     scene_tick();
+    together_tick();
     { prof::Scope p("explore_poll"); poll_tick(); }
     world_hash_tick();
     world_resync_tick();
@@ -465,6 +478,7 @@ bool shared() { return sharing(); }
 
 void request_pilot()
 {
+    if (own::watching()) return;   // the lead belongs to the one who plays
     own::lead_kept();
     if (is_pilot()) return;
     log().write("coop_pilot_request", JsonObj().add("player", static_cast<int>(s.me)));

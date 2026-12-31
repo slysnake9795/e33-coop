@@ -198,6 +198,8 @@ void encode_payload(const Message& m, wire::Writer& w)
             for (auto& l : x.leaves) { w.str(l.key); w.str(l.value); }
         } else if constexpr (std::is_same_v<T, SceneSkip>) {
             w.u8(x.player); w.u32(x.seq); w.str(x.scene);
+        } else if constexpr (std::is_same_v<T, Reached>) {
+            w.u8(x.player); w.u8(static_cast<uint8_t>(x.what)); w.u8(x.n); w.str(x.scene);
         } else if constexpr (std::is_same_v<T, EnemyActionDone>) {
             w.u32(x.battle_id); w.u32(x.turn); w_unit(w, x.actor); w.u8(x.player);
             w.u16(static_cast<uint16_t>(x.hits.size()));
@@ -473,6 +475,11 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
         if (x.player > 3) r.fail();
         return finish(x);
     }
+    case MsgType::Reached: {
+        Reached x; x.player = r.u8(); const uint8_t what = r.u8(); x.n = r.u8(); x.scene = r.str(kMaxStr);
+        if (what > 1 || x.player > 3) r.fail();
+        x.what = static_cast<ReachedWhat>(what); return finish(x);
+    }
     case MsgType::EnemyActionDone: {
         EnemyActionDone x; x.battle_id = r.u32(); x.turn = r.u32(); x.actor = r_unit(r); x.player = r.u8();
         if (x.player > 3) r.fail();
@@ -595,6 +602,7 @@ const char* type_name(MsgType t)
     case MsgType::SceneSkip: return "SceneSkip";
     case MsgType::DefeatChoice: return "DefeatChoice";
     case MsgType::EnemyActionDone: return "EnemyActionDone";
+    case MsgType::Reached: return "Reached";
     case MsgType::FlagSet: return "FlagSet";
     case MsgType::DuelHero: return "DuelHero";
     case MsgType::WorldLeavesRequest: return "WorldLeavesRequest";
@@ -628,7 +636,7 @@ MsgType type_of(const Message& m)
                                         MsgType::BuildOffer, MsgType::BuildChunk, MsgType::EconomyDelta,
                                         MsgType::IntentPreview, MsgType::AimView, MsgType::MenuState, MsgType::SceneStart, MsgType::SceneSkip,
                                         MsgType::DefeatChoice, MsgType::EnemyActionDone, MsgType::FlagSet, MsgType::WorldLeavesRequest, MsgType::WorldLeaves,
-                                        MsgType::DuelHero};
+                                        MsgType::DuelHero, MsgType::Reached};
     static_assert(std::size(order) == std::variant_size_v<Message>);
     return order[m.index()];
 }
@@ -782,6 +790,8 @@ std::string to_json(const Message& m)
                 .add("kind", static_cast<int>(x.kind));
         } else if constexpr (std::is_same_v<T, SceneSkip>) {
             o.add("player", static_cast<int>(x.player)).add("seq", x.seq).add("scene", x.scene);
+        } else if constexpr (std::is_same_v<T, Reached>) {
+            o.add("player", static_cast<int>(x.player)).add("what", static_cast<int>(x.what)).add("n", static_cast<int>(x.n)).add("scene", x.scene);
         } else if constexpr (std::is_same_v<T, DefeatChoice>) {
             o.add("battle", x.battle_id).add("prompt", static_cast<int>(x.prompt)).add("yes", static_cast<int>(x.yes));
         } else if constexpr (std::is_same_v<T, EnemyActionDone>) {

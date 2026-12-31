@@ -1788,6 +1788,20 @@ bool is_game_paused()
     return c.out_bool(STR("ReturnValue"));
 }
 
+std::map<UObject*, double> playing_sequences()
+{
+    std::map<UObject*, double> out;
+    for (UObject* p : actor_instances(STR("LevelSequencePlayer"))) {
+        ue::Call on(p, STR("IsPlaying")), at(p, STR("GetCurrentTime"));
+        if (!on || !on.invoke() || !on.out_bool(STR("ReturnValue"))) continue;
+        // FQualifiedFrameTime: frame (int32), part of a frame (float), frames per second (int32 / int32)
+        if (!at || at.param_size(STR("ReturnValue")) != 16 || !at.invoke()) continue;
+        const auto* v = static_cast<const int32_t*>(at.param_ptr(STR("ReturnValue")));
+        out[p] = v && v[2] > 0 ? static_cast<double>(v[0]) * v[3] / v[2] : -1;
+    }
+    return out;
+}
+
 UObject* tutorial_card()
 {
     std::vector<UObject*> all;

@@ -1253,6 +1253,12 @@ void start_session(Role r, const char* why, bool alone)
     net.name_of = [](uint8_t id) { return player_name(id); };
     net.owner_of = [](const std::string& hero) { return character_owner(hero); };
     net.battle_engaged = [] { return s.pending_start.has_value() || (s.battle.active && !s.battle.finalized); };
+    net.sole_player = [] {
+        if (!s.battle.active || s.battle.owner_by_spot.empty()) return -1;
+        const int p = s.battle.owner_by_spot.begin()->second;
+        for (auto& [spot, owner] : s.battle.owner_by_spot) if (owner != p) return -1;
+        return p;
+    };
     explore::init(r == Role::Host, s.want_join, net);
     explore::set_share_tutorial(arg(L"e33tutorialpause") != L"0");   // carte de tutoriel = pause pour tous, par défaut
     {

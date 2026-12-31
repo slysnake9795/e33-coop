@@ -10,6 +10,9 @@
 //  - The ways out of an area work for both (-e33freeexits=0 turns it off). Who walks into one takes the lead, and the other
 //    game loads the same area. Not on the world map, where the leader alone moves, and not while the other player is in a scene or a talk.
 // Enemies don't walk the same way on both PCs.
+//
+// One player has the whole team (the prologue: Gustave alone, given to either player in the F5 menu): the others only watch (D50). That player leads
+// for as long as it is so, and the watcher's own hero goes exactly where theirs does (watch_tick in explore_own.cpp). A second hero for the watcher ends it.
 #include "explore_internal.hpp"
 
 namespace e33::explore::detail::own {
@@ -83,13 +86,30 @@ static bool both_on_foot()
     return !map;
 }
 
-bool walks_free() { return !is_pilot() && !game::in_battle() && both_on_foot(); }
+int only_player()
+{
+    static double next = 0;
+    static int who = -1;
+    if (s.now >= next || s.now < next - 1) {
+        next = s.now + 0.25;
+        const auto team = game::party_names();
+        if (team.empty()) return who;   // loading
+        who = s.net.owner_of ? s.net.owner_of(team.front()) : -1;
+        for (const auto& h : team) if (s.net.owner_of && s.net.owner_of(h) != who) who = -1;
+    }
+    return who;
+}
 
-bool hunted() { return settled_leader() == s.me || (fights_on() && both_on_foot()); }
+bool watching() { const int p = sharing() ? only_player() : -1; return p >= 0 && p != s.me; }
+
+bool walks_free() { return !is_pilot() && !game::in_battle() && both_on_foot() && !watching(); }
+
+bool hunted() { return !watching() && (settled_leader() == s.me || (fights_on() && both_on_foot())); }
 
 // Something this player starts: the lead is theirs for as long as it lasts. false: it can't be (the other one is in a scene, no free walking).
 bool claim(const char* why)
 {
+    if (watching()) return false;
     if (is_pilot()) { if (std::string_view(why) == "scene") w.scene_at = s.now; return true; }
     const std::string what = why;   // a fight or a way out: the game may already be on its way there
     if (!(what == "fight" || what == "area" ? sharing() : walks_free()) || s.replaying || !s.active || s.ended || others_in_narrative()) return false;
@@ -113,7 +133,7 @@ static bool exits_on()
 }
 
 // Do the ways out of this area work for this player? Off, the hero walks through them (explore_maps.cpp).
-bool may_leave() { return settled_leader() == s.me || (exits_on() && both_on_foot() && !others_in_narrative() && !scene_on_here()); }
+bool may_leave() { return !watching() && (settled_leader() == s.me || (exits_on() && both_on_foot() && !others_in_narrative() && !scene_on_here())); }
 
 void walked_out() { w.walked_out_at = s.now; }
 
@@ -131,6 +151,7 @@ bool claim_area(const std::string& level)
 // Host: may that player have the lead now? Both can start a talk in the same moment: the host's own one wins, also before poll_tick has seen it.
 bool grants(uint8_t player)
 {
+    if (const int only = only_player(); only >= 0 && player != only) return false;
     if (s.pilot == player || !is_pilot()) return true;
     return !s.local_narr && s.now - w.scene_at > 1.5 && !game::in_dialogue() && !game::playing_cinematic();
 }
@@ -171,8 +192,24 @@ void free_tick()
     if (pid == GetCurrentProcessId() && s.now - s.last_pilot_at < 1) bring("asked", off);
 }
 
+// Host: who has the whole team leads. With heroes on both sides again the lead is the host's, as at the start.
+static void team_lead_tick()
+{
+    static bool by_team = false;
+    if (!s.host || !sharing() || s.local_narr || others_in_narrative() || game::in_battle() || game::map_change_in_progress()) return;
+    const int only = only_player();
+    if (only < 0 && !by_team) return;
+    by_team = only >= 0;
+    const auto to = static_cast<uint8_t>(only >= 0 ? only : 0);
+    if (s.pilot == to) return;
+    w.lent = false;
+    set_pilot(to, "team");
+    s.net.publish(proto::PilotChange{to}, true);
+}
+
 void lead_tick()
 {
+    team_lead_tick();
     if (s.pilot != w.seen) { w.seen = s.pilot; w.seen_at = s.now; }
     if (s.now - w.seen_at >= kSettled || s.now < w.seen_at) w.settled = s.pilot;
     if (const bool f = walks_free(); f != w.walking) { w.walking = f; log().write("free_walk", JsonObj().add("on", f).add("leads", is_pilot())); }

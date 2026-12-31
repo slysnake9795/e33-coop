@@ -239,6 +239,7 @@ constexpr Entry kTexts[] = {
     {"party_host_only", "Seul l'hôte choisit l'équipe", "Only the host picks the team"},
     {"economy_rejected", "Achat ou amélioration impossible chez l'hôte : resynchronisation", "Purchase or upgrade not possible on the host: resynchronizing"},
     {"session_open", "Partie ouverte au coop", "Game open for coop"},
+    {"watching", "{0} joue {1}. Vous regardez jusqu'à ce qu'un autre héros vous rejoigne.", "{0} plays {1}. You watch until another hero joins."},
     {"owner_changed", "{0} est maintenant contrôlé par {1}", "{0} is now controlled by {1}"},
     {"steam_unavailable", "Steam indisponible pour le coop : {0}", "Steam is not available for coop: {0}"},
     {"steam_lobby_failed", "Lobby Steam impossible : {0}", "Steam lobby failed: {0}"},
@@ -285,6 +286,8 @@ constexpr Entry kTexts[] = {
     // Joueur en retard (cinématique ou dialogue encore en cours ici)
     {"waited_by_one", "{0} a fini et vous attend", "{0} is done and waiting for you"},
     {"waited_by_many", "{0} ont fini et vous attendent", "{0} are done and waiting for you"},
+    {"skip_mine", "Passer la scène : en attente de {0}", "Skip: waiting for the other player ({0})"},
+    {"skip_other", "{0} veut passer la scène : maintenir Échap pour passer aussi", "{0} wants to skip this scene: hold Esc to skip too"},
     {"skip_hint", "Maintenir Échap pour passer", "Hold Esc to skip"},
     // Client : l'hôte n'est pas encore à un point sûr pour l'envoi de sa partie
     {"join_wait_narrative", "{0} regarde une cinématique : vous entrerez dans sa partie juste après", "{0} is watching a cutscene: you will join right after"},

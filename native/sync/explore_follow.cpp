@@ -227,13 +227,13 @@ void follow_tick()
     }
     s.level_mismatch_since = -1;
     // Carte du monde : pilote sur Esquie (vol, nage) non reproductible ici -> pion tenu en fantôme sur le pilote (D19).
-    if (own::walks_free()) {
+    if (own::walks_free() || (own::watching() && !(p.flags & (proto::kPilotWorldMap | proto::kPilotMount)))) {
         sprint_release();
         game::PawnState at;
         if (fc.buf.empty() || !game::pawn_state(pawn, at)) return;
         s.local_speed = std::hypot(at.vel[0], at.vel[1]);
         s.local_speed_at = s.now;
-        own::free_tick();
+        if (own::walks_free()) own::free_tick();   // the one who only watches: own::watch_tick
         return;
     }
     if (mount::follow(pawn, p, s.now - s.last_pilot_at, s.now, s.net.bump)) {
@@ -421,6 +421,7 @@ bool context_wanted_locked(size_t i)
     if (i < 5 && own::walks_free()) return false;
     if (i < 4) return follower && game::explore_pawn();   // déplacement
     if (i == 4) return follower && game::explore_pawn() && !game::in_dialogue();   // interactions
+    if (s.question_held) return true;                     // the leader's answer waits for the others (explore_together.cpp)
     return follower && s.choice_pending && !sc.apart;     // choix de dialogue
 }
 

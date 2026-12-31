@@ -9,8 +9,10 @@
 //  - A body keeps the gait the game last gave it: the gait is set here, always.
 //  - After a loading the game plays the first hero again: the own hero is set again.
 //  - Nobody else follows (Dan's choice, 2026-12-30): each screen shows the own hero and the other players' heroes, every other body is hidden.
+// A player without a hero of their own only watches: watch_tick.
 // Who leads, and what the other players can do meanwhile: explore_free.cpp.
 #include "explore_internal.hpp"
+#include "coop.hpp"
 
 namespace e33::explore::detail::own {
 
@@ -205,7 +207,9 @@ void set_hidden(UObject* pawn, bool on)
 void drop(Body& b, const char* why, bool alive)
 {
     if (!b.pawn) return;
-    if (alive) {
+    if (b.pawn == game::explore_pawn()) {   // watch_tick
+        hold(b, false);
+    } else if (alive) {
         hold(b, false);
         if (UObject* me = game::explore_pawn()) { pass_through(me, b.pawn, false); pass_through(b.pawn, me, false); }
         if (b.hero == mine) set_hidden(b.pawn, true);   // the game keeps the body of the played hero hidden, asleep
@@ -386,7 +390,7 @@ void hero_tick(UObject* pawn, bool world_map)
 // Not leading: the others learn where this player is, too (the leader's own positions: pilot_tick).
 void send_tick(UObject* pawn, const std::string& level)
 {
-    if (is_pilot() || s.now < next_send) return;
+    if (is_pilot() || watching() || s.now < next_send) return;
     next_send = std::max(next_send + kPilotPeriod, s.now - kPilotPeriod);
     game::PawnState ps;
     if (!game::pawn_state(pawn, ps)) return;
@@ -406,6 +410,66 @@ void send_tick(UObject* pawn, const std::string& level)
     m.chr = shown_hero(pawn);
     pose::read(pawn, m);
     s.net.publish(m, false);
+}
+
+// The camera turns behind the hero again when nobody has touched it for a while.
+void watch_camera(double yaw, double speed, double dt)
+{
+    static double set = 0, touched = -100;
+    UObject* pc = game::controller();
+    ue::Call g(pc, STR("GetControlRotation"));
+    if (!pc || !g || g.param_size(STR("ReturnValue")) != 24 || !g.invoke()) return;
+    double r[3];
+    std::memcpy(r, g.param_ptr(STR("ReturnValue")), sizeof r);   // pitch, yaw, roll
+    if (std::fabs(std::remainder(r[1] - set, 360.0)) > 0.5) touched = s.now;
+    set = r[1];
+    if (s.now - touched < 3 || speed < 100) return;
+    const double off = std::remainder(yaw - r[1], 360.0);
+    r[1] = set = r[1] + std::clamp(off * std::min(1.0, dt * 1.5), -90 * dt, 90 * dt);
+    ue::Call c(pc, STR("SetControlRotation"));
+    if (c && c.param_size(STR("NewRotation")) == sizeof r) c.set_raw(STR("NewRotation"), r).invoke();
+}
+
+// This player only watches: their own hero is put where the one who plays has theirs, frame by frame like the other heroes' bodies.
+void watch_tick(UObject* pawn, const std::string& level, double dt)
+{
+    static bool was = false;
+    static UObject* held = nullptr;
+    const bool on = watching() && !is_pilot();
+    if (on != was) {
+        was = on;
+        log().write("own_watch", JsonObj().add("on", on).add("player", only_player()));
+        if (on) {
+            const auto team = game::party_names();
+            if (team.size() == 1) ui::toast("watching", {s.net.name_of(static_cast<uint8_t>(only_player())), e33::coop::hero_label(team.front())}, 8.0);
+        } else {
+            if (auto it = std::find_if(bodies.begin(), bodies.end(), [&](auto& e) { return e.second.pawn == pawn; }); it != bodies.end()) drop(it->second, "plays now", true);
+            UObject* cmc = held == pawn ? ue::get_object(pawn, STR("CharacterMovement")) : nullptr;   // a fight or a loading may have come in between
+            if (ue::Call c(cmc, STR("SetComponentTickEnabled")); cmc && c) { c.set_bool(STR("bEnabled"), true).invoke(); game::set_movement_mode(pawn, 1); }
+            held = nullptr;
+        }
+    }
+    if (!on) return;
+    const auto it = bodies.find(static_cast<uint8_t>(only_player()));
+    if (it == bodies.end()) return;
+    Body& b = it->second;
+    const bool can = s.now - b.at < kFresh && b.last.level == level && !scene_on();
+    if (b.pawn != pawn) {
+        if (b.pawn) drop(b, "watched", true);
+        if (!can) return;
+        b.pawn = held = pawn;
+        b.brain = nullptr;
+        b.hero = b.last.chr;
+        b.c.speeds_ok = game::pawn_gait_speeds(pawn, b.c.speeds);
+        b.gait = b.mode = -1;
+        b.held = b.put_once = false;
+        b.taller = 0;
+        b.pose = {};
+        log().write("own_watched", JsonObj().add("player", only_player()).add("hero", b.hero));
+    }
+    if (!can) { hold(b, false); return; }   // a scene moves the hero by itself
+    place(b, dt);
+    watch_camera(b.now.yaw, std::hypot(b.now.vx, b.now.vy), dt);
 }
 
 // Every 5 s: how smooth the game runs, the mod's share of it, and how well each body keeps up.
@@ -481,7 +545,8 @@ void tick(double dt)
     hero_tick(pawn, world_map);
     send_tick(pawn, level);
     if (world_map) return;
-    for (auto& [player, b] : bodies) body_tick(player, b, level, dt);
+    watch_tick(pawn, level, dt);
+    for (auto& [player, b] : bodies) if (!watching() || player != only_player()) body_tick(player, b, level, dt);
     static bool scene_before = false;
     if (scene_on()) { scene_before = true; return; }   // a scene shows and hides them as it needs
     if (scene_before) { scene_before = false; sweep_all = static_cast<int>(std::size(kFollowers)); }

@@ -51,7 +51,7 @@ void waited_line_tick(bool narr)
 {
     std::vector<uint8_t> waiting;
     if (narr && sharing())
-        for (uint8_t p : known_players()) if (auto it = s.remote_narr.find(p); it == s.remote_narr.end() || !it->second) waiting.push_back(p);
+        for (uint8_t p : known_players()) if (auto it = s.remote_narr.find(p); it == s.remote_narr.end() || !it->second || ahead_at_question(p)) waiting.push_back(p);
     if (waiting.empty()) s.waited_since = -1;
     else if (s.waited_since < 0) s.waited_since = s.now;
     if (!waiting.empty() && s.now - s.waited_since >= 3.0)
@@ -85,13 +85,15 @@ void gpe_pe_hook(RC::Unreal::Hook::TCallbackIterationData<void>&, RC::Unreal::UO
 }
 
 // The same talk or scene on both PCs? A talk's actor ends in a number that each PC gives by itself.
+std::string scene_name(std::string key)
+{
+    while (!key.empty() && key.back() >= '0' && key.back() <= '9') key.pop_back();
+    return key.substr(key.find_last_of("./") + 1);
+}
+
 static bool same_scene(std::string a, std::string b)
 {
-    for (std::string* x : {&a, &b}) {
-        while (!x->empty() && x->back() >= '0' && x->back() <= '9') x->pop_back();
-        *x = x->substr(x->find_last_of("./") + 1);
-    }
-    return a == b;
+    return scene_name(std::move(a)) == scene_name(std::move(b));
 }
 
 // Clé d'une scène : identifiant de cinématique, sinon nom de l'asset de séquence.
@@ -146,6 +148,7 @@ void on_local_scene(proto::NarrativeKind kind, const std::string& id, const std:
     if (dlg && sc.local_scene == key && s.now - sc.local_scene_at < 5.0) return;   // même dialogue réactivé (étapes)
     sc.local_scene = key;
     sc.local_scene_at = s.now;
+    if (dlg) s.questions = 0; else sc.cine_key = key;
     proto::SceneStart m;
     m.scene = id; m.sequence = seq; m.kind = kind;
     auto recent = [](double at) { return at >= 0 && s.now - at < kSceneCauseWindow; };
@@ -188,7 +191,7 @@ bool scene_test_no_follow()
 // Suiveur : déclenche ici la scène que le pilote vient de commencer.
 void scene_tick()
 {
-    // Passage de la cinématique demandé par le pilote : tant qu'elle joue ici (au plus 10 s), une tentative par seconde.
+    // Everybody wants to skip : tant qu'elle joue ici (au plus 10 s), une tentative par seconde.
     if (sc.skip_at >= 0 && s.now >= sc.next_skip_try) {
         // Séquence en cours (OnSequenceStarted -> OnSequenceFinished) : après sa fin, la transition de sortie suit, on
         // n'y touche plus (une pause de cinématique pendant la transition n'est pas souhaitable).
@@ -231,6 +234,7 @@ void scene_tick()
         if (sc.touched_at >= 0 && after >= 0 && after < 1.5 && s.now - sc.local_scene_at < 5.0 && !same_scene(key, sc.local_scene)) {
             sc.apart = true;
             s.choices.clear();
+            told_apart();
             bump("scenes_apart");
             log().write("coop_scene_apart", JsonObj().add("here", sc.local_scene).add("leader", key));
         }
@@ -319,6 +323,13 @@ void scene_tick()
 // Carte de tutoriel (premier effet de statut jamais vu…) ouverte pendant un combat : le joueur lit. Traitée comme le menu
 // pause (PauseState) : sans ça, l'ennemi attaquait chez l'autre joueur, et les défenses du lecteur comptaient comme ratées.
 // La recherche parcourt tous les objets : au plus 5 fois par seconde et 5 % du temps.
+static bool watching_fight()
+{
+    if (!sharing() || !s.net.sole_player) return false;
+    const int p = s.net.sole_player();
+    return p >= 0 && p != s.me;
+}
+
 void tutorial_tick(bool battle)
 {
     bool open = s.tutorial_open;
@@ -329,6 +340,18 @@ void tutorial_tick(bool battle)
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         s.tutorial_scan_ms = std::max(s.tutorial_scan_ms, ms);
         s.tutorial_next = s.now + std::max(kPollPeriod, ms * 0.02);
+    }
+    // Someone who only watches this fight sees the card as long as the one who plays it reads it: it is closed here with theirs.
+    if (open && s.tutorial_open && watching_fight()) {
+        static double tried = 0;
+        const int learner = s.net.sole_player();
+        if (s.now - s.tutorial_since > 1.5 && s.now - tried > 1.0 && !s.remote_pause[static_cast<uint8_t>(learner)]) {
+            tried = s.now;
+            ue::Call c(game::tutorial_card(), STR("DeactivateWidget"));
+            const bool ok = c && c.invoke();
+            bump("tutorials_closed_for_watcher");
+            log().write("coop_tutorial_watcher", JsonObj().add("closed", ok).add("learner", learner).add("after_s", s.now - s.tutorial_since));
+        }
     }
     if (open == s.tutorial_open) return;
     s.tutorial_open = open;
@@ -375,6 +398,7 @@ void poll_tick()
         if (narr) s.local_kind = cine ? proto::NarrativeKind::Cinematic : proto::NarrativeKind::Dialogue;
         ++s.narr_seq;
         s.net.publish(proto::NarrativeState{s.me, s.local_kind, narr, s.narr_seq}, true);
+        tell_newcomers({s.me, s.local_kind, narr, s.narr_seq});
         bump(narr ? "narratives_started" : "narratives_finished");
         log().write("coop_narrative", JsonObj().add("active", narr).add("kind", static_cast<int>(s.local_kind)).add("seq", s.narr_seq));
         // Mesures : début ici après le début chez un autre joueur (scène en cours chez lui, ou SceneStart reçu juste avant),
@@ -444,7 +468,7 @@ void poll_tick()
     waited_line_tick(narr);
     // Menu pause local, ou carte de tutoriel en combat
     tutorial_tick(game::in_battle());
-    const bool paused = game::pause_menu_visible() || (s.share_tutorial && s.tutorial_open);
+    const bool paused = game::pause_menu_visible() || (s.share_tutorial && s.tutorial_open && !watching_fight());
     if (paused != s.local_pause) {
         s.local_pause = paused;
         const bool battle = game::in_battle();

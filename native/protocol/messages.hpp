@@ -40,7 +40,7 @@ enum class MsgType : uint16_t {
     WorldInteract = 47, DialogueChoice = 48, MapChange = 49, NarrativeState = 50, BarrierRelease = 51, PauseState = 52, SceneStart = 53, SceneSkip = 54,
     Owners = 60, BattleReady = 61, Roster = 62, WorldHash = 63, ResyncRequest = 64,
     BuildOffer = 65, BuildChunk = 66, EconomyDelta = 67, DefeatChoice = 68,
-    EnemyActionDone = 70, FlagSet = 72, WorldLeavesRequest = 73, WorldLeaves = 74, DuelHero = 75,
+    EnemyActionDone = 70, FlagSet = 72, WorldLeavesRequest = 73, WorldLeaves = 74, DuelHero = 75, Reached = 76,
 };
 
 const char* type_name(MsgType t);
@@ -344,8 +344,12 @@ struct SceneStart {
     // de l'acteur BP_Dialogue_C et scene vide.
     NarrativeKind kind = NarrativeKind::Cinematic;
 };
-// Pilote -> autres : il passe la cinématique en cours (SkipCinematic) ; les autres passent la même (fin ensemble).
+// This player wants to skip the cutscene that is on. It is skipped, on all PCs, once everybody who watches it wants to (explore_together.cpp, D49).
 struct SceneSkip { uint8_t player = 0; uint32_t seq = 0; std::string scene; };
+// How far a player is in a scene that both watch, so nobody goes on alone (explore_together.cpp, D49). Scene: this cutscene is
+// on the screen (n = 255: this player isn't coming). Question: the n-th question of the talk "scene" is on the screen (n = 255: this player is in another talk).
+enum class ReachedWhat : uint8_t { Scene = 0, Question = 1 };
+struct Reached { uint8_t player = 0; ReachedWhat what = ReachedWhat::Scene; uint8_t n = 0; std::string scene; };
 struct PauseState { uint8_t player = 0; bool paused = false; bool in_battle = false; };
 
 // --- Robustesse (v6, phase 5) -----------------------------------------------------------------
@@ -399,7 +403,7 @@ using Message = std::variant<Hello, Welcome, Reject, Bye, Ping, Pong, BattleStar
                              WorldInteract, DialogueChoice, MapChange, NarrativeState, BarrierRelease, PauseState,
                              Owners, BattleReady, Roster, WorldHash, ResyncRequest, BuildOffer, BuildChunk, EconomyDelta,
                              IntentPreview, AimView, MenuState, SceneStart, SceneSkip, DefeatChoice, EnemyActionDone,
-                             FlagSet, WorldLeavesRequest, WorldLeaves, DuelHero>;
+                             FlagSet, WorldLeavesRequest, WorldLeaves, DuelHero, Reached>;
 
 MsgType type_of(const Message& m);
 // Sérialise un message (type u16 + longueur u16 + charge utile).

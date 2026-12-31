@@ -834,19 +834,40 @@ Breaks against Évêque and one against Simon. If plates also slow the bar (`bar
 
 ## D47 — The host waits while a player loads the host's game (2026-12-31)
 
-**Seen**: Dan's first prologue with two PCs: "right now the cutscene does not wait for the second player". Which scene, and why, isn't known yet (no log).
+**Seen**: Dan's first prologue with two PCs: "right now the cutscene does not wait for the second player". The logs came later: it was the opening (D49), not the case below.
 **Found in the code**: from sending its game until the other PC has loaded it, the host played on alone, and a scene that began in that time was not sent
 (`sharing()` is false until the player is in). The slower of two real PCs took 50 s (log of 2026-12-29). In a new game this comes right after the intro.
 **Decision**: the host's game is paused during that time, 180 s at most, with "... is loading your game" on the screen (`hold_while_loading_tick`). The same for
 any joining and for a game sent again. Not in a fight. Not yet seen in the game.
-**Not covered**: the opening of a new game starts on each PC as soon as that PC has loaded, and skipping it isn't shared; who is through first waits at the end.
-A scene that begins while the other player loads an area also starts there late (`coop_scene_lag` in the log says by how much).
+**Not covered here**: the start of a cutscene and skipping it, see D49.
 
 ## D48 — The other player can be seen in the prologue too (2026-12-31)
 
 **Found in the code**: the prologue's team is Gustave alone (`party` in `twopc_prologue.jsonl`), the host's. So both players walk as Gustave, and up to build 150
 a player with the same hero as one's own was not shown at all.
 **Decision**: the game's own hidden body of the played hero shows the other player then (`explore_own.cpp`). It is hidden in talks and scenes and when it
-isn't needed any more. Not yet seen in the game; whether that body exists in Lumière, or can be asked for as in the camp, is open (`own_asked`, `own_taken`).
-**Not decided**: what the second player does in fights with one hero (they watch today), and whether they get another hero. Nothing is changed for Sophie,
-who joins in the prologue: if the game lists her in the team, she goes to the second player, whose game then tries to walk as her (`own_hero` in the log).
+isn't needed any more. That body exists in Lumière (both logs of that evening). With one hero in the team one player only watches now (D50), so this counts
+where two players show the same hero for another reason.
+
+## D49 — Cutscenes start together, and are skipped together (2026-12-31, Dan's choice)
+
+**Seen** (both PCs' logs of Dan's first prologue, 2026-12-31): the opening of the new game began about 25 s earlier on one PC (loaded in 6 s, the other in 32 s).
+The fight with Maelle began 25 to 30 s apart: the lines of a talk go on at each player's own pace, so one player answered long before the other saw the question.
+**Decision**, for every cutscene in the game and not scene by scene (`explore_together.cpp`, message `Reached`):
+- Whoever has a cutscene on the screen first stands still on its first pictures until the others have it too. The end was already shared.
+- It is skipped only when everybody who still watches it wants to. Until then the text says who is waited for.
+- In a talk the leader's answer waits until everybody sees the question. A fight that comes out of a talk starts from each PC's own talk, with the host's
+  start data (`talk_fight` in `duel.cpp`).
+- A tutorial card belongs to the player who fights: the one who watches has it too, but it closes by itself and holds nobody up.
+**Never stuck**: a player who leaves or loses the connection isn't waited for; nor one who isn't kept by anything (loading, a scene, a menu) for 10 s. At most
+300 s for a cutscene and 90 s for a question.
+**Open**, nothing of this has run in the game: whether a cutscene stands still with the game's pause (if not, the sequence itself is paused; `coop_scene_still`),
+whether the game's skip is refused without its pause flag, and films that aren't level sequences, which don't wait at the start. `tools/dev/prologue-test.ps1`
+checks the first two on one PC.
+
+## D50 — A player without a hero watches (2026-12-31, Dan's choice)
+
+**Decision**: while the whole team belongs to one player (the prologue: Gustave, whom the host can give to either player with F5), the other one only watches.
+That player leads for as long as it lasts, the watcher's hero goes exactly where theirs does, frame by frame, and the camera turns behind it unless the mouse is
+moved. The watcher starts nothing: no talks, fights, ways out. It ends by itself when the team has a hero for each player (Lune, or Sophie if the game lists her).
+**Not done**: a second playable hero in the prologue (Maelle, Sophie); Dan wants to come back to it later. Not yet seen in the game.

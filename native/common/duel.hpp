@@ -21,6 +21,8 @@ inline bool is_merchant(std::string_view encounter) { return encounter.starts_wi
 // Left as in the game: Golgra, the fight that teaches Sciel's skills, and the duels that a scene is built around (prologue, Gustave's last).
 inline constexpr std::string_view kArena[] = {"QUEST_BertrandBigHands*1", "QUEST_DominiqueGiantFeet*1", "QUEST_MatthieuTheColossus*1", "QUEST_JulienTinyHead*1", "GV_Sciel*1"};
 inline bool is_arena(std::string_view encounter) { return std::find(std::begin(kArena), std::end(kArena), encounter) != std::end(kArena); }
+// Any other fight that begins in a talk (the duel with Maelle in the prologue): that talk runs on both PCs and starts it on both, as in the arenas.
+inline bool talk_starts_it(std::string_view encounter) { return !is_merchant(encounter); }
 inline bool is_duel(std::string_view encounter) { return is_merchant(encounter) || is_arena(encounter); }
 
 // Heroes picked in a dialogue, as one number of a byte: 0 for none or for a hero that isn't known here. At most two.

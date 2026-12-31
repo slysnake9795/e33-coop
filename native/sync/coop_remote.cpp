@@ -22,8 +22,8 @@ void start_pending_battle()
     // Pas d'appel au jeu (ProcessEvent sur l'instance de jeu) avant qu'un pion d'exploration existe : au démarrage
     // (écran d'avertissement), ces appels ont figé le jeu entier (4 runs clients sur ~20, 2026-10-19).
     if (!game::world_pawn()) { s.world_ready_s = 0; return; }
-    // An arena duel: the dialogue here starts it by itself, a second start would come on top of it.
-    if (duel::is_arena(s.pending_start->encounter) && !game::in_battle() && s.now - s.battle.start_rx_at < 60.0 && game::in_dialogue()) { s.world_ready_s = 0; return; }
+    // A fight that a talk begins (arenas, Maelle in the prologue): the talk here starts it by itself, a second start would come on top of it.
+    if (s.pending_start->world_enemy.empty() && duel::talk_starts_it(s.pending_start->encounter) && !game::in_battle() && s.now - s.battle.start_rx_at < 60.0 && game::in_dialogue()) { s.world_ready_s = 0; return; }
     const bool ready = game::controller() && !game::map_change_in_progress() && !game::main_menu();
     // Menu du jeu ouvert ici (équipe, pictos, pause : jeu en pause) : lancer le combat dedans a figé le jeu de TOTOFFF
     // (2026-10-24, Lune déformée dans l'écran des pictos). On attend sa fermeture, avec un message.

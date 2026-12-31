@@ -98,6 +98,9 @@ void start_intro()
     s.intro_since = s.now;
     s.intro_sequences_done = 0;
     s.intro_calm_since = -1;
+    s.new_game_with.clear();
+    s.at_scene.clear();
+    if (!s.host) s.new_game_with.insert(0);
 }
 
 void follow_new_game()
@@ -105,6 +108,7 @@ void follow_new_game()
     if (s.cj != S::ClientJoin::None || !game::main_menu()) {
         bump("new_games_ignored");
         log().write("coop_new_game_ignored", JsonObj().add("main_menu", game::main_menu()).add("join_state", static_cast<int>(s.cj)));
+        s.net.publish(proto::Reached{s.me, proto::ReachedWhat::Scene, 255, ""}, true);   // not coming along: the host doesn't wait
         return;
     }
     std::string err;

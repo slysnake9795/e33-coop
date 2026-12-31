@@ -13,13 +13,11 @@ $fake = Join-Path $root "fake-steam.ps1"
 $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33test=", ""
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
-if ($sc.explore.Count -ne 16) { throw "steps: $($sc.explore.Count)" }
-if (-not (Test-Path (Join-Path $env:SIM_SAVES "e33coop-test\PROLOGUE.sav"))) { throw "no test save" }
+if (-not $sc.new_game -or $sc.explore[0].do -ne "scene_check") { throw "scenario" }
 Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
-$l = @()
-foreach ($why in "start", "as", "beside") { $l += '{"ev":"fl_people","data":{"why":"' + $why + '","level":"Level_Lumiere_Main_V2","team":"Frey","looks_like":"SK_' + $why + '"}}' }
-$l += '{"ev":"fl_be","data":{"hero":"Maelle","add":true,"ok":true,"err":""}}'
-$l += '{"ev":"fl_body","data":{"hero":"Maelle","found":true,"shown":true}}'
+$l = @('{"ev":"coop_sequence_started","data":{}}')
+foreach ($w in @("running", 4, "true"), @("game_paused", 0, "true"), @("running_again", 3.9, "true"), @("skip_menu", 0, "true"), @("skip_refused", 0, "true"), @("skip_allowed", 0, "false")) {
+    $l += '{"ev":"tr_scene_check","data":{"what":"' + $w[0] + '","moved_s":' + $w[1].ToString([Globalization.CultureInfo]::InvariantCulture) + ',"playing":' + $w[2] + '}}' }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
 '@ | Set-Content $fake
@@ -31,10 +29,9 @@ try {
     Write-Host $out
     Check ($out -notmatch "BAD|WRONG|STOP") "a good run has no BAD line"
     Check ($out.TrimEnd().EndsWith("True")) "ends with True"
-    Check ($out -match "SK_start before, SK_as as Sophie") "both launches are read"
+    Check ($out -match "6 of 6 looks") "all looks are read"
     Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back"
     Check ((Get-Content (Join-Path $saves "123\EXPEDITION_0.sav")) -eq "prologue") "the save is back"
-    Check (-not (Test-Path (Join-Path $saves "e33coop-test\PROLOGUE.sav"))) "the test save is gone"
     Check (@(Get-ChildItem $work -Filter "*-prologue.zip").Count -eq 1) "one zip"
 } finally { Stop-Process -Id $steam.Id -Force -ErrorAction SilentlyContinue }
 exit $bad

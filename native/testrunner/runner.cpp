@@ -1772,6 +1772,7 @@ void subscribe()
 //   {"do":"interact","actor":"<préfixe>"}  interaction avec un PNJ / objet (nom d'acteur commençant par)
 //   {"do":"choose","index":1}              choix de dialogue (attend que la question soit posée)
 //   {"do":"wait_dialogue_end"}
+//   {"do":"scene_check"}                   the next cutscene: paused with the game, then a skip that is refused and one that isn't
 //   {"do":"change_map","level":"Level_Camp_Main","spawn":"<tag>"}
 //   {"do":"map_exit","match":"<morceau>","how":"walk|call","approach":500,"call_after":10}   vrai passage du jeu (MapTeleportPoint)
 //   {"do":"call_fn","target":"gi|controller|pawn|camp_manager|<classe>","fn":"<nom>","optional":true}   appel sans paramètre
@@ -1785,7 +1786,7 @@ void subscribe()
 //   {"do":"trigger","players":1}          combat du scénario (encounter, party) dès que "players" clients sont connectés
 //   {"do":"build","character":"Verso","op":"reset_attributes"}   modifie un build (comme un menu)
 //   {"do":"mount","op":"call|move|watch|wait_mount",…}   monture d'Esquie (mount.cpp)
-//   {"do":"hero_walk","op":"scout|run|home|watch|keys|claim|enemies_on|fight|people|add|as|team|body"}   a script moves this player's hero (hero_walk.hpp)
+//   {"do":"hero_walk","op":"scout|run|home|watch|keys|claim|enemies_on|fight"}   a script moves this player's hero (hero_walk.hpp)
 //   {"do":"request_pilot"} | {"do":"end"}
 // "check" (facultatif, sur toute étape) : {"<compteur>":"<attente>"} vérifié à la fin de l'étape.
 UObject* find_interactable(const std::string& prefix)
@@ -2335,6 +2336,35 @@ void run_explore_step(float dt)
                                                  .add("paused", ue::get_bool(cs, STR("CinematicPaused"))).add("skipping", ue::get_bool(cs, STR("IsSkippingCinematic")))
                                                  .add("transition", ue::get_bool(cs, STR("IsInTransition"))).add("started", ue::get_bool(cs, STR("SequenceStarted"))));
         }
+    } else if (what == "scene_check") {   // does a cutscene stand still with the game, and is the game's own skip refused without its pause flag (D49)
+        static int part = 0;
+        static double at = 0;
+        static std::map<UObject*, double> before;
+        if (first) { part = 0; at = 0; }
+        UObject* cs = ue::get_object(game::controller(), STR("BP_CinematicSystem"));
+        auto moved = [&] {
+            double m = -1;
+            for (auto& [p, t] : game::playing_sequences()) if (auto it = before.find(p); it != before.end()) m = std::max(m, t - it->second);
+            return m;
+        };
+        auto say = [&](const char* name, double v) {
+            log().write("tr_scene_check", JsonObj().add("what", name).add("moved_s", v).add("playing", explore::sequence_playing()).add("cinematic", game::playing_cinematic())
+                                              .add("paused", ue::get_bool(cs, STR("CinematicPaused"))).add("sequences", static_cast<int64_t>(before.size())));
+        };
+        auto call = [&](const wchar_t* fn) { if (ue::Call c(cs, fn); cs && c) c.invoke(); };
+        if (part > 0 && g.step_t - at < 4.0) return;
+        at = g.step_t;
+        switch (part) {
+        case 0: if (!explore::sequence_playing()) return; break;                                     // then 4 s of watching
+        case 1: before = game::playing_sequences(); break;
+        case 2: say("running", moved()); explore::hold_pause("scene_check", true); before = game::playing_sequences(); break;
+        case 3: say("game_paused", moved()); explore::hold_pause("scene_check", false); before = game::playing_sequences(); break;
+        case 4: say("running_again", moved()); call(STR("PauseCinematic")); break;
+        case 5: say("skip_menu", 0); ue::set_bool(cs, STR("CinematicPaused"), false); call(STR("SkipCinematic")); ue::set_bool(cs, STR("CinematicPaused"), true); break;
+        case 6: say("skip_refused", 0); game::skip_cinematic(); break;
+        default: say("skip_allowed", 0); next_step("done"); return;
+        }
+        ++part;
     } else if (what == "to_flag") {   // beside the closest expedition flag, where heroes are leveled up, or "actor": somebody of that class
         UObject* pawn = game::explore_pawn();
         double me[3]{}, best = 1e18, at[3]{};

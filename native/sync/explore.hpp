@@ -21,6 +21,7 @@ struct Net {
     // Combat coop engagé ici (client : BattleStart de l'hôte reçu ou combat en cours ; hôte : combat en cours). La
     // barrière narrative ne tient plus : le démarrage coordonné (BattleReady) prend le relais.
     std::function<bool()> battle_engaged;
+    std::function<int()> sole_player;                                            // the player who has every hero of the fight that is on, -1: several, or no fight
 };
 
 void init(bool host, bool want_join, const Net& net);   // want_join : client qui rejoint la partie de l'hôte
