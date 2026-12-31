@@ -34,6 +34,7 @@
 #include "../sync/mount.hpp"
 #include "../ui/options.hpp"
 #include "../ui/owners_ui.hpp"
+#include "../ui/plates_ui.hpp"
 #include "../ui/hero_menu.hpp"
 #include "../ui/menu_lock.hpp"
 #include "../ui/skill_texts.hpp"
@@ -469,6 +470,7 @@ int metric(const std::string& name)
     if (name.rfind("hero_menu:", 0) == 0) return hero_menu::count(name.substr(10));
     if (name.rfind("menu_lock:", 0) == 0) return menu_lock::count(name.substr(10));
     if (name.rfind("owners_ui:", 0) == 0) return owners_ui::count(name.substr(10));   // losanges, panneau Coop
+    if (name.rfind("plates_ui:", 0) == 0) return plates_ui::count(name.substr(10));
     if (name.rfind("options:", 0) == 0) return options::count(name.substr(8));       // panneau Coop au clavier, options
     // État du panneau navigable (valeurs, pas des compteurs) : ligne qui a le focus (-1 : aucune), ligne choisie, etc.
     if (name.rfind("hero_walk:", 0) == 0) return hero_walk::count(name.substr(10));

@@ -3,6 +3,7 @@
 #            and Breaks show and skills like Immolation, Rockslide and Shatter can be seen to take none, and Gustave is far too strong, so that the limit per attack does.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must count the same plates and the same damage.
 #   play     by hand: all four heroes, one player, level 4, their starting skills, two pictos each, Eveque with the normal 3 plates. Ends when the fight is won or lost.
+# All three also show the plates as pictures behind the boss's health bar and the card that explains them (-e33platesui=1, D51). The first two close the card by themselves.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -25,11 +26,14 @@ $rel = "ue4ss\Mods\E33Coop\dlls\main.dll"
 $dll = Join-Path $Win64 $rel
 $new = Join-Path $Build $rel
 $keep = "$dll.before-armor-test"
+$pics = "ue4ss\Mods\E33Coop\plates"
+$gamePics = Join-Path $Win64 $pics
+$hadPics = Test-Path $gamePics
 if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam").SteamExe }
 if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; exit 1 }
 if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; exit 1 }
 if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; exit 1 }
-foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; exit 1 } }
+foreach ($f in $dll, $new, (Join-Path $Build "$pics\up.png"), (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; exit 1 } }
 $fakePeer = Get-ChildItem $Tools -Recurse -Filter "fakepeer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.FullName }
 if (-not $fakePeer) { Write-Host "STOP: fakepeer.exe not found in $Tools"; exit 1 }
 # Left by a run that was cut off (power, closed window): that file is the real installed build.
@@ -83,7 +87,7 @@ function New-Scenario($stage) {
     foreach ($h in $party) { $big = $h -eq "Frey" -and -not $play; $sc.builds[$h] = @{ level = $(if ($big) { 40 } else { 4 }); weapon = $(if ($big) { 25 } else { 2 }); attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
     if ($play) {
         $sc.manual = $true; $sc.defense = @("manual"); $sc.max_turns = 1000; $sc.timeout_s = $PlaySec - 60
-        $sc.launch_args = @("-e33solo=1", "-e33updates=off")
+        $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1")
         return $sc
     }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{ stance = 3; parries = 10; statuses = @(, @{ unit = "E0"; buff = "Marked"; source = "H0"; stacks = 1; turns = 3 }) }, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }, @{}) }   # second turn: Percee can cash in its parries, in the fifth it can't. Third and sixth turn: Eveque's yellow bar is full, and Fleuret Fury, which takes no plate by itself, breaks it
@@ -92,8 +96,8 @@ function New-Scenario($stage) {
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
     $sc.defense_turns = $defPlan; $sc.actions = $acts
     $sc.max_turns = $MaxTurns + $(if ($stage -eq "host") { 3 } else { 0 })   # the host goes further, so that the recording never ends first
-    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=plates=SM_Boss_Eveque=10") }
-    else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off") }
+    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=plates=SM_Boss_Eveque=10", "-e33platesui=1", "-e33platescard=6") }
+    else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off", "-e33platesui=1", "-e33platescard=6") }
     $sc
 }
 $defPlan = @(@("parry"), @("parry"), @("fail"), @("dodge", "fail"))   # Maelle is the target on every second enemy turn: they parry everything on half of those
@@ -136,6 +140,20 @@ function Show-Armor($ev, $stage) {
     Say (($land.Count -or $stage -eq "play") -and -not $bad) "physical hits on heroes: $($land.Count) landed, $($bad.Count) of another kind than expected$(if ($land) { ", with armor and without Defense they do $([math]::Round(100 * ($land | ForEach-Object { $_.data.times } | Measure-Object -Average).Average))% of the game's damage" })"
 }
 
+# The pictures of the plates, and the card.
+function Show-Pictures($ev, $stage) {
+    $made = @(& $ev '"ev":"plates_ui"'); $wrong = @($made | Where-Object { $_.data.pictures -ne $_.data.wanted }); $n = $(if ($stage -eq "play") { 3 } else { 10 })
+    Say (@($made | Where-Object { $_.data.start -eq $n }).Count -and -not $wrong) "plates drawn $($made.Count) times, $($wrong.Count) times with a picture missing"
+    $fail = @(& $ev '"ev":"plates_picture_error"'); if ($fail) { Write-Host "      $($fail[0].data | ConvertTo-Json -Compress)" }
+    $fell = @($made | Where-Object { $_.data.falling -gt 0 }); $open = @($made | Where-Object { $_.data.broken })
+    Say (($fell.Count -and $open.Count) -or $stage -eq "play") "seen falling off: $($fell.Count) times, hanging loose during a Break: $($open.Count) times"
+    $bar = @(& $ev '"ev":"plates_bar"') | Select-Object -First 1
+    if ($bar) { Write-Host "   health bar of the boss: $(if ($bar.data.found) { "found, $($bar.data.name)" } else { 'not found, plates at the measured place' }), end $([math]::Round($bar.data.end)), height $([math]::Round($bar.data.y))" }
+    $card = @(& $ev '"ev":"plates_card"'); $shown = @($card | Where-Object { $_.data.open }); $closed = @($card | Where-Object { -not $_.data.open })
+    Say ($shown.Count -eq 1 -and $closed.Count -eq 1) "card about plates: shown $($shown.Count) times, closed by $(@($closed | ForEach-Object { "$($_.data.why) after $([math]::Round($_.data.after_s)) s" }) -join ', ')"
+    Say (@(& $ev '"ev":"coop_pause_local"' | Where-Object { $_.data.paused -and $_.data.in_battle }).Count) "the fight waited while the card was open"
+}
+
 Stop-Peer
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-armor")
 New-Item -ItemType Directory -Force $batch | Out-Null
@@ -145,6 +163,8 @@ $back = $false
 try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
+    New-Item -ItemType Directory -Force $gamePics | Out-Null
+    Copy-Item (Join-Path $Build "$pics\*") $gamePics -Force
     foreach ($stage in $Stages.Split(",")) {
         $dir = Join-Path $batch $stage
         New-Item -ItemType Directory -Force $dir | Out-Null
@@ -197,6 +217,7 @@ try {
         if (-not $log) { Write-Host "   BAD no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
         Show-Armor $ev $stage
+        Show-Pictures $ev $stage
         if ($stage -eq "play") { continue }
         $fight[$stage] = @{}
         foreach ($t in @(& $ev '"ev":"tr_turn"')) { $fight[$stage][[int]$t.turn] = "$($t.data.actor) " }
@@ -225,6 +246,7 @@ try {
     Get-Process $proc -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 2
     if (Test-Path $keep) { Copy-Item $keep $dll -Force }
+    if (-not $hadPics -and (Test-Path $gamePics)) { Remove-Item $gamePics -Recurse }
     $back = (Get-FileHash $dll).Hash -eq $before
     if ($back -and (Test-Path $keep)) { Remove-Item $keep }
 }

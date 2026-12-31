@@ -1,5 +1,6 @@
 // Barrière narrative, pause, scènes synchronisées (D20, D24), relevés périodiques.
 #include "explore_internal.hpp"
+#include "../ui/plates_ui.hpp"
 
 namespace e33::explore::detail {
 
@@ -468,7 +469,11 @@ void poll_tick()
     waited_line_tick(narr);
     // Menu pause local, ou carte de tutoriel en combat
     tutorial_tick(game::in_battle());
-    const bool paused = game::pause_menu_visible() || (s.share_tutorial && s.tutorial_open && !watching_fight());
+    // The mod's own card about plates: the same, only that it doesn't stop the game by itself. For someone who watches it closes with the reader's.
+    const bool card = plates_ui::card_open(), card_holds = card && !watching_fight();
+    if (card && !card_holds && plates_ui::card_open_for() > 2.0 && !s.remote_pause[static_cast<uint8_t>(s.net.sole_player())]) plates_ui::close_card("reader");
+    if (card_holds) s.pause_reasons.insert("plates_card"); else s.pause_reasons.erase("plates_card");
+    const bool paused = game::pause_menu_visible() || (s.share_tutorial && s.tutorial_open && !watching_fight()) || card_holds;
     if (paused != s.local_pause) {
         s.local_pause = paused;
         const bool battle = game::in_battle();

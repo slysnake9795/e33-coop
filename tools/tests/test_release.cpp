@@ -9,6 +9,7 @@
 #include "../../native/common/duel.hpp"
 #include "../../native/common/hero_skills.hpp"
 #include "../../native/common/pictos.hpp"
+#include "../../native/common/plates_card.hpp"
 #include "../../native/common/skill_text.hpp"
 #include "../../native/common/skills.hpp"
 #include "../../native/common/release.hpp"
@@ -357,8 +358,15 @@ void test_pictos()
     CHECK(harmful("BP_BattleBuff_Cursed_C") && harmful("BP_BattleBuff_Burn_C") && !harmful("BP_BattleBuff_BurnAggregator_C") && !harmful("BP_BattleBuff_Powerful_125_C") && !harmful("BP_BattleBuff_Defense15_C") && !harmful("BP_LU_Burn_C") && !harmful("BP_BattleBuff_C"));
 }
 
+void test_plates_card()
+{
+    using e33::plates_card::new_playthrough;
+    CHECK(!new_playthrough(0, 1) && !new_playthrough(5, 5) && !new_playthrough(5, 6) && new_playthrough(5, 1) && !new_playthrough(5, 0));
+}
+
 int main()
 {
+    test_plates_card();
     test_pictos();
     test_versions();
     test_balance();

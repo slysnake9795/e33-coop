@@ -309,6 +309,24 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
     }
 }
 
+View view()
+{
+    View v;
+    if (!ready()) return v;
+    v.fight = g.id;
+    v.turn = turn();
+    for (UObject* e : game::enemies()) {
+        if (!e || game::is_dead_fast(e)) continue;
+        const Plates p = plates_of(game::stats(e), e);
+        if (p.start <= 0) continue;
+        v.start = p.start;
+        v.left = p.left;
+        v.broken = is_broken(game::stats(e));
+        break;
+    }
+    return v;
+}
+
 void tick()
 {
     static double next = 0;

@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches: ["**"]
-    paths: ["native/**", "tools/fakepeer/**", "tools/tests/**", "tools/installer/**", "tools/CMakeLists.txt", "VERSION", ".github/workflows/build.yml", ".gitmodules"]
+    paths: ["native/**", "assets/**", "tools/fakepeer/**", "tools/tests/**", "tools/installer/**", "tools/CMakeLists.txt", "VERSION", ".github/workflows/build.yml", ".gitmodules"]
   workflow_dispatch: {}
   workflow_call: {}   # release.yml : même build, en mode release (Game__Shipping__Win64 / Release)
 permissions: { contents: read }
@@ -125,6 +125,7 @@ jobs:
           Copy-Item (& $f dwmapi.dll).FullName pkg/
           Copy-Item (& $f UE4SS.dll).FullName pkg/ue4ss/
           Copy-Item (& $f E33Coop.dll).FullName pkg/ue4ss/Mods/E33Coop/dlls/main.dll
+          Copy-Item assets/plates -Filter *.png -Recurse pkg/ue4ss/Mods/E33Coop/plates
           $pdb = & $f E33Coop.pdb; if ($pdb) { Copy-Item $pdb.FullName pkg/ue4ss/Mods/E33Coop/dlls/main.pdb }
           $ver = (Get-Content VERSION -Raw).Trim()
           [IO.File]::WriteAllText("$PWD/pkg/ue4ss/Mods/E33Coop/version.txt", $ver)
