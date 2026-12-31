@@ -1,4 +1,4 @@
-# Plates and hero armor (pictos with Defense), see docs/DECISIONS.md D46 and D51. Three fights, against the enemies of Spring Meadows (-Fight meadows) or Eveque (-Fight eveque).
+# Plates and hero armor (pictos with Defense), see docs/DECISIONS.md D46 and D51. Three fights, against the enemies of Spring Meadows (-Against meadows) or Eveque (-Against eveque).
 # meadows: host and client fight the Chromatic Lancelier (3 plates, bar at the top) with its helpers, one of them a Portier (2 plates, at its own small bar), and
 #          the fight by hand is Gustave and Lune at level 3 against a Portier, a Lancelier and a Volester. What follows is about eveque, all four heroes:
 #   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Eveque has 10 plates, so that Overcharge
@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [string]$Stages = "host,client,play",
-    [ValidateSet("meadows", "eveque")][string]$Fight = "meadows",
+    [ValidateSet("meadows", "eveque")][string]$Against = "meadows",
     [int]$Seed = 1234,
     [int]$MaxTurns = 45,
     [int]$SettleSec = 8,
@@ -80,7 +80,7 @@ function Asset($hero, $name) {
 function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill; combo = @("perfect", "success"); "else" = @{ type = "attack"; combo = @("perfect", "success") } } }
 
 $party = @("Frey", "Lune", "Maelle", "Sciel")
-$meadows = $Fight -eq "meadows"
+$meadows = $Against -eq "meadows"
 # The plates that each enemy has to have.
 function Get-Plates($stage) {
     if (-not $meadows) { return @{ SM_Boss_Eveque = $(if ($stage -eq "play") { 3 } else { 10 }) } }

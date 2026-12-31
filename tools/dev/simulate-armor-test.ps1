@@ -19,8 +19,8 @@ $client = $sc.name -like "*client"
 $l = @()
 $l += '{"ev":"armor_hero","turn":1,"data":{"hero":"Frey","spot":2,"armor":16,"pictos":"RewardingMark 9:7","defense":18,"read":true}}'
 $play = $sc.name -like "*play"
-$want = $(if ($sc.encounter -eq "SM_Eveque*1") { @(, @("SM_Boss_Eveque", $(if ($play) { 3 } else { 10 }))) } elseif ($play) { @(, @("SM_Portier", 2)) } else { @(@("SM_Lancelier_Alpha", 3), @("SM_Portier", 2)) })
-foreach ($w in $want) { $l += '{"ev":"armor_plates","turn":1,"data":{"enemy":"' + $w[0] + '","spot":0,"plates":' + $w[1] + ',"max_hp":6357}}' }
+$want = @($(if ($sc.encounter -eq "SM_Eveque*1") { "SM_Boss_Eveque $(if ($play) { 3 } else { 10 })" } elseif ($play) { "SM_Portier 2" } else { "SM_Lancelier_Alpha 3", "SM_Portier 2" }))
+foreach ($w in $want) { $l += '{"ev":"armor_plates","turn":1,"data":{"enemy":"' + $w.Split(" ")[0] + '","spot":0,"plates":' + $w.Split(" ")[1] + ',"max_hp":6357}}' }
 $l += '{"ev":"plates_place","turn":1,"data":{"spot":1,"how":"in the bar","widget":"W","bar":"B"}}'
 foreach ($t in 1..9) {
     $lost = $(if ($env:SPOIL -and $client -and $t -eq 4) { 1500 } else { 1059 })
@@ -32,7 +32,7 @@ foreach ($t in 1..9) {
 $l += '{"ev":"armor_hit","turn":7,"data":{"on":"SM_Boss_Eveque","enemy":true,"broken":true,"element":1,"times":1.2,"lost":50,"allowed":2225,"landed":true}}'
 foreach ($b in "UnleashCharge 1", "break 1") { $l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"' + $b.Split(" ")[0] + '","plates":' + $b.Split(" ")[1] + ',"full_charge":' + $(if ($env:SPOIL -and $client) { "false" } else { "true" }) + ',"left":2}}' }
 $l += '{"ev":"plates_card","turn":1,"data":{"open":true}}', '{"ev":"coop_pause_local","turn":1,"data":{"paused":true,"in_battle":true}}', '{"ev":"plates_card","turn":1,"data":{"open":false,"why":"test","after_s":6.1}}'
-foreach ($w in $want) { $n = $w[1]; foreach ($p in "0 false", "1 true") { $l += '{"ev":"plates_ui","turn":5,"data":{"start":' + $n + ',"left":2,"broken":' + $p.Split(" ")[1] + ',"falling":' + $p.Split(" ")[0] + ',"pictures":' + $(if ($env:SPOIL -and $client) { 3 } else { 4 }) + ',"wanted":4}}' } }
+foreach ($w in $want) { $n = $w.Split(" ")[1]; foreach ($p in "0 false", "1 true") { $l += '{"ev":"plates_ui","turn":5,"data":{"start":' + $n + ',"left":2,"broken":' + $p.Split(" ")[1] + ',"falling":' + $p.Split(" ")[0] + ',"pictures":' + $(if ($env:SPOIL -and $client) { 3 } else { 4 }) + ',"wanted":4}}' } }
 if ($env:SPOIL -and $client) { $l += '{"ev":"armor_plate_broken","turn":6,"data":{"why":"Immolation","plates":1,"left":1}}' }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 if ($sc.name -like "*host") { Set-Content (Join-Path $dir "recording.jsonl") '{"type": "TurnStart"}' }
@@ -44,7 +44,7 @@ function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) 
 try {
     foreach ($run in "meadows", "meadows 1", "eveque") {
         $which, $spoil = $run.Split(" "); $env:SPOIL = $spoil; $work = Join-Path $root "work$which$spoil"
-        & (Join-Path $PSScriptRoot "armor-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -NoWait -Work $work -Fight $which
+        & (Join-Path $PSScriptRoot "armor-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -NoWait -Work $work -Against $which
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 3) "three fights"
