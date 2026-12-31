@@ -5,6 +5,7 @@
 // "none"): another one there, or several enemies. "duo off": one hero against a merchant, as in the game. "skills off": bosses' own skills as in the game.
 // "plates <enemy> 3": that enemy starts with three plates (also "plates boss 3"). "plate 9.5 20 5" and "picto_armor 50 2 40": the numbers of common/armor.hpp.
 // "breaker UnleashCharge 1 2": plates that a skill takes off, and how many when it has what it is built around. "pierce Percee on": not blocked by plates.
+// "broken 20 35": while it is broken, percent more physical damage, and percent of its health that one attack can take (0: no limit).
 // "break_plates 1": plates that go when the enemy is broken. "breakers off": only that takes plates off, no skill of the list.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
@@ -80,10 +81,11 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             out = x;
             return true;
         };
-        if (w[0] == "plates" || w[0] == "plate" || w[0] == "picto_armor" || w[0] == "breaker" || w[0] == "break_plates") {
+        if (w[0] == "plates" || w[0] == "plate" || w[0] == "picto_armor" || w[0] == "breaker" || w[0] == "break_plates" || w[0] == "broken") {
             double a = 0, b = 0, c = 0;
             auto& n = base.armor_numbers;
             if (w[0] == "plates" && w.size() == 3 && w[1].size() <= 100 && number(2, armor::kMaxPlates, a)) base.plates[w[1]] = static_cast<int>(a);
+            else if (w[0] == "broken" && w.size() == 3 && number(1, 900, a) && number(2, 100, b)) { n.broken_bonus = a; n.broken_limit = b; }
             else if (w[0] == "break_plates" && w.size() == 2 && number(1, armor::kMaxPlates, a)) base.break_plates = static_cast<int>(a);
             else if (w[0] == "breaker" && w.size() == 4 && w[1].size() <= 60 && number(2, armor::kMaxPlates, a) && number(3, armor::kMaxPlates, b)) base.breakers[hero_skills::skill_name(w[1])] = {static_cast<int>(a), static_cast<int>(b)};
             else if (w[0] == "plate" && w.size() == 4 && number(1, 99, a) && number(2, 100, b) && number(3, 100, c)) { n.plate = a; n.limit_one = b; n.limit_ten = c; }
@@ -130,7 +132,7 @@ inline std::string text(const Rules& r)
     out += r.armor_on ? ";armor on" : ";armor off";
     out += ";plate " + num(a.plate) + " " + num(a.limit_one) + " " + num(a.limit_ten) + ";picto_armor " + num(a.picto_share) + " " + num(a.picto_flat) + " " + num(a.curve);
     for (const auto& [n, c] : r.plates) out += ";plates " + n + " " + std::to_string(c);
-    out += std::string(r.breaker_list ? ";breakers on" : ";breakers off") + ";break_plates " + std::to_string(r.break_plates);
+    out += std::string(r.breaker_list ? ";breakers on" : ";breakers off") + ";break_plates " + std::to_string(r.break_plates) + ";broken " + num(a.broken_bonus) + " " + num(a.broken_limit);
     for (const auto& [n, c] : r.breakers) out += ";breaker " + n + " " + std::to_string(c.plates) + " " + std::to_string(c.more);
     for (const auto& n : r.piercing) out += ";pierce " + n + " on";
     for (const auto& [enc, e] : r.extra_by_encounter) out += ";extra " + enc + " " + e;

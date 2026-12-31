@@ -818,6 +818,11 @@ undone by numbers. Plates block every kind of hit, or Lune's elements would pass
 **Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
 Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. The menus still say Defense and don't show armor.
 
+**While it is broken** (Dan's idea): until the enemy recovers, its other plates are ignored and physical hits do 20% more; one attack can then take up to 35% of its health
+(`broken 20 35`; that limit is a proposal). Only for enemies that started with plates. The game itself already
+raises damage on a broken enemy by 20%, whatever the kind: Sciel's Focused Foretell in Twilight did 430 on the broken Portier and 358 without the Break (build 140, pictos-host,
+turns 15 and 23), and a guide says the same. So physical hits come to 1.2 x 1.2 = 1.44 and all others to 1.2. A Stun that isn't a Break adds nothing (Mayhem, turns 49 and 56).
+
 **Breaks per fight**: the bar is full after damage of `BreakBarHPPercent` of the enemy's health (`DT_jRPG_Enemies`): Évêque and Goblu 30, Sakapatate 50, Lampmaster and the
 mirror Renoir 60, Paintress 40, Simon 90, most normal enemies 80 or 120. Basic hits fill it by exactly the health they take, some skills by less. So by damage alone about three
 Breaks against Évêque and one against Simon. If plates also slow the bar (`bar_before` and `break_bar` in `armor_hit` show it), they protect themselves.

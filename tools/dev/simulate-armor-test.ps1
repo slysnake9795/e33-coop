@@ -25,6 +25,7 @@ foreach ($t in 1..9) {
     $l += '{"ev":"armor_hit","turn":' + $t + ',"data":{"on":"SM_Boss_Eveque","enemy":true,"times":0.715,"lost":' + $lost + ',"allowed":1059,"landed":true,"pierced":true,"bar_before":100,"break_bar":900,"break_max":2300}}'
     $l += '{"ev":"armor_hit","turn":' + $t + ',"data":{"on":"Frey","enemy":false,"armored":true,"times":0.8,"lost":30,"landed":true,"ok":true}}'
 }
+$l += '{"ev":"armor_hit","turn":7,"data":{"on":"SM_Boss_Eveque","enemy":true,"broken":true,"element":1,"times":1.2,"lost":50,"allowed":2225,"landed":true}}'
 foreach ($b in "UnleashCharge 1", "UnleashCharge 2", "Immolation 1", "counter:Maelle 1", "GrimPrediction 1", "PerfectBreak_Gustave 2", "RockSlide 2", "break 1") { $l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"' + $b.Split(" ")[0] + '","plates":' + $b.Split(" ")[1] + ',"left":2}}' }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 if ($sc.name -like "*host") { Set-Content (Join-Path $dir "recording.jsonl") '{"type": "TurnStart"}' }

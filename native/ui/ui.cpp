@@ -188,6 +188,8 @@ constexpr Entry kTexts[] = {
     {"omen_moon", "Lune : les compétences des alliés consomment Présage pour plus de dégâts", "Moon: allies' skill hits consume Foretell for more damage"},
     {"twilight_start", "Crépuscule : +{0} % de dégâts pour tous les héros", "Twilight: +{0}% damage for all heroes"},
     {"plates_line", "Plaques {0}/{1}", "Plates {0}/{1}"},
+    {"plates_open", "BRISÉ : plaques ignorées ({0}/{1})", "BROKEN: plates ignored ({0}/{1})"},
+    {"plates_back", "L'ennemi se relève, plaques : {0}", "The enemy recovers, plates: {0}"},
     {"armor_line", "Armure : {0}", "Armor: {0}"},
     {"plate_broken", "Une plaque est brisée, encore {0}", "Plate broken, {0} left"},
     {"plates_gone", "Plus de plaques : l'ennemi subit tous les dégâts", "All plates broken: the enemy takes full damage"},

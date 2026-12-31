@@ -86,7 +86,7 @@ function New-Scenario($stage) {
         $sc.launch_args = @("-e33solo=1", "-e33updates=off")
         return $sc
     }
-    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{}, @{ "break" = 0 }, @{}) }   # their third turn: Eveque's yellow bar is full, and Fleuret Fury, which isn't on the list, breaks it
+    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{}, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }, @{}) }   # their third and sixth turn: Eveque's yellow bar is full, and Fleuret Fury, which isn't on the list, breaks it
     $sc.target_hero = "Maelle"; $sc.full_charge = @(3)   # for Gustave's second Overcharge
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 840; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
@@ -118,6 +118,15 @@ function Show-Armor($ev, $stage) {
         foreach ($k in $want.Keys) { Say (@($broken | Where-Object { "$($_.data.why) $($_.data.plates)" -eq $k }).Count) "   seen: $($want[$k]), $($k.Split(' ')[1]) off" }
     }
     Write-Host "   Breaks (yellow bar full, then a skill that can Break): $(@(& $ev '"ev":"armor_break"').Count)"
+    $open = @($onEnemy | Where-Object { $_.data.broken }); $phys = @($open | Where-Object { $_.data.element -eq 1 })
+    Say ($stage -eq "play" -or ($open.Count -and -not @($open | Where-Object { [math]::Abs($_.data.times - $(if ($_.data.element -eq 1) { 1.2 } else { 1 })) -gt 0.001 }).Count)) "hits while it was broken, plates ignored: $($open.Count), $($phys.Count) of them physical with 20% more; recovered $(@(& $ev '"ev":"armor_recovered"').Count) times"
+    # Does the game itself raise damage on a broken enemy? Same hero, skill and element, no critical hits: what is left after the mod's own changes.
+    $part = { param($h) [double]$h.data.dealt / ([double]$h.data.attack * $h.data.power_mult * $h.data.mult * $h.data.times) }
+    $clean = @($onEnemy | Where-Object { $_.data.landed -and -not $_.data.critical -and $_.data.skill -and $_.data.attack -gt 0 -and $_.data.mult -gt 0 -and $_.data.dealt -gt 0 -and -not $_.data.cut })
+    foreach ($g in @($clean | Group-Object { "$($_.data.by) $($_.data.skill) $($_.data.element)" })) {
+        $x = @($g.Group | Where-Object { $_.data.broken }); $y = @($g.Group | Where-Object { -not $_.data.broken })
+        if ($x -and $y) { Write-Host "   $($g.Name): the game's own damage is $([math]::Round(($x | ForEach-Object { & $part $_ } | Measure-Object -Average).Average / ($y | ForEach-Object { & $part $_ } | Measure-Object -Average).Average, 2)) times as much on the broken enemy ($($x.Count) hits against $($y.Count))" }
+    }
     $bar = @($onEnemy | Where-Object { $_.data.landed -and $_.data.lost -gt 0 -and $_.data.break_bar -gt $_.data.bar_before })
     if ($bar) { Write-Host "   yellow bar filled per point of health lost: $([math]::Round(($bar | ForEach-Object { $_.data.break_bar - $_.data.bar_before } | Measure-Object -Sum).Sum / ($bar | ForEach-Object { $_.data.lost } | Measure-Object -Sum).Sum, 2)), full at $(@($bar | ForEach-Object { $_.data.break_max } | Sort-Object -Unique) -join ', ')" }
     $through = @($onEnemy | Where-Object { $_.data.pierced }); Say ($through.Count -or $stage -eq "play") "hits of Percee past the plates: $($through.Count)"

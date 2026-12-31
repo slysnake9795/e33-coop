@@ -197,6 +197,8 @@ constexpr const char* kTemplate =
     "# plate = 9.5, 20, 5\r\n"
     "# Plates that go when the enemy is broken (yellow bar), whoever does it:\r\n"
     "# break_plates = 1\r\n"
+    "# While it is broken, plates are ignored: percent more physical damage, percent of its health that one attack can take at most (0: no limit):\r\n"
+    "# broken = 20, 35\r\n"
     "# Only a Break takes plates off, none of the skills below:\r\n"
     "# breakers off\r\n"
     "# Plates that a skill takes off, and with full charges (Overcharge), the right Stain spent (Lune) or Foretell on the enemy (Sciel). 0, 0: none.\r\n"
