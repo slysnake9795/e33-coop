@@ -11,6 +11,7 @@
 #   again), F9 where a cutscene starts, from any area. The game closes a moment after a cutscene is over, or earlier by hand. Then a second launch by
 #   itself: the leader's side. The stand-in Lune sends what her game sent for that cutscene, and for a talk with the gramophone in an earlier run (-Talk),
 #   and last both touch the gramophone in the same moment.
+# -Scenes without -Hands: only that second launch, with the newest cutscene and talk that a person started in an earlier run.
 # -From latest: the newest run in -Work whose recording of the leader's side has the fight that Lune asked for (an -Errand run has none, and the
 #   stand-in stops at once with it).
 # -Errand: only the leader's side, nothing to press. The stand-in Lune picks up an item 69 m from Gustave, then leaves the area by the way out, with the
@@ -99,8 +100,16 @@ if ($Hands) {
 }
 if ($Errand) { $Stages = "leader" }
 $gramophone = '"dir":"c2h","type":"SceneStart".*BP_Dialogue_Gramophone'
-if ($Hands -and $Scenes) {
-    $Stages = "joined,scenes"
+$cutscene = '"dir":"c2h","type":"SceneStart".*"kind":1'
+$mine = Join-Path $batch "joined/recording-client.jsonl"
+if ($Scenes) {
+    $Stages = if ($Hands) { "joined,scenes" } else { "scenes" }
+    if (-not $Hands) {
+        $mine = Get-ChildItem (Join-Path $Work "*-own/joined/recording-client.jsonl") | Where-Object { Select-String -Path $_.FullName -Pattern $cutscene -Quiet } |
+            Sort-Object FullName | Select-Object -Last 1 | ForEach-Object { $_.FullName }
+        if (-not $mine) { Write-Host "STOP: no earlier run in $Work has a cutscene that Lune started"; exit 1 }
+        Write-Host "The cutscene that Lune started in $mine"
+    }
     if (-not $Talk) {
         $Talk = Get-ChildItem (Join-Path $Work "*-own/joined/recording-client.jsonl") | Where-Object { Select-String -Path $_.FullName -Pattern $gramophone -Quiet } |
             Sort-Object FullName | Select-Object -Last 1 | ForEach-Object { $_.FullName }
@@ -117,8 +126,7 @@ try {
         $replay = $stage -eq "scenes"   # the leader's side of what a person started as Lune
         $leader = $stage -eq "leader" -or $replay
         if ($replay) {
-            $mine = Join-Path $batch "joined/recording-client.jsonl"
-            $cut = (Test-Path $mine) -and (Select-String -Path $mine -Pattern '"dir":"c2h","type":"SceneStart".*"kind":1' -Quiet)
+            $cut = (Test-Path $mine) -and (Select-String -Path $mine -Pattern $cutscene -Quiet)
             if ((Test-Path $mine) -and (Select-String -Path $mine -Pattern $gramophone -Quiet)) { $Talk = $mine }
             if (-not $cut) { Write-Host "BAD no cutscene was sent in the first launch, so your side only gets the talk" }
             if (-not $cut -and -not $Talk) { continue }
@@ -257,7 +265,9 @@ try {
                 Write-Host "   $(if (& $near $played $m) { 'OK ' } else { 'BAD' }) she started a cutscene: arrived $([bool]$m), it started for Gustave: $([bool](& $near $played $m)) $($played.data.scene | Select-Object -Unique)"
             }
             if ($res) { Write-Host "       the mod's own look: $(@($res | Where-Object { $_.data.ok }).Count) of $($res.Count) started here" }
-            Write-Host "       talks and cutscenes seen by Gustave: $($began.Count), brought over to her: $(@(& $ev '"ev":"free_brought"').Count)"
+            Write-Host "       talks and cutscenes seen by Gustave: $($began.Count), watched to the end: $(@(& $ev '"ev":"coop_narrative"' | Where-Object { -not $_.data.active }).Count)"
+            $came = @(& $ev '"ev":"free_brought"')
+            Write-Host "   $(if ($came) { 'OK ' } else { 'BAD' }) brought over to her when they were apart: $($came.Count) times$(if ($came) { ' (' + (($came | ForEach-Object { "$($_.data.why), $([Math]::Round($_.data.off / 100)) m" }) -join '; ') + ')' })"
             if ($Talk -and $tie) {
                 $twice = @($said | Where-Object { $_.ts -ge $tie.ts }).Count
                 $took = @(& $ev '"ev":"coop_pilot_change"' | Where-Object { $_.ts -ge $tie.ts -and $_.data.to -ne 0 }).Count
