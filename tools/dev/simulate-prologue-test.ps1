@@ -15,8 +15,8 @@ $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", "
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 if (-not $sc.new_game -or $sc.explore[0].do -ne "scene_check" -or $sc.launch_args -notcontains "-e33role=host") { throw "scenario" }
 Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
-$l = @('{"ev":"coop_sequence_started","data":{}}')
-foreach ($w in @("running", 4, "true"), @("game_paused", 0, "true"), @("running_again", 3.9, "true"), @("skip_menu", 0, "true"), @("skip_refused", 0, "true"), @("skip_allowed", 0, "false")) {
+$l = @('{"ev":"coop_sequence_started","data":{}}', '{"ev":"coop_sequence_finished","data":{}}')
+foreach ($w in @("running", 4, "true"), @("game_paused", 0, "true"), @("running_again", 3.9, "true"), @("skip_menu", 0, "true"), @("skip_refused", 0, "true"), @("skip_allowed", 0, "true")) {   # true: the next scene is on by then (the run of 2026-12-31)
     $l += '{"ev":"tr_scene_check","data":{"what":"' + $w[0] + '","moved_s":' + $w[1].ToString([Globalization.CultureInfo]::InvariantCulture) + ',"playing":' + $w[2] + '}}' }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden

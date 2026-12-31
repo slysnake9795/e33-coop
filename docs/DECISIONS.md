@@ -863,9 +863,9 @@ The fight with Maelle began 25 to 30 s apart: the lines of a talk go on at each 
 - A tutorial card belongs to the player who fights: the one who watches has it too, but it closes by itself and holds nobody up.
 **Never stuck**: a player who leaves or loses the connection isn't waited for; nor one who isn't kept by anything (loading, a scene, a menu) for 10 s. At most
 300 s for a cutscene and 90 s for a question.
-**Open**, nothing of this has run in the game: whether a cutscene stands still with the game's pause (if not, the sequence itself is paused; `coop_scene_still`),
-whether the game's skip is refused without its pause flag, and films that aren't level sequences, which don't wait at the start. `tools/dev/prologue-test.ps1`
-checks the first two on one PC.
+**Seen in the game** (build 154, one PC, `tools/dev/prologue-test.ps1`, the opening): the cutscene stands still with the game's pause and goes on after it, the
+game's skip does nothing without its pause flag, and works with it. **Open**: everything with two PCs, and films that aren't level sequences, which don't wait at
+the start.
 
 ## D50 — A player without a hero watches (2026-12-31, Dan's choice)
 

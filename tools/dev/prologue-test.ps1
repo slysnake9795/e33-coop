@@ -92,7 +92,7 @@ try {
     Say ($looks.game_paused -and $looks.game_paused.moved_s -ge 0 -and $looks.game_paused.moved_s -lt 0.3 -and $looks.game_paused.playing) "it stands still while the game waits: $($looks.game_paused.moved_s) s"
     Say ($looks.running_again.moved_s -gt 2) "it goes on afterwards: $($looks.running_again.moved_s) s"
     Say ($looks.skip_refused.playing) "a skip is refused while the other player watches"
-    Say ($looks.skip_allowed -and -not $looks.skip_allowed.playing) "a skip works when both want it"
+    Say ($looks.skip_allowed -and (Select-String -Path $log.FullName -Pattern '"ev":"coop_sequence_finished"' -Quiet)) "a skip works when both want it"
 } catch {
     $good = $false
     Write-Host "BAD the script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
