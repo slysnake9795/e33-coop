@@ -929,4 +929,5 @@ fight, real ones too, the log says when scenery stood between the camera and the
 3. If somebody fights who isn't in the host's team, the second PC gets the list of who fights (`coop_battle_party_more`).
 
 **Test**: `tools/dev/hero-fight-test.ps1` (one PC, three launches by itself), also tries `SM_EvequeLuneScript*1` to see when Lune comes in. `coop_turn_begin` logs each turn's owners.
-**Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet.
+**Seen** (build 165, one PC with a stand-in, both sides): 1 and 2 work, 15 turns alike, no correction. `SM_EvequeLuneScript*1` with Gustave alone ran 26 turns without Lune.
+**Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet. 3 has not run.
