@@ -805,8 +805,8 @@ still does.
 **Decision**: the damage of a hit is changed in `ReceiveDamageFromObject`, by the hit's own `FinalDamageMultiplier`, put back right after (`native/sync/armor.cpp`,
 numbers in `native/common/armor.hpp` and `balance.txt`).
 - Enemies have plates; only Évêque for now, 3. Each blocks 9.5% of every hit, whatever its kind (10 plates: 95%). While one is up, an attack takes at most 20% of
-  the health with one plate, down to 5% with ten; that is applied in `ReduceHP`. What takes plates off is a list in the rules, once per use of a skill
-  (a proposal, Dan hasn't agreed yet): Overcharge 1 or 2 with full charges, Immolation 1 when it spends an Ice Stain, Maelle's counterattack 1, Twilight Slash 1 on an
+  the health with one plate, down to 5% with ten; that is applied in `ReduceHP`. A Break (the yellow bar) takes one plate off, whoever causes
+  it (Dan's idea). So does a list in the rules, once per use of a skill (a proposal; `breakers off` leaves only the Break), and an attack that does both counts once: Overcharge 1 or 2 with full charges, Immolation 1 when it spends an Ice Stain, Maelle's counterattack 1, Twilight Slash 1 on an
   enemy with Foretell, Shatter and Rockslide 2. Percée isn't blocked by plates, but keeps to the limit.
 - Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap. Defense is taken
   out of physical hits and counts for all the others.
@@ -817,3 +817,7 @@ undone by numbers. Plates block every kind of hit, or Lune's elements would pass
 
 **Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
 Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. The menus still say Defense and don't show armor.
+
+**Breaks per fight**: the bar is full after damage of `BreakBarHPPercent` of the enemy's health (`DT_jRPG_Enemies`): Évêque and Goblu 30, Sakapatate 50, Lampmaster and the
+mirror Renoir 60, Paintress 40, Simon 90, most normal enemies 80 or 120. Basic hits fill it by exactly the health they take, some skills by less. So by damage alone about three
+Breaks against Évêque and one against Simon. If plates also slow the bar (`bar_before` and `break_bar` in `armor_hit` show it), they protect themselves.

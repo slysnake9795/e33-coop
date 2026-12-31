@@ -86,7 +86,8 @@ function New-Scenario($stage) {
         $sc.launch_args = @("-e33solo=1", "-e33updates=off")
         return $sc
     }
-    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike")); $sc.target_hero = "Maelle"; $sc.full_charge = @(3)   # for Gustave's second Overcharge
+    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{}, @{ "break" = 0 }, @{}) }   # their third turn: Eveque's yellow bar is full, and Fleuret Fury, which isn't on the list, breaks it
+    $sc.target_hero = "Maelle"; $sc.full_charge = @(3)   # for Gustave's second Overcharge
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 840; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
     $sc.defense_turns = $defPlan; $sc.actions = $acts
@@ -97,7 +98,7 @@ function New-Scenario($stage) {
 }
 $defPlan = @(@("parry"), @("parry"), @("fail"), @("dodge", "fail"))   # Maelle is the target on every second enemy turn: they parry everything on half of those
 $acts = @((Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "PerfectBreak_Gustave"), (Skill "Lune" "IceGust"), (Skill "Lune" "Immolation"), (Skill "Lune" "RockSlide"),
-          (Skill "Maelle" "Spark"), (Skill "Maelle" "Percee"), (Skill "Sciel" "Foretelling2"), (Skill "Sciel" "GrimPrediction"))
+          (Skill "Maelle" "Spark"), (Skill "Maelle" "Percee"), (Skill "Maelle" "FleuretFury"), (Skill "Sciel" "Foretelling2"), (Skill "Sciel" "GrimPrediction"))
 
 # What the logs say about plates and armor.
 function Show-Armor($ev, $stage) {
@@ -113,9 +114,12 @@ function Show-Armor($ev, $stage) {
     $broken = @(& $ev '"ev":"armor_plate_broken"')
     Say ($broken.Count -or $stage -eq "play") "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
     if ($stage -ne "play") {
-        $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, not full"; "UnleashCharge 2" = "Overcharge, full"; "Immolation 1" = "Immolation with an Ice Stain"; "counter:Maelle 1" = "Maelle's counterattack"; "GrimPrediction 1" = "Twilight Slash on Foretell"; "PerfectBreak_Gustave 2" = "Shatter"; "RockSlide 2" = "Rockslide" }
+        $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, not full"; "UnleashCharge 2" = "Overcharge, full"; "Immolation 1" = "Immolation with an Ice Stain"; "counter:Maelle 1" = "Maelle's counterattack"; "GrimPrediction 1" = "Twilight Slash on Foretell"; "PerfectBreak_Gustave 2" = "Shatter"; "RockSlide 2" = "Rockslide"; "break 1" = "a Break" }
         foreach ($k in $want.Keys) { Say (@($broken | Where-Object { "$($_.data.why) $($_.data.plates)" -eq $k }).Count) "   seen: $($want[$k]), $($k.Split(' ')[1]) off" }
     }
+    Write-Host "   Breaks (yellow bar full, then a skill that can Break): $(@(& $ev '"ev":"armor_break"').Count)"
+    $bar = @($onEnemy | Where-Object { $_.data.landed -and $_.data.lost -gt 0 -and $_.data.break_bar -gt $_.data.bar_before })
+    if ($bar) { Write-Host "   yellow bar filled per point of health lost: $([math]::Round(($bar | ForEach-Object { $_.data.break_bar - $_.data.bar_before } | Measure-Object -Sum).Sum / ($bar | ForEach-Object { $_.data.lost } | Measure-Object -Sum).Sum, 2)), full at $(@($bar | ForEach-Object { $_.data.break_max } | Sort-Object -Unique) -join ', ')" }
     $through = @($onEnemy | Where-Object { $_.data.pierced }); Say ($through.Count -or $stage -eq "play") "hits of Percee past the plates: $($through.Count)"
     $land = @($onHero | Where-Object { $_.data.landed }); $bad = @($land | Where-Object { -not $_.data.ok })
     Say (($land.Count -or $stage -eq "play") -and -not $bad) "physical hits on heroes: $($land.Count) landed, $($bad.Count) of another kind than expected$(if ($land) { ", with armor and without Defense they do $([math]::Round(100 * ($land | ForEach-Object { $_.data.times } | Measure-Object -Average).Average))% of the game's damage" })"

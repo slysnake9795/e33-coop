@@ -112,6 +112,8 @@ static void test_balance()
         CHECK(near(without_defense(110, 7) * 110 / 124, 1) && without_defense(0, 7) == 1 && without_defense(110, 0) == 1);
         CHECK(sent.breakers == r.breakers && sent.piercing == r.piercing && r.piercing.count("Percee") && text(r).size() < 3000 && from_host("boss 1 1 1").breakers.empty());
         CHECK((breaks(r.breakers, "UnleashCharge") == Breaks{1, 2}) && (breaks(r.breakers, "Immolation") == Breaks{0, 1}) && breaks(r.breakers, "counter:Maelle").plates == 1 && breaks(r.breakers, "counter:Lune").plates == 0);
+        const Rules z = from_host(text(parse("breakers off\nbreak_plates = 2", defaults(), &bad)));
+        CHECK(bad.size() == 4 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
         const Rules q = from_host(text(parse("breaker immolation = 0, 0\nbreaker Spark = 1, 1\npierce Percee off\npierce Spark on", defaults(), &bad)));
         CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 0 && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
     }
