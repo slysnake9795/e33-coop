@@ -5,9 +5,9 @@
 # Never creates remotetest.txt. Without settings.ini the mod's auto-update is "auto", which would install the original
 # developer's version over this one, so "updates = off" is always written.
 param(
-    [string]$Name = "build-154",
-    [string]$Run = "53035124777",
-    [string]$Commit = "85b2697993fa9e13ad6a5f6b46fc96252a955986",
+    [string]$Name = "build-161",
+    [string]$Run = "53044462090",
+    [string]$Commit = "6256a65a14007beee3ecd12a048fa1a53a2e704f",
     [string]$Repo = "slysnake9795/e33-coop",
     [string]$Work = "$HOME\Downloads\e33coop",
     [string]$Win64 = ""
@@ -97,5 +97,6 @@ if (-not (Select-String -Path (Join-Path $ue "Mods/mods.txt") -Pattern '^\s*E33C
 if (Test-Path (Join-Path $mod "remotetest.txt")) { $ok = $false; Write-Host "PROBLEM: there is a remotetest.txt in $mod" -ForegroundColor Yellow }
 $others = @(Get-ModList $Win64) + @(Get-PakMods $Win64)
 if ($others) { $ok = $false; Write-Host "PROBLEM: this PC has other mods, the two games may refuse to connect: $($others -join ', ')" -ForegroundColor Yellow }
+Write-Host "On this PC now: $Name. The game's main menu has to show E33 Coop 0.6.35-b$($Name -replace '\D') on both PCs." -ForegroundColor Green
 Write-Host "Compare this line on both PCs:  game $(Get-GameBuild $Win64)  mod $((Get-FileHash (Join-Path $mod 'dlls/main.dll')).Hash.Substring(0, 8))"
 Write-Host $ok

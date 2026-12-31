@@ -875,7 +875,8 @@ the first one stood at a black picture until the games were closed. Nothing had 
 - Until its first picture moves, a cutscene counts as at 0 s for the others: the opening took 5 s more on Dan's PC after the wait was over (build 159).
 - An agreed skip ends with its own cutscene. In build 158 the second try hit the title that follows the opening within a second.
 **The test** (`tools/dev/prologue-test.ps1`): `fakepeer scenes` is the second player in the opening, by the steps in `tools/dev/scenes`. On GitHub two of them play it
-against each other in every build. **Open**: two real PCs, talks and the duel for two, and films that aren't level sequences, which don't wait at
+against each other in every build. Passed in the game on
+Dan's PC with build 161 (all 17 looks, hosting and joining). **Open**: two real PCs, talks and the duel for two, and films that aren't level sequences, which don't wait at
 the start.
 
 ## D50 — A player without a hero watches (2026-12-31, Dan's choice)
