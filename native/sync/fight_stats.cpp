@@ -136,6 +136,8 @@ std::string stats_json(UObject* stats, bool base)
     return o.str();
 }
 
+void close() { finish(-1); }
+
 void init(HookBus& bus)
 {
     using game::path::fn;

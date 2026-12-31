@@ -19,6 +19,7 @@
 #include "../common/jsonlog.hpp"
 #include "../common/minijson.hpp"
 #include "../hooks/game.hpp"
+#include "../sync/fight_stats.hpp"
 #include "../sync/builds.hpp"
 #include "../hooks/hookbus.hpp"
 #include "../hooks/log.hpp"
@@ -597,6 +598,7 @@ void finish(bool pass_if_checks_ok, const std::string& reason)
         .raw("errors", errors_json)
         .str();
 
+    fight_stats::close();   // a fight that ran out of turns or time gets its line too
     log().write("tr_result", JsonObj().add("status", all ? "pass" : "fail").add("reason", reason).raw("summary", summary).raw("counters", counters_json));
     const auto path = std::filesystem::path(launch_args().run_dir) / L"result.json";
     if (std::FILE* f = _wfopen(path.c_str(), L"wb")) {
@@ -2476,7 +2478,7 @@ void tick(float dt)
         if (game::controller() && !game::map_change_in_progress()) {
             // Early: a joining game starts the host's fight by itself 5 s after the world is ready, and needs the same heroes by then.
             static bool added = false;
-            if (!added && !g.sc.add_heroes.empty() && g.phase_t > 2.0 && game::hero_level("Lune") > 0) {
+            if (!added && (!g.sc.add_heroes.empty() || !g.sc.learn.empty()) && g.phase_t > 2.0 && game::hero_level("Lune") > 0) {
                 added = true;
                 for (const auto& n : g.sc.add_heroes)
                     if (!game::add_story_hero(n, static_cast<int>(game::hero_level("Lune")), err)) { fail("add hero: " + err); return; }

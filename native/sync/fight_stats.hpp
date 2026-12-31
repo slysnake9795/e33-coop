@@ -9,6 +9,8 @@
 namespace e33::fight_stats {
 
 void init(HookBus& bus);
+// Writes the line of a fight that is still going, with result -1.
+void close();
 // All of a fighter's stats as the game holds them, {"1":160,"3":27,…} by E_jRPG_StatType. "base": before the changes of this fight.
 std::string stats_json(RC::Unreal::UObject* stats, bool base = false);
 
