@@ -1694,6 +1694,11 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
     double pos = 0, their_pos = -1, their_at = 0;
     double game_ahead = 0, game_behind = 0;    // s, the most that the two pictures were apart
     bool paused = false, left = false;
+    std::string skip_theirs, skip_mine;
+    auto agreed = [&](bool game_says) {        // both want to skip it: it is over here
+        (game_says ? skip_theirs : skip_mine) = scene;
+        if (!scene.empty() && skip_theirs == scene && skip_mine == scene) { scene.clear(); their_pos = -1; }
+    };
     const double deadline = now_s() + a.timeout;
     while (now_s() < deadline && !left && at < steps.size()) {
         net::Datagram d;
@@ -1715,7 +1720,7 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
             else if (std::get_if<proto::Bye>(&m)) left = true;
             else if (std::get_if<proto::Reject>(&m)) seen["rejected"] = t_now;
             else if (auto* r = std::get_if<proto::Reached>(&m)) { if (r->player == game && r->what == proto::ReachedWhat::Scene) { theirs = r->scene; seen["reached " + r->scene] = t_now; } }
-            else if (auto* k = std::get_if<proto::SceneSkip>(&m)) { if (k->player == game) seen["skip"] = t_now; }
+            else if (auto* k = std::get_if<proto::SceneSkip>(&m)) { if (k->player == game) { seen["skip"] = t_now; if (k->scene == scene) agreed(true); } }
             else if (auto* n = std::get_if<proto::NarrativeState>(&m)) { if (n->player == game && !n->active) { seen["over"] = t_now; theirs.clear(); } }
             else if (auto* s = std::get_if<proto::ScenePos>(&m)) {
                 if (s->player != game) continue;
@@ -1746,7 +1751,7 @@ int run_scenes(const Args& a, JsonLog& log, Recorder& rec)
             else if (what == "narrative") link->send(proto::NarrativeState{me, proto::NarrativeKind::Cinematic, true, ++seq});
             else if (what == "reached") { scene = st["scene"].as_string(""); pos = 0; their_pos = -1; paused = false; link->send(proto::Reached{me, proto::ReachedWhat::Scene, 0, scene}); }
             else if (what == "pause" || what == "resume") paused = what == "pause";
-            else if (what == "skip") link->send(proto::SceneSkip{me, ++seq, scene});
+            else if (what == "skip") { link->send(proto::SceneSkip{me, ++seq, scene}); agreed(false); }
             else if (what == "over") { scene.clear(); link->send(proto::NarrativeState{me, proto::NarrativeKind::Cinematic, false, ++seq}); }
             else if (!what.empty()) { log.write("error", JsonObj().add("what", "unknown step " + what)); return 1; }
             ++at;

@@ -663,6 +663,7 @@ Réparation (setters du jeu, testés par Versus [prior]) :
 - `/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C` (`Controller.BP_CinematicSystem` +0x8A8 ; `FL_jRPG_CustomFunctionLibrary_C::GetCinematicsSystem() -> Object`) [dump] :
   - lancer : `TriggerCinematic(FS_TriggerCinematicVariables, USF_BlueprintLatentAction*)`, `StartLevelSequence(ULevelSequence*, FMovieSceneSequencePlaybackSettings)`, `PlayCinematicWithLevelSequence()`, `PlayCinematicWithMediaPlayer()`
   - contrôler : **`SkipCinematic()`**, `PauseCinematic()`, `CanPause(bool&)`, `SetSequencePlayRate(double)`
+  - `PauseCinematic()` a second time ends the pause: `CinematicPaused` is false again and the sequence goes on (build 158, the opening, 2026-12-31)
   - suivre : `OnSequenceStarted()` / `OnSequenceFinished()`, `IsPlayingSequence(bool&)`, `IsPlayingCinematic` (+0x238), `IsSkippingCinematic` (+0x248), `CinematicPaused` (+0x239), `IsInTransition` (+0x350)
   - transitions : `ExecutePreCinematicTransition()` / `ExecutePostCinematicTransition()` / `ExecuteExitPointTransition()`, `CleanUpAfterCinematic()`, `ResumeGameAfterCinematic()`, `DEBUG_AutoSkipCinematicIfNeeded()`
   - délégués `OnCinematicRequested`, `EventWhenTriggeringCinematic`, `EventAfterPostCinematicEvents`, `EventBeforePostCinematicTransitionStarted`
