@@ -104,8 +104,10 @@ static void test_balance()
         CHECK(r.armor_on && sent.armor_on && sent.plates == r.plates && sent.armor_numbers == r.armor_numbers && !from_host("boss 1 1 1").armor_on && !from_host(text(parse("armor off", defaults()))).armor_on);
         bad.clear();
         const Rules o = from_host(text(parse("plates SM_Boss_Eveque = 5\nplates boss 2\nplate = 8, 25, 4\npicto_armor = 80, 1, 50\nplates X 11\nplates X\nplate 1 2\nplate a b c", defaults(), &bad)));
-        CHECK(bad.size() == 4 && plates_for(o.plates, "SM_Boss_Eveque", true) == 5 && plates_for(o.plates, "GO_Goblu", true) == 2 && plates_for(o.plates, "SM_Portier", false) == 0 && o.by_name == defaults().by_name);
+        CHECK(bad.size() == 4 && plates_for(o.plates, "SM_Boss_Eveque", true) == 5 && plates_for(o.plates, "GO_Goblu", true) == 2 && plates_for(o.plates, "SM_Lancelier", false) == 0 && o.by_name == defaults().by_name);
         CHECK((o.armor_numbers == Numbers{8, 25, 4, 80, 1, 50}) && plates_for(r.plates, "SM_Boss_Eveque", true) == 3 && plates_for(r.plates, "GO_Goblu", true) == 0);
+        CHECK(plates_for(r.plates, "SM_Portier", false) == 2 && plates_for(sent.plates, "SM_Portier", false) == 2 && plates_for(r.plates, "SM_First_Portier", false) == 0 && plates_for(r.plates, "SM_Lancelier_Alpha", true) == 3 && plates_for(r.plates, "SM_Abbest_Alpha", true) == 3);
+        CHECK(plates_for(r.plates, "SM_Lancelier", false) == 0 && plates_for(r.plates, "SM_Abbest", false) == 0 && plates_for(r.plates, "SM_Volester", false) == 0 && plates_for(r.plates, "SM_Mime", false) == 0 && attack_limit(n, 2, 696) == 127);
         CHECK(near(plates_let_through(n, 0), 1) && near(plates_let_through(n, 3), 0.715) && near(plates_let_through(n, 10), 0.05) && near(plates_let_through(n, 99), 0.05));
         CHECK(attack_limit(n, 0, 6357) == -1 && attack_limit(n, 1, 1000) == 200 && attack_limit(n, 10, 1000) == 50 && attack_limit(n, 3, 6357) == 1059);
         CHECK(picto_armor(n, 0) == 0 && picto_armor(n, 6) == 5 && picto_armor(n, 2361) == 1183);

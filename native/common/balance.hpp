@@ -46,7 +46,7 @@ struct Rules {
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, {{"SM_Boss_Eveque", 3}}, {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".

@@ -13,8 +13,9 @@ namespace e33::armor {
 void init(HookBus& bus);
 void tick();             // the line on screen
 
-// The enemy with plates that is shown (the first one that lives). fight 0: no fight that the mod follows; start 0: no plates in it.
-struct View { uint64_t fight = 0; uint32_t turn = 0; int start = 0, left = 0; bool broken = false; };
+// The living enemies with plates. fight 0: no fight that the mod follows.
+struct Plated { RC::Unreal::UObject* enemy = nullptr; int spot = 0, start = 0, left = 0; bool boss = false, broken = false; };   // boss: the game draws its health bar at the top of the screen
+struct View { uint64_t fight = 0; uint32_t turn = 0; std::vector<Plated> enemies; };
 View view();
 
 // Plates left and armor, for the comparison between the PCs. Part of hero_skills::shared_fields and set_shared, same rules as there.

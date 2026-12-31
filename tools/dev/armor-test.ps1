@@ -1,4 +1,6 @@
-# First version of plates (Eveque) and hero armor (pictos with Defense), see docs/DECISIONS.md D46. Three fights against Eveque with all four heroes:
+# Plates and hero armor (pictos with Defense), see docs/DECISIONS.md D46 and D51. Three fights, against the enemies of Spring Meadows (-Fight meadows) or Eveque (-Fight eveque).
+# meadows: host and client fight the Chromatic Lancelier (3 plates, bar at the top) with its helpers, one of them a Portier (2 plates, at its own small bar), and
+#          the fight by hand is Gustave and Lune at level 3 against a Portier, a Lancelier and a Volester. What follows is about eveque, all four heroes:
 #   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Eveque has 10 plates, so that Overcharge
 #            and Breaks show and skills like Immolation, Rockslide and Shatter can be seen to take none, and Gustave is far too strong, so that the limit per attack does.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must count the same plates and the same damage.
@@ -9,6 +11,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [string]$Stages = "host,client,play",
+    [ValidateSet("meadows", "eveque")][string]$Fight = "meadows",
     [int]$Seed = 1234,
     [int]$MaxTurns = 45,
     [int]$SettleSec = 8,
@@ -77,6 +80,12 @@ function Asset($hero, $name) {
 function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill; combo = @("perfect", "success"); "else" = @{ type = "attack"; combo = @("perfect", "success") } } }
 
 $party = @("Frey", "Lune", "Maelle", "Sciel")
+$meadows = $Fight -eq "meadows"
+# The plates that each enemy has to have.
+function Get-Plates($stage) {
+    if (-not $meadows) { return @{ SM_Boss_Eveque = $(if ($stage -eq "play") { 3 } else { 10 }) } }
+    if ($stage -eq "play") { @{ SM_Portier = 2 } } else { @{ SM_Lancelier_Alpha = 3; SM_Portier = 2 } }
+}
 $pictos = @{ Frey = @("rewardingmark", "healingparry"); Lune = @("healingmark", "sosshell"); Maelle = @("teamwork", "burningmark"); Sciel = @("cleansingtint", "weakeningmark") }
 function New-Scenario($stage) {
     $play = $stage -eq "play"
@@ -84,7 +93,9 @@ function New-Scenario($stage) {
         name = "armor_$stage"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = $party; encounter = "SM_Eveque*1"; enemy_level = 4
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{}
     }
-    foreach ($h in $party) { $big = $h -eq "Frey" -and -not $play; $sc.builds[$h] = @{ level = $(if ($big) { 40 } else { 4 }); weapon = $(if ($big) { 25 } else { 2 }); attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
+    if ($meadows) { $sc.encounter = $(if ($play) { "SM_Portier*1Lancelier*1Volester*1" } else { "SM_Lancelier_Alpha" }) }
+    if ($meadows -and $play) { $sc.add_heroes = @(); $sc.party = @("Frey", "Lune"); $sc.enemy_level = 3 }
+    foreach ($h in $sc.party) { $big = $h -eq "Frey" -and -not $play; $sc.builds[$h] = @{ level = $(if ($big) { 40 } elseif ($meadows -and $play) { 3 } else { 4 }); weapon = $(if ($big) { 25 } else { 2 }); attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
     if ($play) {
         $sc.manual = $true; $sc.defense = @("manual"); $sc.max_turns = 1000; $sc.timeout_s = $PlaySec - 60
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1")
@@ -96,18 +107,20 @@ function New-Scenario($stage) {
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
     $sc.defense_turns = $defPlan; $sc.actions = $acts
     $sc.max_turns = $MaxTurns + $(if ($stage -eq "host") { 3 } else { 0 })   # the host goes further, so that the recording never ends first
-    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=plates=SM_Boss_Eveque=10", "-e33platesui=1", "-e33platescard=6") }
+    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33platesui=1", "-e33platescard=6"); if (-not $meadows) { $sc.launch_args += "-e33rules=plates=SM_Boss_Eveque=10" } }
     else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off", "-e33platesui=1", "-e33platescard=6") }
     $sc
 }
 $defPlan = @(@("parry"), @("parry"), @("fail"), @("dodge", "fail"))   # Maelle is the target on every second enemy turn: they parry everything on half of those
-$acts = @((Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "PerfectBreak_Gustave"), (Skill "Lune" "IceGust"), (Skill "Lune" "Immolation"), (Skill "Lune" "RockSlide"),
+$first = Skill "Frey" "Combo1_Gustave"; if ($meadows) { $first.target = "enemy:1" }   # the Portier among the helpers: its own bar shows when it is hit
+$acts = @($first, (Skill "Frey" "UnleashCharge"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "PerfectBreak_Gustave"), (Skill "Lune" "IceGust"), (Skill "Lune" "Immolation"), (Skill "Lune" "RockSlide"),
           (Skill "Maelle" "FleuretFury"), (Skill "Maelle" "Percee"), (Skill "Maelle" "Spark"), (Skill "Sciel" "Foretelling2"), (Skill "Sciel" "GrimPrediction"))
 
 # What the logs say about plates and armor.
 function Show-Armor($ev, $stage) {
     foreach ($h in @(& $ev '"ev":"armor_hero"')) { Say ($h.data.armor -gt 0 -and $h.data.read -and $h.data.pictos -notlike "*not found*") "armor of $($h.data.hero -replace '^Frey$', 'Gustave'): $($h.data.armor), Defense $($h.data.defense) ($($h.data.pictos))" }
-    $first = @(& $ev '"ev":"armor_plates"'); Say (@($first | Where-Object { $_.data.plates -eq $(if ($stage -eq "play") { 3 } else { 10 }) }).Count -eq 1) "enemies with plates: $(@($first | ForEach-Object { "$($_.data.enemy) $($_.data.plates)" }) -join ', ')"
+    $first = @(& $ev '"ev":"armor_plates"'); $want = Get-Plates $stage
+    Say (-not @($want.Keys | Where-Object { $k = $_; -not @($first | Where-Object { $_.data.enemy -eq $k -and $_.data.plates -eq $want[$k] }).Count }).Count -and -not @($first | Where-Object { $want[$_.data.enemy] -ne $_.data.plates }).Count) "enemies with plates: $(@($first | ForEach-Object { "$($_.data.enemy) $($_.data.plates)" }) -join ', ')"
     $hits = @(& $ev '"ev":"armor_hit"'); $onEnemy = @($hits | Where-Object { $_.data.enemy }); $onHero = @($hits | Where-Object { -not $_.data.enemy -and $_.data.armored })
     Say ($onEnemy.Count) "hits on plates: $($onEnemy.Count), let through $(@($onEnemy | ForEach-Object { [math]::Round(100 * $_.data.times, 1) } | Sort-Object -Unique) -join '%, ')%"
     $cut = @(& $ev '"ev":"armor_reduce"'); $hard = @($cut | Where-Object { $_.data.taken -lt $_.data.asked })
@@ -143,8 +156,12 @@ function Show-Armor($ev, $stage) {
 
 # The pictures of the plates, and the card.
 function Show-Pictures($ev, $stage) {
-    $made = @(& $ev '"ev":"plates_ui"'); $wrong = @($made | Where-Object { $_.data.pictures -ne $_.data.wanted }); $n = $(if ($stage -eq "play") { 3 } else { 10 })
-    Say (@($made | Where-Object { $_.data.start -eq $n }).Count -and -not $wrong) "plates drawn $($made.Count) times, $($wrong.Count) times with a picture missing"
+    $made = @(& $ev '"ev":"plates_ui"'); $wrong = @($made | Where-Object { $_.data.pictures -ne $_.data.wanted }); $want = Get-Plates $stage
+    Say (-not @($want.Values | Where-Object { $n = $_; -not @($made | Where-Object { $_.data.start -eq $n }).Count }).Count -and -not $wrong) "plates drawn $($made.Count) times, $($wrong.Count) times with a picture missing"
+    if ($want.ContainsKey("SM_Portier")) {
+        $place = @(& $ev '"ev":"plates_place"')
+        Say (@($place | Where-Object { $_.data.how -like "*the bar" }).Count) "the Portier's plates are $(if ($place) { $place[0].data.how } else { 'nowhere, its health bar never showed' }) ($($place[0].data.widget) $($place[0].data.bar))"
+    }
     $fail = @(& $ev '"ev":"plates_picture_error"'); if ($fail) { Write-Host "      $($fail[0].data | ConvertTo-Json -Compress)" }
     $fell = @($made | Where-Object { $_.data.falling -gt 0 }); $open = @($made | Where-Object { $_.data.broken })
     Say (($fell.Count -and $open.Count) -or $stage -eq "play") "seen falling off: $($fell.Count) times, hanging loose during a Break: $($open.Count) times"
@@ -188,7 +205,7 @@ try {
         if ($stage -eq "play") {
             try { [console]::Beep(880, 400); [console]::Beep(1175, 600) } catch { }
             Write-Host ""
-            Write-Host "YOUR TURN: the game opens now. You play all four heroes against Eveque. Play until you win or lose, the game then closes by itself." -ForegroundColor Green
+            Write-Host "YOUR TURN: the game opens now. You play $(if ($meadows) { "Gustave and Lune against a Portier, a Lancelier and a Volester" } else { "all four heroes against Eveque" }). Play until you win or lose, the game then closes by itself." -ForegroundColor Green
             if (-not $NoWait) { Read-Host "Press Enter when you are back at the PC" | Out-Null }
         } else { Write-Host "Fight '$stage': by itself, hands off." }
         $size = $(if ($stage -eq "play") { @() } else { @("-windowed", "-ResX=1280", "-ResY=720") })
