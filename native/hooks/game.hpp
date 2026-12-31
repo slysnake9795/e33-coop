@@ -288,6 +288,10 @@ using Worn = std::map<std::pair<int, int>, std::string>;
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary = nullptr, Worn* worn = nullptr, reflect::Leaves* leaves = nullptr);
 // The hero wears exactly this afterwards (true) or the game refused (false, in the log as coop_build_equip).
 bool dress(const std::string& name, const Worn& want);
+// Test only: loaded data tables, their rows (key -> memory), and everything in the bag that can be worn.
+std::vector<UObject*> data_tables();
+std::vector<std::pair<std::string, uint8_t*>> data_table_rows(UObject* table, RC::Unreal::UStruct*& row_struct);
+std::map<std::string, UObject*> item_instances_by_name();
 // États de tous les personnages, sérialisés par le jeu (save V8 ne contenant que CharactersCollection).
 bool make_characters_blob(const std::wstring& slot, std::vector<uint8_t>& bytes, std::string& err);
 // Applique (LoadCharacterState) les personnages nommés d'un tel blob.

@@ -2321,6 +2321,20 @@ std::vector<std::pair<std::string, uint8_t*>> table_rows(UObject* dt, UStruct*& 
 }
 } // namespace
 
+std::vector<std::pair<std::string, uint8_t*>> data_table_rows(UObject* table, UStruct*& row_struct) { return table_rows(table, row_struct); }
+std::map<std::string, UObject*> item_instances_by_name() { return item_instances(); }
+
+std::vector<UObject*> data_tables()
+{
+    std::vector<UObject*> out;
+    for (const wchar_t* cls : {STR("DataTable"), STR("CompositeDataTable")}) {
+        std::vector<UObject*> all;
+        UObjectGlobals::FindAllOf(cls, all);
+        for (UObject* t : all) if (t && std::find(out.begin(), out.end(), t) == out.end()) out.push_back(t);
+    }
+    return out;
+}
+
 std::vector<PassiveRow> passive_rows()
 {
     static std::vector<std::string> known;    // names of the tables; looked up anew each time, since the game may throw one away

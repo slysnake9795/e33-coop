@@ -1,5 +1,6 @@
 #include "runner.hpp"
 #include "hero_walk.hpp"
+#include "measure.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -154,6 +155,9 @@ struct Scenario {
     // Joining side only, broken on purpose at the start of a hero's n-th turn, for the check at the start of the next turn to put right:
     // [{"hero": "Frey", "n": 3, "unit": "H1", "fields": {"Coop.Parries": 7}}, {…, "unit": "E0", "remove": "Foretell"}] (one of that status goes).
     json::Value spoil;
+    json::Value builds;                   // level, attributes, weapon and pictos of each hero, see measure.hpp
+    int enemy_level = 0;                  // of the fight's enemies, whatever area it is started in
+    json::Value data;                     // the whole scenario, for measure::init
     std::map<std::string, int> items;     // {"Consumable_Health_Level0": 3}: in the bag before the fight
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
@@ -389,6 +393,9 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.done_extra = static_cast<int>(v["done_extra"].as_int(0));
     s.spoil = v["spoil"];
     for (const auto& [item, n] : v["items"].obj) s.items[item] = static_cast<int>(n.as_int(1));
+    s.builds = v["builds"];
+    s.enemy_level = static_cast<int>(v["enemy_level"].as_int(0));
+    s.data = v;
     s.fill_break = v["fill_break"].as_string("");
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
         s.tutorial_hold.push_back({static_cast<int>(v["tutorial_hold"][i]["n"].as_int(1)), v["tutorial_hold"][i]["s"].as_number(20)});
@@ -1441,6 +1448,7 @@ void subscribe()
 {
     using game::path::fn;
     auto& bus = HookBus::get();
+    measure::init(bus, g.sc.data);
 
     // Entrées d'ici pendant le tour d'un autre joueur : tout choix d'action qui ne vient pas du mod est une fuite.
     if (g.sc.spam_local_input) {
@@ -1513,6 +1521,7 @@ void subscribe()
                 log().write("tr_hero_place", JsonObj().add("hero", game::hardcoded_name(h)).add("spot", game::spot(h)).add("x", p[0]).add("y", p[1]).add("z", p[2]), g.turn);
             }
         apply_sustain(ch);
+        measure::on_turn(ch, counter, g.turn);
         apply_prep(ch, counter);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.done_turn == 0 && prep_done()) {
@@ -2365,6 +2374,8 @@ void run_explore_step(float dt)
         const bool over = hero_walk::step(st, first, g.step_t, dt, err);
         if (!err.empty()) { fail(err); return; }
         if (over) next_step("done");
+    } else if (what == "measure") {   // the game's own numbers, see measure.hpp
+        if (measure::step(st, first)) next_step("done");
     } else if (what == "request_pilot") {
         explore::request_pilot();
         next_step("requested");
@@ -2492,6 +2503,13 @@ void tick(float dt)
                 builds::rebaseline();   // part of the save for this test, not a change made in a menu during the session
                 log().write("tr_party", JsonObj().add("party", party));
                 log().write("tr_team_menu", JsonObj().add("found", four::raise_team_menu()));   // only checks that the menu's limit is where the mod looks for it
+            }
+            static bool built = false;
+            if (!built && g.phase_t > 5.0) {
+                built = true;
+                if (!measure::apply_builds(g.sc.builds, err)) { fail(err); return; }
+                measure::set_enemy_level(ue::to_utf8(g.sc.encounter), g.sc.enemy_level);
+                if (g.sc.builds.is_object()) builds::rebaseline();
             }
             if (g.phase_t > 8.0) set_phase(g.sc.explore.empty() ? Phase::Trigger : Phase::Explore);
         } else {

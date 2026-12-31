@@ -9,6 +9,7 @@ add_library(${TARGET} SHARED
     ../hooks/reflect.cpp
     ../testrunner/runner.cpp
     ../testrunner/hero_walk.cpp
+    ../testrunner/measure.cpp
     ../sync/coop.cpp
     ../sync/coop_draws.cpp
     ../sync/duel.cpp
@@ -39,6 +40,7 @@ add_library(${TARGET} SHARED
     ../sync/presence.cpp
     ../sync/four.cpp
     ../sync/balance.cpp
+    ../sync/fight_stats.cpp
     ../sync/skills.cpp
     ../sync/hero_skills.cpp
     ../sync/pictos.cpp
