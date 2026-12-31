@@ -930,3 +930,16 @@ fight, real ones too, the log says when scenery stood between the camera and the
 
 **Test**: `tools/dev/hero-fight-test.ps1` (one PC, three launches by itself), also tries `SM_EvequeLuneScript*1` to see when Lune comes in. `coop_turn_begin` logs each turn's owners.
 **Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet.
+
+## D55 — Frost and freezing (2026-12-31, Dan's design)
+
+**Frost**: an ice hit gives 1, and 1 more for every 3% of the target's maximum health it takes (after plates, armor and the limit per attack). Each frost takes the same
+amount of speed from everyone: 5% of an ordinary enemy's speed at the fight's level. At half of its own speed the target is frozen, so a faster one needs more (level 3:
+Portier 9, Lancelier 13, Évêque 18). Any loss of speed counts, also the game's own Slow, which Ice Lance brings along. Frost stays until the freeze, the thaw or the end of the fight.
+**Frozen**: misses one own turn, 75% less physical damage. A fire skill thaws it: one of the other side that hits it (50% more fire damage for that whole skill), or an ally's,
+whoever that is meant for. Burn, counterattacks and basic attacks don't.
+**Not thawed**: it comes out by itself, then for three own turns 25% slower, no frost, and 25% more physical and earth damage. On a broken enemy that multiplies with the Break: 1.8 for physical.
+**Added to Dan's rules**: one hit gives at most 40% of the frost that freezes its target, so that nobody freezes from a single hit.
+**How** (`common/frost.hpp`, `sync/frost.cpp`): own counters; the lowered speed is written where the game keeps it (it works it out anew when its own statuses change), the missed turn
+is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
+**Open**: never run in the game. No icon at the health bar yet, only a line of text and short notes. A frozen hero can still parry and dodge.

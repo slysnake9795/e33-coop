@@ -28,6 +28,7 @@
 #include "../../sync/hero_skills.hpp"
 #include "../../sync/pictos.hpp"
 #include "../../sync/armor.hpp"
+#include "../../sync/frost.hpp"
 #include "../../sync/four.hpp"
 #include "../../sync/camera_watch.hpp"
 #include "../../testrunner/runner.hpp"
@@ -112,6 +113,7 @@ public:
         e33::hero_skills::init(e33::HookBus::get());
         e33::pictos::init(e33::HookBus::get());
         e33::armor::init(e33::HookBus::get());   // after the others that change a hit: it is worked out last and taken back first
+        e33::frost::init(e33::HookBus::get());   // on top of plates and armor
         e33::fight_stats::init(e33::HookBus::get());
         e33::coop::init();          // avant le test runner : ses hooks de début de tour fixent les propriétaires
         e33::testrunner::init();
