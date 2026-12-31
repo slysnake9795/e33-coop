@@ -138,6 +138,7 @@ struct Fight {
     std::set<UObject*> omen_targets;   // enemies (stats) that it hit
     std::set<UObject*> sciel_hits;  // the same for the skill that is running
     bool sun_given = false, moon_given = false;   // cards the game gave Sciel for it
+    bool cashed = false;                // the skill that runs has spent parries
     std::map<UObject*, int> foretold;   // Foretell on each enemy (stats) when it was chosen
     std::map<UObject*, std::set<std::string>> had;   // Fortune's Fury: classes of the heroes' statuses then
     bool twilight = false;          // it was Twilight then
@@ -1020,6 +1021,7 @@ void maelle_strikes(UObject* stats, UObject* builder, UObject* hero)
         log().write("hs_parry_skill", JsonObj().add("skill", g.skill).add("stance", g.stance).add("parries", had).add("marked", marked).add("spent", spend ? parry_cost(g.skill) : 0), turn());
     if (!spend) return;
     g.parries -= parry_cost(g.skill);
+    g.cashed = true;
     if (g.skill == kFleuretFury) { add_shields(hero, kFleuretShields, "hs_fleuret_shields"); return; }
     const double before = ue::get_double(builder, STR("FinalDamageMultiplier")), times = parry_damage(g.skill);
     if (before > 0) ue::set_double(builder, STR("FinalDamageMultiplier"), before * times);
@@ -1310,6 +1312,7 @@ bool full_charge(UObject* gustave)
     return most > 0 && have >= most;
 }
 bool stain_spent() { return g.stain_effect; }
+bool parries_spent() { return g.cashed; }
 int foretell_on(UObject* enemy_stats) { return cards(enemy_stats, kForetell); }
 int parry_stance_ap(UObject* hero) { return hero && is(hero, "Maelle") && stance_of(hero) == Defensive ? 1 : 0; }
 void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
@@ -1469,6 +1472,7 @@ void init(HookBus& bus)
         g.risen = nullptr;
         g.broke = g.shared = g.on_fire = g.struck = g.ally_fire = g.encore = g.again = g.curse = false;
         g.regained = g.stance = 0;
+        g.cashed = false;
         g.sure_break = nullptr;
         g.hit.clear();
         if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;

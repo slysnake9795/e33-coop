@@ -22,7 +22,7 @@ struct Numbers {
     double picto_share = 50, picto_flat = 2;  // armor of a picto: this many percent of the Defense it gives, and this much on top. No Defense: no armor
     double curve = 40;                        // a hit that has this many percent of its power equal to the armor is halved
     double broken_bonus = 20;                 // while the enemy is broken its plates are ignored, and physical hits do this many percent more
-    double broken_limit = 35;                 // and one attack can take this many percent of the health; 0: no limit
+    double broken_limit = 25;                 // and one attack can take this many percent of the health; 0: no limit
 };
 inline bool operator==(const Numbers& a, const Numbers& b)
 {
@@ -69,7 +69,7 @@ inline double without_defense(double attack, double defense)
 }
 
 // What takes plates off, by the game's name of the skill, or "counter:<hero>" for that hero's counterattack. more: when the skill has what it is built around:
-// Overcharge with full charges, a skill of Lune's that spends the Stain it asks for, a skill of Sciel's on an enemy with Foretell. Once per use, however many hits.
+// Overcharge with full charges, a skill of Maelle's that spends parries, a skill of Lune's that spends the Stain it asks for, a skill of Sciel's on an enemy with Foretell. Once per use, however many hits.
 struct Breaks { int plates = 0, more = 0; };
 inline bool operator==(const Breaks& a, const Breaks& b) { return a.plates == b.plates && a.more == b.more; }
 using Breakers = std::map<std::string, Breaks>;

@@ -25,6 +25,7 @@ void gift_powerful(RC::Unreal::UObject* hero);
 void gift_heal(RC::Unreal::UObject* hero, RC::Unreal::UObject* by, double share, const char* event);
 bool full_charge(RC::Unreal::UObject* gustave);
 bool stain_spent();                             // the skill that runs has spent the Stain that its effect asks for
+bool parries_spent();                           // the skill that runs has cashed in Maelle's parries
 int foretell_on(RC::Unreal::UObject* enemy_stats);
 bool from_burn(HookCtx& ctx);           // Burn that takes its damage, not a hit
 

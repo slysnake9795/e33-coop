@@ -115,7 +115,7 @@ static void test_balance()
         const Rules z = from_host(text(parse("breakers off\nbreak_plates = 2", defaults(), &bad)));
         CHECK(bad.size() == 4 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
         const Numbers w = from_host(text(parse("broken = 50, 0", defaults(), &bad))).armor_numbers;
-        CHECK(bad.size() == 4 && w.broken_bonus == 50 && broken_attack_limit(w, 3, 1000) == -1 && broken_attack_limit(n, 3, 1000) == 350 && broken_attack_limit(n, 0, 1000) == -1);
+        CHECK(bad.size() == 4 && w.broken_bonus == 50 && broken_attack_limit(w, 3, 1000) == -1 && broken_attack_limit(n, 3, 1000) == 250 && broken_attack_limit(n, 0, 1000) == -1);
         const Rules q = from_host(text(parse("breaker immolation = 0, 0\nbreaker Spark = 1, 1\npierce Percee off\npierce Spark on", defaults(), &bad)));
         CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 0 && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
     }

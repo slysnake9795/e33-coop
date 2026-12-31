@@ -86,7 +86,7 @@ function New-Scenario($stage) {
         $sc.launch_args = @("-e33solo=1", "-e33updates=off")
         return $sc
     }
-    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{}, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }, @{}) }   # their third and sixth turn: Eveque's yellow bar is full, and Fleuret Fury, which isn't on the list, breaks it
+    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.prep = @{ Maelle = @(@{}, @{ stance = 3; parries = 10; statuses = @(, @{ unit = "E0"; buff = "Marked"; source = "H0"; stacks = 1; turns = 3 }) }, @{ "break" = 0 }, @{}, @{}, @{ "break" = 0 }, @{}) }   # second turn: Percee can cash in its parries, in the fifth it can't. Third and sixth turn: Eveque's yellow bar is full, and Fleuret Fury, which isn't on the list, breaks it
     $sc.target_hero = "Maelle"; $sc.full_charge = @(3)   # for Gustave's second Overcharge
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 840; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
@@ -129,7 +129,7 @@ function Show-Armor($ev, $stage) {
     }
     $bar = @($onEnemy | Where-Object { $_.data.landed -and $_.data.lost -gt 0 -and $_.data.break_bar -gt $_.data.bar_before })
     if ($bar) { Write-Host "   yellow bar filled per point of health lost: $([math]::Round(($bar | ForEach-Object { $_.data.break_bar - $_.data.bar_before } | Measure-Object -Sum).Sum / ($bar | ForEach-Object { $_.data.lost } | Measure-Object -Sum).Sum, 2)), full at $(@($bar | ForEach-Object { $_.data.break_max } | Sort-Object -Unique) -join ', ')" }
-    $through = @($onEnemy | Where-Object { $_.data.pierced }); Say ($through.Count -or $stage -eq "play") "hits of Percee past the plates: $($through.Count)"
+    $through = @($onEnemy | Where-Object { $_.data.pierced }); Say ($through.Count -or $stage -eq "play") "hits of Percee past the plates and the limit, with its 10 parries: $($through.Count); without them, blocked like any hit: $(@($onEnemy | Where-Object { $_.data.skill -eq "Percee" -and -not $_.data.pierced }).Count)"
     $land = @($onHero | Where-Object { $_.data.landed }); $bad = @($land | Where-Object { -not $_.data.ok })
     Say (($land.Count -or $stage -eq "play") -and -not $bad) "physical hits on heroes: $($land.Count) landed, $($bad.Count) of another kind than expected$(if ($land) { ", with armor and without Defense they do $([math]::Round(100 * ($land | ForEach-Object { $_.data.times } | Measure-Object -Average).Average))% of the game's damage" })"
 }

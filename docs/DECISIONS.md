@@ -807,7 +807,8 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
 - Enemies have plates; only Évêque for now, 3. Each blocks 9.5% of every hit, whatever its kind (10 plates: 95%). While one is up, an attack takes at most 20% of
   the health with one plate, down to 5% with ten; that is applied in `ReduceHP`. A Break (the yellow bar) takes one plate off, whoever causes
   it (Dan's idea). So does a list in the rules, once per use of a skill (a proposal; `breakers off` leaves only the Break), and an attack that does both counts once: Overcharge 1 or 2 with full charges, Immolation 1 when it spends an Ice Stain, Maelle's counterattack 1, Twilight Slash 1 on an
-  enemy with Foretell, Shatter and Rockslide 2. Percée isn't blocked by plates, but keeps to the limit.
+  enemy with Foretell, Shatter and Rockslide 2. Percée goes past plates and limit, but only when it
+  cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
 - Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap. Defense is taken
   out of physical hits and counts for all the others.
 - Plates left and armor are part of what the two PCs compare each turn (`Coop.Plates`, `Coop.Armor`).
@@ -818,8 +819,8 @@ undone by numbers. Plates block every kind of hit, or Lune's elements would pass
 **Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
 Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. The menus still say Defense and don't show armor.
 
-**While it is broken** (Dan's idea): until the enemy recovers, its other plates are ignored and physical hits do 20% more; one attack can then take up to 35% of its health
-(`broken 20 35`; that limit is a proposal). Only for enemies that started with plates. The game itself already
+**While it is broken** (Dan's idea): until the enemy recovers, its other plates are ignored and physical hits do 20% more; one attack can then take up to 25% of its health
+(`broken 20 25`; that limit is a proposal). The physical part counts for every enemy, also without plates; those have no limit. The game itself already
 raises damage on a broken enemy by 20%, whatever the kind: Sciel's Focused Foretell in Twilight did 430 on the broken Portier and 358 without the Break (build 140, pictos-host,
 turns 15 and 23), and a guide says the same. So physical hits come to 1.2 x 1.2 = 1.44 and all others to 1.2. A Stun that isn't a Break adds nothing (Mayhem, turns 49 and 56).
 
