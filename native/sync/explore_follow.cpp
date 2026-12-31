@@ -316,7 +316,9 @@ void follow_tick()
         }
     }
     // Carte du monde : pilote sur Esquie (vol, nage) non reproductible ici -> pion tenu en fantôme sur le pilote (D19).
-    if (mount::follow(pawn, p, s.now - s.last_pilot_at, s.now, s.net.bump)) {
+    // Not for a player who walks by their own stick: it also ended their own climb 0.6 s after they took a rope, because the leader wasn't climbing, and
+    // put them back beside the leader (build 129 and 131 tests).
+    if (!own::walks_free() && mount::follow(pawn, p, s.now - s.last_pilot_at, s.now, s.net.bump)) {
         if (fc.sprint || fc.max_written || s.follow_sprint) sprint_stop(pawn);
         fc.moving = false;
         fc.follow_since = -1;
