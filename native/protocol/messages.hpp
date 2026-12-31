@@ -305,6 +305,11 @@ struct PilotState {
     uint32_t t_ms = 0;
     // Champ final facultatif (2026-10-24) : personnage affiché en exploration (FName, ex. « Lune »), vide = inconnu.
     std::string chr;
+    // Optional at the end (2026-12-31), what the hero does besides walking (explore_pose.cpp): the montage that plays, where it is and how fast it
+    // runs, and the state of the character and its animation while climbing ("name=value;").
+    std::string montage;
+    float montage_pos = 0, montage_rate = 1;
+    std::string pose;
 };
 constexpr uint8_t kMoveUnknown = 0xFF;
 constexpr uint8_t kPilotMount = 1;        // GI.IsMountInUse : sur Esquie

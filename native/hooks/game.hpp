@@ -215,7 +215,7 @@ bool set_pawn_sprint_speed(UObject* pawn, float speed);   // CurrentMovementSett
 // CharacterMovement (-1 si illisible), mount = GI.IsMountInUse, world_map = bIsWorldMapPawn, attached = attaché à un acteur.
 struct MoveInfo { int move = -1; int custom = 0; bool mount = false; bool world_map = false; bool attached = false; std::string cls; };
 bool move_info(UObject* pawn, MoveInfo& out);
-bool set_movement_mode(UObject* pawn, int mode);       // CharacterMovement.SetMovementMode(mode, 0)
+bool set_movement_mode(UObject* pawn, int mode, int custom = 0);   // CharacterMovement.SetMovementMode(mode, custom)
 bool set_pawn_visible(UObject* pawn, bool visible);    // SetActorHiddenInGame + SetActorEnableCollision
 // Noms des fonctions de la classe de o (et de ses parents) contenant l'un des mots (insensible à la casse) : diagnostic.
 std::vector<std::string> function_names(UObject* o, const std::vector<std::string>& needles, size_t max = 80);

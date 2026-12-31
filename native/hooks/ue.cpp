@@ -251,6 +251,16 @@ Call& Call::set_double(const wchar_t* name, double v)
     return *this;
 }
 
+Call& Call::set_real(const wchar_t* name, double v)
+{
+    FProperty* p = param(name);
+    if (!p) return *this;
+    void* d = p->ContainerPtrToValuePtr<void>(buf_.data());
+    if (p->GetSize() == 4) *static_cast<float*>(d) = static_cast<float>(v);
+    else if (p->GetSize() == 8) *static_cast<double*>(d) = v;
+    return *this;
+}
+
 Call& Call::set_fname(const wchar_t* name, const wchar_t* v)
 {
     if (void* d = param_ptr(name)) *static_cast<FName*>(d) = FName(v, FNAME_Add);

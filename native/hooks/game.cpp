@@ -1407,12 +1407,12 @@ bool move_info(UObject* pawn, MoveInfo& out)
     return true;
 }
 
-bool set_movement_mode(UObject* pawn, int mode)
+bool set_movement_mode(UObject* pawn, int mode, int custom)
 {
     UObject* cmc = ue::get_object(pawn, STR("CharacterMovement"));
     ue::Call c(cmc, STR("SetMovementMode"));
     if (!c) return false;
-    c.set_int(STR("NewMovementMode"), mode).set_int(STR("NewCustomMode"), 0);
+    c.set_int(STR("NewMovementMode"), mode).set_int(STR("NewCustomMode"), custom);
     return c.invoke();
 }
 

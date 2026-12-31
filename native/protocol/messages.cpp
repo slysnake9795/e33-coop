@@ -166,6 +166,7 @@ void encode_payload(const Message& m, wire::Writer& w)
             w.u8(x.wm_mode);
             w.u32(x.t_ms);
             w.str(x.chr);
+            w.str(x.montage); w.f64(x.montage_pos); w.f64(x.montage_rate); w.str(x.pose);
         } else if constexpr (std::is_same_v<T, PilotRequest>) {
             w.u8(x.player);
         } else if constexpr (std::is_same_v<T, PilotChange>) {
@@ -421,7 +422,8 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
         if (r.ok() && !r.at_end()) x.wm_mode = r.u8();                                                                // facultatif (mode d'Esquie)
         if (r.ok() && !r.at_end()) x.t_ms = r.u32();   // facultatif (horloge du pilote, 2026-10-23)
         if (r.ok() && !r.at_end()) x.chr = r.str(64);   // facultatif (personnage affiché, 2026-10-24)
-        for (double v : {x.x, x.y, x.z, x.yaw, x.vx, x.vy, x.vz}) if (!std::isfinite(v)) r.fail();
+        if (r.ok() && !r.at_end()) { x.montage = r.str(256); x.montage_pos = static_cast<float>(r.f64()); x.montage_rate = static_cast<float>(r.f64()); x.pose = r.str(512); }   // optional (2026-12-31)
+        for (double v : {x.x, x.y, x.z, x.yaw, x.vx, x.vy, x.vz, static_cast<double>(x.montage_pos), static_cast<double>(x.montage_rate)}) if (!std::isfinite(v)) r.fail();
         if (x.pilot > 3) r.fail();
         return finish(x);
     }
@@ -764,6 +766,8 @@ std::string to_json(const Message& m)
                 .add("vx", x.vx).add("vy", x.vy).add("vz", x.vz)
                 .add("move", static_cast<int>(x.move)).add("custom", static_cast<int>(x.custom)).add("flags", static_cast<int>(x.flags)).add("pawn", x.pawn)
                 .add("wm_mode", static_cast<int>(x.wm_mode)).add("t_ms", x.t_ms).add("chr", x.chr);
+            if (!x.montage.empty()) o.add("montage", x.montage).add("montage_pos", x.montage_pos).add("montage_rate", x.montage_rate);
+            if (!x.pose.empty()) o.add("pose", x.pose);
         } else if constexpr (std::is_same_v<T, PilotRequest>) { o.add("player", static_cast<int>(x.player)); }
         else if constexpr (std::is_same_v<T, PilotChange>) { o.add("pilot", static_cast<int>(x.pilot)); }
         else if constexpr (std::is_same_v<T, WorldInteract>) { o.add("seq", x.seq).add("actor", x.actor).add("instant", x.instant); }

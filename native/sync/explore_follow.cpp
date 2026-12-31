@@ -28,6 +28,7 @@ void pilot_tick()
     mount::fill_pilot(pawn, m, s.now);   // mode de déplacement, monture (carte du monde)
     m.t_ms = 1 + static_cast<uint32_t>(std::fmod(s.now * 1000.0, 4.0e9));   // horloge du pilote (tampon du suiveur)
     if (auto it = g_char_of.find(pawn); it != g_char_of.end()) m.chr = it->second;   // personnage affiché
+    pose::read(pawn, m);
     s.net.publish(m, false);
 }
 

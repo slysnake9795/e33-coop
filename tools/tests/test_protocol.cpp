@@ -51,6 +51,7 @@ static std::vector<proto::Message> samples()
             wb, proto::SaveOffer{3, 438435, 0x1122334455667788ull, "Level_SpringMeadows_Main_V2"}, ch, proto::JoinWait{"battle"},
             proto::JoinReady{3, "Level_SpringMeadows_Main_V2"}, proto::PilotState{0, 12, "Level_Camp_Main", -2191.5, -1232, 192, 120, 300, -10, 0},
             proto::PilotState{0, 13, "Level_WorldMap", 1.5, 2, 3000, 90, 600, 0, 50, 5, 0, proto::kPilotMount | proto::kPilotWorldMap, "BP_WorldMapCharacter_C", 2},
+            proto::PilotState{1, 14, "Level_X", 1, 2, 3, 90, 0, 0, 0, 6, 8, 0, "BP_X_C", 255, 5000, "Lune", "/Game/A/AM_Climb.AM_Climb", 0.5f, 1.25f, "@MovementState=3;IsClimbing=1;"},
             proto::PilotRequest{1}, proto::PilotChange{1}, proto::WorldInteract{4, "/Game/Levels/X.X:PersistentLevel.NPC_1", false},
             proto::DialogueChoice{5, 1}, proto::MapChange{6, "Level_Camp_Main", "Level.SpawnPoint.Generic.Dynamic"},
             proto::NarrativeState{1, proto::NarrativeKind::Cinematic, true, 7}, proto::BarrierRelease{7}, proto::PauseState{2, true, false},

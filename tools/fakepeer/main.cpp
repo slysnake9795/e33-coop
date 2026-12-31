@@ -93,6 +93,7 @@ struct Args {
     std::string save_out;      // client : où écrire l'instantané reçu
     bool fight_on_request = false;   // host: a person plays the live client. The recorded fight that the client asked for waits until the live one asks
     bool walk_along = false;   // with fight_on_request: the leader walks the live client's own way some steps behind, also into another area
+    double echo = 0;           // with walk_along: the leader does everything the live client does, that many seconds later (climbing, jumps)
     bool paced = false;        // hôte : respecter le rythme enregistré (exploration)
     std::string end_mode = "linger";   // hôte, enregistrement fini : "linger" (rester jusqu'au départ du client), "bye", "vanish"
     double end_after = 5;      // délai avant "bye" / "vanish" (s)
@@ -1241,7 +1242,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
         for (size_t i = lines.size(); i-- > asked_line;) if (std::holds_alternative<proto::BattleRewards>(lines[i].msg)) last_line = i;
     auto alone = [&] { return a.walk_along && cursor > last_line; };
     std::deque<std::pair<double, proto::PilotState>> way;   // where the live client's hero was
-    double along_at = 0;
+    double along_at = 0, echo_lag = 0;
     uint32_t state_seq = 0;
     double state_t0 = 0, state_at = 0;
     std::optional<proto::PilotState> stood;
@@ -1348,6 +1349,10 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
                 if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero (-e33ownheroes=1): nothing waits for that
+                    if (a.echo > 0 && !way.empty() && (way.back().second.level != ps->level || std::hypot(way.back().second.x - ps->x, way.back().second.y - ps->y) > 1500)) {
+                        way.clear();   // put somewhere else: the leader comes along at once
+                        echo_lag = 0;
+                    }
                     if (a.walk_along) way.emplace_back(now_s(), *ps);
                     if (++own_states % 100 == 1) log.write("client_position", JsonObj().add("n", own_states).add("hero", ps->chr).add("level", ps->level).add("x", std::round(ps->x)).add("y", std::round(ps->y)));
                     continue;
@@ -1514,7 +1519,25 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
             }
-            if (a.walk_along && (holding || alone()) && stood && !way.empty() && now_s() - way.back().first < 0.3 && now_s() - along_at > 0.05) {
+            if (a.echo > 0 && (holding || alone()) && stood && !way.empty() && now_s() - way.back().first < 0.3 && now_s() - along_at > 0.045) {
+                const double step = along_at > 0 ? std::min(0.5, now_s() - along_at) : 0.05;
+                along_at = now_s();
+                const proto::PilotState her = way.back().second;
+                auto idle = [](const proto::PilotState& p) { return p.move == 1 && p.montage.empty() && std::hypot(p.vx, p.vy) < 5; };
+                if (echo_lag < a.echo) echo_lag = a.echo;
+                proto::PilotState st = *stood;
+                // Beside her he stands still, or the two would stand in one place; the time she stood still is left out when he is behind.
+                bool wait = way.front().second.move == 1 && way.front().second.montage.empty() && std::hypot(way.front().second.x - her.x, way.front().second.y - her.y) < 170 && std::fabs(way.front().second.z - her.z) < 200 &&
+                            idle(her) && std::all_of(way.begin(), way.end(), [](const auto& w) { return w.second.move == 1; });
+                if (wait) { echo_lag += step; st = way.front().second; st.vx = st.vy = st.vz = 0; }
+                else {
+                    while (echo_lag > a.echo && way.size() > 2 && idle(way[0].second) && idle(way[1].second)) { echo_lag -= way[1].first - way[0].first; way.pop_front(); }
+                    while (way.size() > 1 && way[1].first <= now_s() - echo_lag) way.pop_front();
+                    st = way.front().second;
+                }
+                st.pilot = stood->pilot; st.chr = stood->chr;
+                send_state(st);
+            } else if (a.echo <= 0 && a.walk_along && (holding || alone()) && stood && !way.empty() && now_s() - way.back().first < 0.3 && now_s() - along_at > 0.05) {
                 along_at = now_s();
                 const proto::PilotState her = way.back().second;
                 proto::PilotState st = *stood;
@@ -1658,6 +1681,7 @@ int main(int argc, char** argv)
         else if (k == "--save-out") a.save_out = v;
         else if (k == "--paced") a.paced = v == "1";
         else if (k == "--walk-along") a.walk_along = v == "1";
+        else if (k == "--echo") a.echo = std::atof(v.c_str());
         else if (k == "--fight-on-request") a.fight_on_request = v == "1";
         else if (k == "--end") a.end_mode = v;
         else if (k == "--end-after") a.end_after = std::atof(v.c_str());

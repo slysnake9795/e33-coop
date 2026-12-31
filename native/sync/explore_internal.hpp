@@ -450,6 +450,25 @@ void follow_buf_reset(FollowCtl& c, const char* why);
 void follow_push(FollowCtl& c, const proto::PilotState& p);
 bool follow_render(const FollowCtl& c, double r, Rendered& out);
 
+// What a hero does besides walking: read here, shown on the body of the other side (explore_pose.cpp).
+namespace pose {
+bool special(const proto::PilotState& p);          // a move that a follower's body can't do by itself: climbing, a ledge, a rope, flying
+void read(UObject* pawn, proto::PilotState& m);    // of this player's hero, into what is sent; m's movement is filled in already
+struct Shown {                                      // on one body
+    std::string playing;
+    double set_rate = 1, again_at = 0, seen_pos = 0, seen_at = 0;
+    uint32_t seen_seq = 0;
+    int set_back = 0;
+    bool posed = false;
+    std::string pose_text;
+    std::map<std::string, std::string> pose_now, before;
+    void apply(UObject* pawn, const proto::PilotState& p);
+private:
+    void show_montage(UObject* anim, const proto::PilotState& p);
+    void show_state(UObject* pawn, UObject* anim, const proto::PilotState& p);
+};
+} // namespace pose
+
 // Each player walks as their own hero and sees the other players' heroes (explore_own.cpp).
 namespace own {
 bool on();                                          // on unless -e33ownheroes=0; in a test only with =1

@@ -23,7 +23,13 @@ constexpr double kStep = 20;             // distance between two points of the l
 
 struct Body {
     FollowCtl c;                         // the player's positions, and the speeds of this body
-    proto::PilotState last;
+    proto::PilotState last;              // the newest that came
+    std::deque<proto::PilotState> next;  // not shown yet: the body is shown a moment behind, and its moves with it
+    proto::PilotState now;               // the one shown at this moment
+    pose::Shown pose;
+    bool held = false;                   // its own movement is off, it is placed frame by frame (rope, ledge, holds, grapple)
+    int specials = 0;
+    double special_at = 0;
     double at = -100;
     UObject* pawn = nullptr;
     UObject* brain = nullptr;
@@ -33,6 +39,9 @@ struct Body {
     int asked = 0;
     int gait = -1;
     bool in_air = false;
+    double air_at = 0, air_z = 0, air_top = 0, air_their = 0, air_off = 0;   // since the player left the ground; how high each went from there
+    bool hopped = false;
+    int air_undone = 0;                  // the game put it back on the ground in the middle of a jump
     bool far_ok = true;                  // just taken over: may be put in place at once
     int no_walk = 0;                     // times in a row that it had to be freed without having walked in between
     bool woken = false;                  // its movement has been switched on since it was taken over
@@ -144,6 +153,8 @@ void take(Body& b, UObject* pawn, uint8_t player)
     b.c.stuck_since = b.c.far_since = b.c.dz_since = -1;
     b.gait = -1;
     b.in_air = false;
+    b.held = false;
+    b.pose = {};
     b.far_ok = true;
     b.no_walk = 0;
     b.woken = false;
@@ -161,11 +172,27 @@ void take(Body& b, UObject* pawn, uint8_t player)
     if (hidden.count(b.hero) && shown_hero(game::explore_pawn()) != b.hero) show(b);   // hidden by this file while that player was away
 }
 
+// Placed frame by frame: the body's own movement is off meanwhile, or it falls a little between two frames, or snaps back to the ground.
+void hold(Body& b, bool on)
+{
+    if (b.held == on) return;
+    b.held = on;
+    UObject* cmc = ue::get_object(b.pawn, STR("CharacterMovement"));
+    if (ue::Call c(cmc, STR("SetComponentTickEnabled")); cmc && c) c.set_bool(STR("bEnabled"), !on).invoke();
+    const bool air = b.now.move == 3;
+    if (on) game::set_movement_mode(b.pawn, b.now.move <= 6 ? b.now.move : 5, b.now.custom);
+    else game::set_movement_mode(b.pawn, air ? 3 : 1);
+    if (on) { ++b.specials; b.special_at = s.now; bump("own_heroes_moves"); }
+    log().write("own_move", JsonObj().add("hero", b.hero).add("on", on).add("move", static_cast<int>(b.now.move)).add("custom", static_cast<int>(b.now.custom)).add("montage", b.now.montage).add("pose", b.now.pose)
+                                .add("s", on ? 0.0 : s.now - b.special_at).add("set_back", b.pose.set_back));
+}
+
 // alive: the body is known to be still there, so the game can have it back.
 void drop(Body& b, const char* why, bool alive)
 {
     if (!b.pawn) return;
     if (alive) {
+        hold(b, false);
         if (b.c.speeds_ok) game::set_pawn_sprint_speed(b.pawn, b.c.speeds.sprint);
         if (UObject* me = game::explore_pawn()) { pass_through(me, b.pawn, false); pass_through(b.pawn, me, false); }
         if (ue::Call l(b.brain, STR("RestartLogic")); b.brain && l) l.invoke();
@@ -221,7 +248,10 @@ double sprint_pace(const Body& b) { return (b.c.speeds_ok ? b.c.speeds.sprint : 
 void steer(Body& b, double dt)
 {
     Rendered R;
-    if (!follow_render(b.c, s.now - b.c.off - (b.c.clock ? kRenderDelay : kRenderDelayNoClock), R)) return;
+    const double shown = s.now - b.c.off - (b.c.clock ? kRenderDelay : kRenderDelayNoClock);
+    if (!follow_render(b.c, shown, R)) return;
+    while (!b.next.empty() && (!b.c.clock || b.next.front().t_ms / 1000.0 <= shown)) { b.now = std::move(b.next.front()); b.next.pop_front(); }
+    if (b.now.chr != b.hero || b.now.level != b.last.level) b.now = b.last;
     game::PawnState me;
     if (!game::pawn_state(b.pawn, me)) return;
     const double ex = R.pos[0] - me.pos[0], ey = R.pos[1] - me.pos[1], dz = R.pos[2] - me.pos[2];
@@ -230,27 +260,66 @@ void steer(Body& b, double dt)
     b.off_sum += off;
     b.off_max = std::max(b.off_max, off);
     b.top = std::max(b.top, own);
-    // Ropes, holds, grapple, flying, swimming: the body has no such moves here, it is put where the player is, frame by frame.
-    const uint8_t mode = b.last.move;
+    // Ropes, holds, ledges, grapple, flying, swimming: the body has no such moves of its own. It is put where the player is, frame by frame, and shows the
+    // player's animation (explore_pose.cpp).
+    const uint8_t mode = b.now.move;
     if (own > 100) b.no_walk = 0;
-    if (b.placing || (mode >= 4 && mode != proto::kMoveUnknown) || (b.last.flags & proto::kPilotAttached)) {
+    const bool special = pose::special(b.now) || (mode == 3 && b.in_air && b.air_undone > 3);
+    hold(b, special);
+    b.pose.apply(b.pawn, b.now);
+    UObject* cmc = ue::get_object(b.pawn, STR("CharacterMovement"));
+    double* vel = ue::value_ptr<double>(cmc, STR("Velocity"));
+    bool strike = false;   // a montage that moves the body by itself (a dash, a strike): kept where the player is
+    if (!special && !b.pose.playing.empty() && !b.now.montage.empty())
+        if (ue::Call r(b.pawn, STR("IsPlayingRootMotion")); r && r.invoke()) strike = r.out_bool(STR("ReturnValue"));
+    if (b.placing || special || strike) {
+        if (special && vel) std::copy(R.vel, R.vel + 3, vel);   // its movement is off: what the animation reads
         game::teleport_pawn(b.pawn, R.pos, R.yaw);
         ++b.placed;
-        b.c.stuck_since = b.c.far_since = b.c.dz_since = -1;
+        b.in_air = b.in_air && mode == 3;
+        b.c.stuck_since = b.c.far_since = b.c.dz_since = b.slow_since = b.glide_until = -1;
         return;
     }
+    // In the air: a jump, a second one, a step off an edge. The body can't leave the ground that is marked for pathfinding by walking (navmesh), so it is
+    // set to falling, and as long as it is in the air it flies the player's own curve.
     const bool air = mode == 3;
-    if (air && !b.in_air && b.last.vz > 100)
-        if (ue::Call j(b.pawn, STR("Jump")); j) { j.invoke(); bump("own_heroes_hops"); }
-    if (!air && b.in_air) if (ue::Call j(b.pawn, STR("StopJumping")); j) j.invoke();
+    if (air && !b.in_air) {
+        b.air_at = s.now; b.air_z = me.pos[2]; b.air_top = b.air_their = b.air_off = 0;
+        b.hopped = b.now.vz > 100;
+        b.air_undone = 0;
+        if (ue::Call j(b.pawn, STR("Jump")); b.hopped && j) { j.invoke(); bump("own_heroes_hops"); }
+    }
+    if (!air && b.in_air) {
+        if (ue::Call j(b.pawn, STR("StopJumping")); j) j.invoke();
+        if (s.now - b.air_at > 0.2)
+            log().write("own_air", JsonObj().add("hero", b.hero).add("jump", b.hopped).add("s", std::round((s.now - b.air_at) * 100) / 100).add("top", std::round(b.air_top)).add("their_top", std::round(b.air_their)).add("off", std::round(b.air_off)).add("undone", b.air_undone));
+    }
     b.in_air = air;
+    int now_mode = static_cast<int>(ue::get_int(cmc, STR("MovementMode"), -1));
+    if (air && now_mode != 3 && (b.hopped ? s.now - b.air_at > 0.03 : dz < -25 || s.now - b.air_at > 0.15)) {
+        ++b.air_undone;
+        game::set_movement_mode(b.pawn, 3);
+        now_mode = 3;
+        bump("own_heroes_falls");
+    }
+    if (air) {
+        b.air_top = std::max(b.air_top, me.pos[2] - b.air_z);
+        b.air_their = std::max(b.air_their, R.pos[2] - b.air_z);
+        b.air_off = std::max(b.air_off, std::hypot(off, dz));
+    }
+    if (now_mode == 3 && vel && off < kTeleportDistance && std::fabs(dz) < 250) {
+        vel[0] = R.vel[0] + 5 * ex;
+        vel[1] = R.vel[1] + 5 * ey;
+        vel[2] = R.vel[2] + 8 * dz;
+        if (!air) vel[2] = std::min(vel[2], -150.0);   // the player stands again: down to the ground
+    }
     // Too far, too long: put in place.
     if (b.far_ok && (off > 300 || std::fabs(dz) > 200)) { b.far_ok = false; put(b, R, "taken", off); return; }
     b.far_ok = false;
     if (off > 2 * kTeleportDistance) { put(b, R, "far", off); return; }
     auto lasts = [](double& since, bool is, double s_) { if (!is) { since = -1; return false; } if (since < 0) since = s.now; return s.now - since > s_; };
     if (lasts(b.c.far_since, off > kTeleportDistance, 1.0)) { put(b, R, "far", off); return; }
-    if (lasts(b.c.dz_since, std::fabs(dz) > 250 && !air, 0.7)) { put(b, R, "height", off); return; }
+    if (lasts(b.c.dz_since, std::fabs(dz) > (air ? 400 : 250), 0.7)) { put(b, R, "height", off); return; }
     double vx = R.vel[0] + kBodyGain * ex, vy = R.vel[1] + kBodyGain * ey;
     double v = std::hypot(vx, vy);
     if (lasts(b.c.stuck_since, v > 100 && own < 40 && off > 60, 1.2)) {
@@ -323,6 +392,7 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
     }
     if (b.hero != b.last.chr) { drop(b, "other hero", true); b.hero = b.last.chr; b.look_at = 0; b.missing_since = -1; }
     look_up(b, player);
+    if (b.pawn && b.held && scene_on()) hold(b, false);
     if (!b.pawn || scene_on()) return;   // a scene hides and moves the followers by itself
     if (s.now >= b.check_at) {
         b.check_at = s.now + 1;
@@ -414,10 +484,12 @@ void send_tick(UObject* pawn, const std::string& level)
     game::MoveInfo mi;
     if (game::move_info(pawn, mi)) {
         m.move = mi.move < 0 ? proto::kMoveUnknown : static_cast<uint8_t>(mi.move);
+        m.custom = static_cast<uint8_t>(mi.custom);
         m.flags = static_cast<uint8_t>((mi.mount ? proto::kPilotMount : 0) | (mi.world_map ? proto::kPilotWorldMap : 0) | (mi.attached ? proto::kPilotAttached : 0));
     }
     m.t_ms = 1 + static_cast<uint32_t>(std::fmod(s.now * 1000.0, 4.0e9));
     m.chr = shown_hero(pawn);
+    pose::read(pawn, m);
     s.net.publish(m, false);
 }
 
@@ -460,7 +532,10 @@ void received(const proto::PilotState& p)
 {
     Body& b = bodies[p.pilot];
     if (s.now - b.at < 5 && p.seq + 1000 > b.last.seq && p.seq <= b.last.seq && p.level == b.last.level && p.t_ms <= b.last.t_ms) return;   // late
+    if (p.level != b.last.level || p.t_ms < b.last.t_ms) b.next.clear();
     b.last = p;
+    b.next.push_back(p);
+    if (b.next.size() > 60) b.next.pop_front();
     b.at = s.now;
     follow_push(b.c, p);
 }

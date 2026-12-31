@@ -12,6 +12,9 @@
 #   itself: the leader's side. The stand-in Lune sends what her game sent for that cutscene, and for a talk with the gramophone in an earlier run (-Talk),
 #   and last both touch the gramophone in the same moment.
 # -Scenes without -Hands: only that second launch, with the newest cutscene and talk that a person started in an earlier run.
+# -Hands -Moves with -From: climbing, ledges, ropes, grapples, jumps and the camp. The hero is flown over the area once to find the spots (25 s), then
+#   F9 puts her beside the next one and Home back to it. The stand-in Gustave does everything she did, 4 seconds later, so the person sees at once
+#   how the other hero looks doing it. After the camp F9 ends the test.
 # -From latest: the newest run in -Work whose recording of the leader's side has the fight that Lune asked for (an -Errand run has none, and the
 #   stand-in stops at once with it).
 # -Errand: only the leader's side, nothing to press. The stand-in Lune picks up an item 69 m from Gustave, then leaves the area by the way out, with the
@@ -27,6 +30,7 @@ param(
     [string]$FakePeer = "",
     [switch]$Hands,
     [switch]$Scenes,
+    [switch]$Moves,
     [switch]$Errand,
     [string]$Talk = "",      # recording-client.jsonl with the gramophone talk; empty: the newest one in -Work
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
@@ -98,6 +102,7 @@ if ($Hands) {
     if (-not $From) { Write-Host "STOP: -Hands needs -From"; exit 1 }
     $PictureEvery = [Math]::Max($PictureEvery, 10)   # each picture costs frames
 }
+if ($Moves -and -not $Hands) { Write-Host "STOP: -Moves needs -Hands"; exit 1 }
 if ($Errand) { $Stages = "leader" }
 $gramophone = '"dir":"c2h","type":"SceneStart".*BP_Dialogue_Gramophone'
 $cutscene = '"dir":"c2h","type":"SceneStart".*"kind":1'
@@ -200,7 +205,9 @@ try {
                     $keys = { param($what, $n) @{ do = "wait"; until = $what; is = ">=$n"; timeout = $TimeoutSec - 60; encounter = "$fight"; exit_key = $true; keys = "scenes" } }
                     $steps = @($wait, (& $keys "scenes_published" 1), @{ do = "wait"; s = 3 }, @{ do = "wait_dialogue_end"; timeout = $TimeoutSec }, @{ do = "wait"; s = 6 })
                 }
+                if ($Moves) { $steps = @($wait, @{ do = "find_spots"; timeout = 90 }, @{ do = "wait"; until = "never"; is = ">=1"; timeout = $TimeoutSec - 60; exit_key = $true; keys = "spots" }) }
                 $peerArgs += @("--fight-on-request", "1", "--walk-along", "1")
+                if ($Moves) { $peerArgs += @("--echo", "4") }
             }
         }
         $sc.explore = $steps
@@ -230,7 +237,7 @@ try {
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
             if ($log -and -not $ready) {
                 try { $ready = Select-String -Path $log.FullName -Pattern '"ev":"tr_step"' -Quiet } catch { }
-                if ($ready) { Write-Host "   $(if ($replay) { 'Running, nothing to press.' } elseif ($Scenes) { 'You are Lune now: click into the game. F9 = a cutscene. It closes by itself after it, then the game starts once more and plays by itself.' } elseif ($Hands) { 'You are Lune now: click into the game and walk. Home key = beside an item, F9 = leave the area. It closes by itself after you left the area.' } else { 'Running. The game closes by itself at the end.' })" }
+                if ($ready) { Write-Host "   $(if ($replay) { 'Running, nothing to press.' } elseif ($Scenes) { 'You are Lune now: click into the game. F9 = a cutscene. It closes by itself after it, then the game starts once more and plays by itself.' } elseif ($Moves) { 'You are Lune now: click into the game. It looks for the climbing spots first (25 seconds). Then F9 = the next spot, Home = back to it. Gustave does what you did, 4 seconds later. After the camp, F9 ends the test.' } elseif ($Hands) { 'You are Lune now: click into the game and walk. Home key = beside an item, F9 = leave the area. It closes by itself after you left the area.' } else { 'Running. The game closes by itself at the end.' })" }
             }
             # The stand-in only comes once the walk alone is done.
             if ($leader -and $ready -and -not $peer) {
@@ -286,6 +293,21 @@ try {
             $lead = @(& $ev '"ev":"coop_pilot_change"') | Select-Object -Last 1
             Write-Host "   $(if ($lead -and $lead.data.to -eq 0) { 'OK ' } else { 'BAD' }) Gustave leads again at the end: $([bool]($lead -and $lead.data.to -eq 0))"
             Write-Host "       things she touched that did nothing: $(@(& $ev '"ev":"coop_follower_interaction"').Count)"
+        } elseif ($Moves) {
+            $mv = @(& $ev '"ev":"hero_moves"'); $did = @($mv | Where-Object { $_.data.move -eq 0 -or ($_.data.move -ge 4 -and $_.data.move -ne 255) })
+            $spots = @(& $ev '"ev":"tr_spot"')
+            Write-Host "       climbing spots in the area: $(if ($spots) { ($spots | Group-Object { $_.data.what } | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', ' } else { 'none found' })"
+            Write-Host "       spots you went to: $((@(& $ev '"ev":"tr_spot_key"' | Where-Object { $_.data.ok -and $_.data.what -ne 'again' }) | ForEach-Object { $_.data.what }) -join ', ')"
+            Write-Host "   $(if ($did) { 'OK ' } else { 'BAD' }) she climbed, pulled up or was carried: $($did.Count) changes, kinds $((@($did | ForEach-Object { "$($_.data.move)/$($_.data.custom)" }) | Sort-Object -Unique) -join ', ')"
+            $on = @(& $ev '"ev":"own_move"' | Where-Object { $_.data.on })
+            Write-Host "   $(if ($on) { 'OK ' } else { 'BAD' }) Gustave was shown doing such a move: $($on.Count) times"
+            $pl = @(& $ev '"ev":"own_pose"')
+            Write-Host "       animations of hers shown on Gustave: $(@($pl | Where-Object { $_.data.ok }).Count) of $($pl.Count) ($((@($pl | ForEach-Object { $_.data.montage }) | Sort-Object -Unique) -join ', ')), not known here: $(@(& $ev '"ev":"own_pose_unknown"').Count)"
+            $air = @(& $ev '"ev":"own_air"'); $hop = @($air | Where-Object { $_.data.jump }); $good = @($hop | Where-Object { [Math]::Abs($_.data.top - $_.data.their_top) -lt 40 })
+            Write-Host "   $(if ($hop -and $good.Count -ge $hop.Count * 0.8) { 'OK ' } else { 'BAD' }) Gustave's jumps as high as hers: $($good.Count) of $($hop.Count), drops from an edge: $($air.Count - $hop.Count)"
+            $camp = @(& $ev '"ev":"coop_map_load_end"' | Where-Object { $_.data.level -eq 'Level_Camp_Main' }) | Select-Object -First 1
+            $there = @($camp | Where-Object { $_ } | ForEach-Object { & $ev '"ev":"own_taken"' } | Where-Object { $_.ts -gt $camp.ts })
+            Write-Host "   $(if ($camp -and $there) { 'OK ' } else { 'BAD' }) the camp: loaded $([bool]$camp), Gustave there: $([bool]$there)"
         } elseif ($Hands) {
             $peerLog = Join-Path $dir "fakepeer.jsonl"
             $asked = @(& $ev '"ev":"coop_battle_request"')
