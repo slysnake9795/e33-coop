@@ -29,6 +29,7 @@
 #include "../../sync/pictos.hpp"
 #include "../../sync/armor.hpp"
 #include "../../sync/four.hpp"
+#include "../../sync/camera_watch.hpp"
 #include "../../testrunner/runner.hpp"
 #include "../../sync/update.hpp"
 #include "../../ui/options.hpp"
@@ -157,6 +158,7 @@ private:
             }
             { e33::prof::Scope p("coop"); e33::coop::tick(dt); }
             { e33::prof::Scope p("four"); e33::four::tick(dt); }
+            { e33::prof::Scope p("camera_watch"); e33::camera_watch::tick(dt); }
             { e33::prof::Scope p("update"); e33::update::tick(dt); }
             { e33::prof::Scope p("options"); e33::options::tick(dt); }
             { e33::prof::Scope p("owners_ui"); e33::owners_ui::tick(dt); }

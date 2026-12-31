@@ -226,6 +226,9 @@ std::vector<TeleportPoint> teleport_points();
 // Boîtes de passage actives ou non (SetGenerateOverlapEvents) : le pion suiveur ne change pas de niveau de lui-même.
 int set_teleport_points_active(bool on);
 std::vector<UObject*> actor_instances(const std::wstring& cls);   // instances d'une classe, hors objet par défaut
+// Battle arena of this level whose class or name contains one of the words of the encounter ("SM_Eveque*1": "Eveque"); nullptr if there is none loaded.
+// all: every loaded arena, for the log.
+UObject* own_arena(const std::string& encounter, std::string& all);
 // Interaction avec un objet du monde (BPI_Interaction:OnInteractionRequested) par le pion d'ici.
 bool interact(UObject* target, bool instant);
 // Dialogues

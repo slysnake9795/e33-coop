@@ -895,3 +895,13 @@ or by itself after 90 s). `plates_card.txt` in the mod's folder keeps the team's
 **Seen in the game** (build 158, one PC, Dan's hands and both sides with a stand-in): the pictures load, plates fall and hang loose, they sit right behind the bar,
 the card holds the fight and closes with Space. On by default since then; `-e33platesui=0` turns both off. The bar is in the battle screen's `BossOverheadBox`
 (a DynamicEntryBox, 500 wide, while the bar is drawn 698 wide), so the measured place stays.
+
+## D52 — Scenery in front of the fight camera: first the right arena, and a note in the log (2026-12-31)
+
+**Seen** (build 158, Dan's fight against Évêque): in some enemy attacks the camera was inside a rock. The same attack on the same hero did it again in another run.
+**Found**: every fight of the test scripts ran in the plain arena of Spring Meadows closest to the save, not in the boss's own. The game's attack cameras are made
+for the real place. The mod doesn't move them; it opens their angle for a fourth hero, which shows more of the rock, but the rock is in the game's own angle too.
+**Decision**: no tuning arena by arena. The test runner puts the hero into the boss's own arena first, if the level has one with its name (`tr_arena`), and in every
+fight, real ones too, the log says when scenery stood between the camera and the attacker or half of the heroes (`fight_camera`, `fight_camera_sum`,
+`camera_watch.cpp`). Only if that shows it in real arenas: move the blocked camera forward, past the scenery.
+**Open**: neither has run in the game yet. Rocks without a collision shape for visibility would not be noticed.

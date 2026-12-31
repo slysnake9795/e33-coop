@@ -215,6 +215,8 @@ try {
         $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
         if (-not $log) { Write-Host "   BAD no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
+        foreach ($a in @(& $ev '"ev":"tr_arena"')) { Write-Host "   arena: $(if ($a.data.own) { "the boss's own ($($a.data.own))" } else { 'the one closest to the save, not the real place of this fight' })" }
+        foreach ($c in @(& $ev '"ev":"fight_camera_sum"')) { Write-Host "   enemy attack cameras: $($c.data.shots), $($c.data.blocked) with scenery in the way" }
         Show-Armor $ev $stage
         Show-Pictures $ev $stage
         if ($stage -eq "play") { continue }

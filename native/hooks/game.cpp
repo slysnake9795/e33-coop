@@ -1465,6 +1465,27 @@ std::vector<UObject*> actor_instances(const std::wstring& cls)
     return out;
 }
 
+UObject* own_arena(const std::string& encounter, std::string& all)
+{
+    auto lower = [](std::string t) { for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return t; };
+    std::vector<std::string> words(1);
+    for (char c : lower(encounter)) {
+        if (c >= 'a' && c <= 'z') words.back() += c;
+        else if (!words.back().empty()) words.emplace_back();
+    }
+    std::erase_if(words, [](const std::string& w) { return w.size() < 4 || w == "boss" || w == "alpha" || w == "battle" || w == "quest"; });   // short ones: the area
+    std::vector<UObject*> maps;
+    UObjectGlobals::FindAllOf(STR("BP_BattleMap_C"), maps);   // with the arenas made for one boss, whose classes come from this one
+    UObject* found = nullptr;
+    for (UObject* m : maps) {
+        const std::string name = ue::short_name(m->GetClassPrivate()) + ":" + ue::short_name(m);
+        if (name.find(":Default__") != std::string::npos) continue;
+        all += (all.empty() ? "" : ",") + name;
+        for (const auto& w : words) if (!found && lower(name).find(w) != std::string::npos) found = m;
+    }
+    return found;
+}
+
 std::vector<TeleportPoint> teleport_points()
 {
     std::vector<TeleportPoint> out;

@@ -936,6 +936,8 @@ try {
         if (-not $log) { Write-Host "   BAD no log"; continue }
         Select-String -Path $log.FullName -Pattern '"ev":"story_hero_added"' | ForEach-Object { $e = $_.Line | ConvertFrom-Json; Write-Host "   added $($e.data.hero): level $($e.data.level), $($e.data.hp) HP, weapon $($e.data.weapon)" }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line | ConvertFrom-Json }) }
+        foreach ($a in @(& $ev '"ev":"tr_arena"')) { Write-Host "   arena: $(if ($a.data.own) { "the boss's own ($($a.data.own))" } else { 'the one closest to the save, not the real place of this fight' })" }
+        foreach ($c in @(& $ev '"ev":"fight_camera_sum"')) { Write-Host "   enemy attack cameras: $($c.data.shots), $($c.data.blocked) with scenery in the way" }
         & $ev '"ev":"four_limit"' | ForEach-Object { Write-Host "   $(if ($_.data.found -eq 2) { 'OK ' } else { 'BAD' }) limit of three found and raised: $($_.data.what)" }
         $fightRules = @(& $ev '"ev":"balance_fight"') | Select-Object -First 1
         if ($fightRules) { Write-Host "   $(if ($fightRules.data.on -and ($isHost -or $fightRules.data.from -eq 'host')) { 'OK ' } else { 'BAD' }) stronger enemies for $($fightRules.data.heroes) heroes: $($fightRules.data.on), numbers from: $(if ($isHost) { 'this game' } else { $fightRules.data.from })" }

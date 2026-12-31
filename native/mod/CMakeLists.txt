@@ -41,6 +41,7 @@ add_library(${TARGET} SHARED
     ../sync/state.cpp
     ../sync/presence.cpp
     ../sync/four.cpp
+    ../sync/camera_watch.cpp
     ../sync/balance.cpp
     ../sync/fight_stats.cpp
     ../sync/skills.cpp

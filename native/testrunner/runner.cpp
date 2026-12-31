@@ -2561,6 +2561,25 @@ void tick(float dt)
                 log().write("tr_party", JsonObj().add("party", party));
                 log().write("tr_team_menu", JsonObj().add("found", four::raise_team_menu()));   // only checks that the menu's limit is where the mod looks for it
             }
+            // A boss with an arena of its own fights there: the fight starts in the arena closest to the hero, who is put into it, on every instance, and kept
+            // there while its surroundings load. All other encounters stay where the save stands. "arena": "nearest" in the scenario leaves the boss there too.
+            if (g.sc.explore.empty() && !g.sc.encounter.empty() && g.phase_t > 2.0 && g.sc.data["arena"].as_string("") != "nearest") {
+                static bool looked = false, there = false;
+                static double spot[3]{};
+                if (!looked) {
+                    looked = true;
+                    std::string all;
+                    UObject* arena = game::own_arena(ue::to_utf8(g.sc.encounter), all);
+                    there = arena && game::location(arena, spot);
+                    log().write("tr_arena", JsonObj().add("own", there ? ue::short_name(arena) : std::string()).add("x", spot[0]).add("y", spot[1]).add("z", spot[2]).add("all", all));
+                }
+                UObject* pawn = there && !game::in_battle() ? game::explore_pawn() : nullptr;
+                if (pawn) {
+                    game::passive_world_enemies();   // the boss itself may stand there
+                    const double at[3] = {spot[0], spot[1], spot[2] + 100};
+                    game::teleport_pawn(pawn, at, 0);
+                }
+            }
             static bool built = false;
             if (!built && g.phase_t > (coop::role() == coop::Role::Client ? 2.5 : 5.0)) {   // a joining game: before the host's fight starts by itself, see above
                 built = true;
