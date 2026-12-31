@@ -8,6 +8,8 @@
 //  - the variables of the animation blueprint whose name speaks of climbing, ropes, grapples or ledges.
 #include "explore_internal.hpp"
 
+#include "../hooks/reflect.hpp"
+
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include <Unreal/Property/FEnumProperty.hpp>
 
@@ -201,6 +203,44 @@ void study(UObject* anim, const std::string& what)
     before = std::move(now);
 }
 
+// -e33climblook=1 (play-along.ps1): what drives the climbing pose, on the player's hero and on the body that shows another one. Before such a move, as it
+// begins, 0.7 s into it and after it: the climbing component, the animation blueprint and the states it is in, and the ones linked to it.
+void climb_look(UObject* pawn, UObject* anim, bool climbing, const char* who)
+{
+    static const bool wanted = cmdline::arg(L"e33climblook") == L"1";
+    struct Seen { bool on = false; double since = -100, next = 0; std::map<std::string, std::string> was; };
+    static std::map<std::string, Seen> seen;
+    static int written = 0;
+    if (!wanted || !anim || written >= 80) return;
+    Seen& b = seen[who];
+    const char* when = nullptr;
+    if (climbing != b.on) { b.on = climbing; b.since = s.now; b.next = climbing ? s.now + 0.7 : 1e18; when = climbing ? "begins" : "over"; }
+    else if (climbing && s.now >= b.next) { b.next = 1e18; when = "going"; }
+    else if (b.was.empty()) when = "before";
+    if (!when) return;
+    std::map<std::string, std::string> now;
+    auto take = [&](const char* name, const reflect::Leaves& l) { for (const auto& [k, v] : l) if (now.size() < 3000) now[std::string(name) + "." + k] = v.substr(0, 80); };
+    UObject* mesh = ue::get_object(pawn, STR("Mesh"));
+    if (UObject* cc = ue::get_object(pawn, STR("BP_ClimbingComponent"))) take("climb", reflect::object_fields(cc));
+    take("linked", reflect::field(mesh, STR("LinkedInstances")));
+    now["mesh.anim"] = ue::short_name(anim->GetClassPrivate());
+    for (const auto& f : fields(anim, true)) now["anim." + f.name] = text_of(anim, f);
+    std::string states;
+    for (int i = 0; i < 40; ++i) {
+        ue::Call c(anim, STR("GetCurrentStateName"));
+        if (!c || !c.set_int(STR("MachineIndex"), i).invoke()) break;
+        const auto* n = static_cast<const FName*>(c.param_ptr(STR("ReturnValue")));
+        const std::string t = n ? ue::to_utf8(n->ToString()) : std::string();
+        if (!t.empty() && t != "None") states += (states.empty() ? "" : " ") + std::to_string(i) + ":" + t;
+    }
+    std::string list;
+    for (const auto& [k, v] : now)
+        if (const auto it = b.was.find(k); !b.was.empty() && (it == b.was.end() || it->second != v)) list += (list.empty() ? "" : "; ") + k + " " + (it == b.was.end() ? "?" : it->second) + ">" + v;
+    ++written;
+    log().write("climb_look", JsonObj().add("who", who).add("when", when).add("states", states).add("fields", static_cast<int64_t>(now.size())).add("changed", list.substr(0, 8000)));
+    b.was = std::move(now);
+}
+
 } // namespace
 
 bool special(const proto::PilotState& p)
@@ -245,6 +285,7 @@ void read(UObject* pawn, proto::PilotState& m)
     }
     static const bool test = cmdline::test_mode();
     if (test) study(anim, what);
+    climb_look(pawn, anim, special(m), "hero");
 }
 
 void Shown::show_montage(UObject* anim, const proto::PilotState& p)
@@ -333,6 +374,7 @@ void Shown::apply(UObject* pawn, const proto::PilotState& p)
 {
     UObject* anim = anim_of(pawn);
     if (!anim) return;
+    climb_look(pawn, anim, special(p), "body");
     if (!p.montage.empty() || !playing.empty()) show_montage(anim, p);
     if (special(p)) { posed = true; show_state(pawn, anim, p); }
     else if (posed) {

@@ -72,7 +72,7 @@ try {
     Start-Sleep 3
     if ($peer.HasExited) { throw "the stand-in stopped at once: $(Get-Content (Join-Path $batch 'stand-in.jsonl') -ErrorAction SilentlyContinue | Select-String '"ev":"error"' | Select-Object -Last 1)" }
     Write-Host "Starting the game. It goes into your level by itself, don't load a save in the menu."
-    & $SteamExe -applaunch 1903340 "-e33role=client" "-e33connect=127.0.0.1:7777" "-e33join=1" "-e33freefights=0" "-e33updates=off"
+    & $SteamExe -applaunch 1903340 "-e33role=client" "-e33connect=127.0.0.1:7777" "-e33join=1" "-e33freefights=0" "-e33climblook=1" "-e33updates=off"
     $game = $null
     while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 180) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $game) { throw "the game did not start in 3 minutes. Is Steam asking you to confirm something?" }
