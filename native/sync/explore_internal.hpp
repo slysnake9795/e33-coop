@@ -455,7 +455,7 @@ namespace pose {
 bool special(const proto::PilotState& p);          // a move that a follower's body can't do by itself: climbing, a ledge, a rope, flying
 void read(UObject* pawn, proto::PilotState& m);    // of this player's hero, into what is sent; m's movement is filled in already
 struct Shown {                                      // on one body
-    std::string playing;
+    std::string playing, shown_name;    // what the player plays, and the name of the montage it is on this body
     double set_rate = 1, again_at = 0, seen_pos = 0, seen_at = 0;
     uint32_t seen_seq = 0;
     int set_back = 0;

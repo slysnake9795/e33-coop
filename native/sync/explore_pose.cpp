@@ -8,6 +8,7 @@
 //  - the variables of the animation blueprint whose name speaks of climbing, ropes, grapples or ledges.
 #include "explore_internal.hpp"
 
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include <Unreal/Property/FEnumProperty.hpp>
 
 namespace e33::explore::detail::pose {
@@ -46,6 +47,7 @@ const std::vector<Field>& fields(UObject* o, bool all)
         const std::string name = ue::to_utf8(p->GetName());
         std::string low = name;
         std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        for (size_t at; (at = low.find("propert")) != std::string::npos;) low.erase(at, 7);   // "Property" has a rope in it
         const bool speaks = std::any_of(std::begin(kSpeaksOf), std::end(kSpeaksOf), [&](const char* w) { return low.find(w) != std::string::npos; });
         if ((all || speaks) && name.find_first_of("=;,") == std::string::npos) it->second.push_back({name, p, k});
     }
@@ -120,13 +122,59 @@ UObject* montage_at(const std::string& path)
     }
     if (known.size() > 200) known.clear();
     UObject* o = ue::find_object(ue::from_utf8(path).c_str());
-    if (o && !ue::is_a(o, STR("AnimMontage")) && ue::short_name(o->GetClassPrivate()) != "AnimMontage") o = nullptr;
+    if (o && !ue::is_a(o, STR("AnimMontage")) && !ue::is_a(o, STR("AnimSequenceBase"))) o = nullptr;
     if (!o) { bump("own_pose_unknown"); log().write("own_pose_unknown", JsonObj().add("montage", path)); }
     known[path] = {o, s.now};
     return o;
 }
 
 std::string shorter(const std::string& path) { const size_t dot = path.find_last_of('.'); return dot == std::string::npos ? path : path.substr(dot + 1); }
+
+// Most moves (climbing, getting up) aren't montages of their own: the game makes one on the spot around a plain animation, and that one exists on this PC
+// only (build 129 test). Then the animation is told: "anim|slot|loops|number|path". The number tells one play from the next.
+struct Anim { std::string slot, path; int loops = 1; };
+
+std::string anim_inside(UObject* montage)
+{
+    auto first = [](FProperty* p, void* owner) -> std::pair<UStruct*, void*> {   // the first struct in an array of structs
+        auto* ap = CastField<FArrayProperty>(p);
+        auto* sp = ap ? CastField<FStructProperty>(ap->GetInner()) : nullptr;
+        if (!sp || !owner) return {nullptr, nullptr};
+        auto* arr = static_cast<FScriptArray*>(ap->ContainerPtrToValuePtr<void>(owner));
+        return arr->Num() > 0 ? std::pair<UStruct*, void*>{sp->GetStruct(), arr->GetData()} : std::pair<UStruct*, void*>{nullptr, nullptr};
+    };
+    const auto [track, at] = first(ue::prop(montage, STR("SlotAnimTracks")), montage);
+    FProperty* slot = ue::struct_member(track, L"SlotName");
+    auto* inner = CastField<FStructProperty>(ue::struct_member(track, L"AnimTrack"));
+    if (!at || !slot || !inner) return {};
+    const auto [seg, in] = first(ue::struct_member(inner->GetStruct(), L"AnimSegments"), inner->ContainerPtrToValuePtr<void>(at));
+    FProperty* ref = ue::struct_member(seg, L"AnimReference");
+    FProperty* loops = ue::struct_member(seg, L"LoopingCount");
+    if (!in || !ref) return {};
+    UObject* o = *static_cast<UObject**>(ref->ContainerPtrToValuePtr<void>(in));
+    if (!o) return {};
+    const std::string full = ue::full_name(o), name = ue::short_name(montage);
+    const size_t sp = full.find(' '), us = name.find_last_of('_');
+    return "anim|" + ue::to_utf8(static_cast<FName*>(slot->ContainerPtrToValuePtr<void>(at))->ToString()) + "|" + std::to_string(loops ? *static_cast<int32*>(loops->ContainerPtrToValuePtr<void>(in)) : 1) + "|" +
+           (us == std::string::npos ? name : name.substr(us + 1)) + "|" + (sp == std::string::npos ? full : full.substr(sp + 1));
+}
+
+bool anim_of_text(const std::string& s, Anim& out)
+{
+    if (s.rfind("anim|", 0) != 0) return false;
+    const size_t a = s.find('|', 5), b = a == std::string::npos ? a : s.find('|', a + 1), c = b == std::string::npos ? b : s.find('|', b + 1);
+    if (c == std::string::npos) return false;
+    out.slot = s.substr(5, a - 5);
+    out.loops = std::clamp(std::atoi(s.substr(a + 1, b - a - 1).c_str()), 1, 1000);
+    out.path = s.substr(c + 1);
+    return !out.slot.empty() && !out.path.empty();
+}
+
+UObject* playing_on(UObject* anim)
+{
+    ue::Call c(anim, STR("GetCurrentActiveMontage"));
+    return anim && c && c.invoke() ? c.out_object(STR("ReturnValue")) : nullptr;
+}
 
 // In a test: what changes in the animation when the hero begins or ends such a move, to learn what makes the pose.
 void study(UObject* anim, const std::string& what)
@@ -169,7 +217,8 @@ void read(UObject* pawn, proto::PilotState& m)
             const std::string name = ue::full_name(montage);   // "AnimMontage /Game/...": the path is what comes after the class
             const size_t sp = name.find(' ');
             m.montage = sp == std::string::npos ? name : name.substr(sp + 1);
-            if (m.montage.size() > 200) m.montage.clear();
+            if (m.montage.rfind("/Engine/Transient", 0) == 0) m.montage = anim_inside(montage);
+            if (m.montage.size() > 250) m.montage.clear();
             else {
                 m.montage_pos = static_cast<float>(ask_montage(anim, STR("Montage_GetPosition"), montage, 0));
                 m.montage_rate = static_cast<float>(ask_montage(anim, STR("Montage_GetPlayRate"), montage, 1));
@@ -200,12 +249,15 @@ void read(UObject* pawn, proto::PilotState& m)
 
 void Shown::show_montage(UObject* anim, const proto::PilotState& p)
 {
-    UObject* m = p.montage.empty() ? nullptr : montage_at(p.montage);
+    Anim plain;
+    const bool made_here = anim_of_text(p.montage, plain);
+    UObject* m = p.montage.empty() ? nullptr : montage_at(made_here ? plain.path : p.montage);
+    UObject* on_it = playing_on(anim);   // never kept: a montage made on the spot is gone soon after it ends
     if (!m) {
         if (!playing.empty()) {
-            if (UObject* old = montage_at(playing)) {
+            if (on_it && ue::short_name(on_it) == shown_name) {
                 ue::Call c(anim, STR("Montage_Stop"));
-                if (c) c.set_real(STR("InBlendOutTime"), 0.2).set_object(STR("Montage"), old).invoke();
+                if (c) c.set_real(STR("InBlendOutTime"), 0.2).set_object(STR("Montage"), on_it).invoke();
             }
             playing.clear();
         }
@@ -213,33 +265,40 @@ void Shown::show_montage(UObject* anim, const proto::PilotState& p)
     }
     const double rate = std::clamp(std::isfinite(p.montage_rate) ? static_cast<double>(p.montage_rate) : 1.0, -5.0, 5.0);
     const double pos = std::isfinite(p.montage_pos) ? std::max(0.0, static_cast<double>(p.montage_pos)) : 0.0;
-    bool active = false;
-    if (ue::Call c(anim, STR("Montage_IsActive")); playing == p.montage && c && c.set_object(STR("Montage"), m).invoke()) active = c.out_bool(STR("ReturnValue"));
-    if (!active) {
+    if (playing != p.montage || !on_it || ue::short_name(on_it) != shown_name) {
         if (playing == p.montage && s.now < again_at) return;   // it was cut off on this body: tried again, not every frame
-        ue::Call c(anim, STR("Montage_Play"));
-        const bool ok = c && c.set_object(STR("MontageToPlay"), m).set_real(STR("InPlayRate"), rate == 0 ? 1.0 : rate).set_real(STR("InTimeToStartMontageAt"), pos)
-                                 .set_bool(STR("bStopAllMontages"), true).invoke();
-        const double length = ok ? c.out_double(STR("ReturnValue"), 0) : 0;
+        const double start = rate == 0 ? 1.0 : rate;
+        if (made_here) {
+            ue::Call c(anim, STR("PlaySlotAnimationAsDynamicMontage"));
+            if (c) c.set_object(STR("Asset"), m).set_fname(STR("SlotNodeName"), ue::from_utf8(plain.slot).c_str()).set_real(STR("BlendInTime"), 0.2).set_real(STR("BlendOutTime"), 0.2)
+                       .set_real(STR("InPlayRate"), start).set_int(STR("LoopCount"), plain.loops).set_real(STR("BlendOutTriggerTime"), -1).set_real(STR("InTimeToStartMontageAt"), pos).invoke();
+        } else {
+            ue::Call c(anim, STR("Montage_Play"));
+            if (c) c.set_object(STR("MontageToPlay"), m).set_real(STR("InPlayRate"), start).set_real(STR("InTimeToStartMontageAt"), pos).set_bool(STR("bStopAllMontages"), true).invoke();
+        }
+        on_it = playing_on(anim);
+        const std::string now_name = on_it ? ue::short_name(on_it) : std::string();
         if (playing != p.montage) {
-            bump(length > 0 ? "own_poses_played" : "own_pose_errors");
-            log().write("own_pose", JsonObj().add("montage", shorter(p.montage)).add("ok", length > 0).add("pos", pos).add("rate", rate));
+            bump(on_it ? "own_poses_played" : "own_pose_errors");
+            log().write("own_pose", JsonObj().add("montage", shorter(p.montage)).add("ok", on_it != nullptr).add("as", now_name).add("pos", pos).add("rate", rate));
         }
         playing = p.montage;
-        set_rate = rate == 0 ? 1.0 : rate;
+        shown_name = now_name;
+        set_rate = start;
         again_at = s.now + 0.5;
         seen_pos = pos;
         seen_at = s.now;
     }
+    if (!on_it) return;
     if (rate != set_rate) {
-        if (ue::Call c(anim, STR("Montage_SetPlayRate")); c) c.set_object(STR("Montage"), m).set_real(STR("NewPlayRate"), rate).invoke();
+        if (ue::Call c(anim, STR("Montage_SetPlayRate")); c) c.set_object(STR("Montage"), on_it).set_real(STR("NewPlayRate"), rate).invoke();
         set_rate = rate;
     }
     if (p.seq != seen_seq) { seen_seq = p.seq; seen_pos = pos; seen_at = s.now; }
-    const double want = seen_pos + (s.now - seen_at) * rate, is = ask_montage(anim, STR("Montage_GetPosition"), m, want);
+    const double want = seen_pos + (s.now - seen_at) * rate, is = ask_montage(anim, STR("Montage_GetPosition"), on_it, want);
     if (std::fabs(want - is) > 0.25 && s.now >= again_at) {   // it goes round in a loop, or jumped to another part
         again_at = s.now + 0.3;
-        if (ue::Call c(anim, STR("Montage_SetPosition")); c) c.set_object(STR("Montage"), m).set_real(STR("NewPosition"), std::max(0.0, want)).invoke();
+        if (ue::Call c(anim, STR("Montage_SetPosition")); c) c.set_object(STR("Montage"), on_it).set_real(STR("NewPosition"), std::max(0.0, want)).invoke();
         ++set_back;
     }
 }

@@ -100,6 +100,7 @@ struct Args {
     std::string reject;        // hôte : refuse le client (Reject, version du mod) avec ce détail
     int version_reply = 0;     // hôte : répond à tout avec des paquets d'une autre version de protocole
     int stop_after_turn = 0;   // hôte : arrête le rejeu avant le tour suivant (départ de l'hôte en plein combat)
+    bool serve = false;             // host without a recording: gives the live client the save in --snapshot and Lune, and follows them (--echo) wherever they go
     bool resync_snapshot = false;   // hôte : renvoie l'instantané (--snapshot) à chaque ResyncRequest du client
     double pilot_rate = 0;     // hôte : positions du pilote rejouées à ce rythme (interpolées entre les lignes)
     double pilot_gap_from = 1e18, pilot_gap_to = 1e18;   // hôte : --pilot-gap a:b, positions retenues entre a et b
@@ -281,6 +282,38 @@ std::string load_scene_part(const std::string& path, bool cutscene, ScenePart& o
     return "";
 }
 
+// A hero that does what another one did, some seconds later: climbing, jumps, everything in PilotState. Where the other one stands still it stands beside
+// them, or the two would be in one place (build 129 test).
+struct Copycat {
+    std::deque<std::pair<double, proto::PilotState>> way;
+    double at = 0, lag = 0;
+    void add(double now, const proto::PilotState& p)
+    {
+        if (!way.empty() && (way.back().second.level != p.level || std::hypot(way.back().second.x - p.x, way.back().second.y - p.y) > 1500)) { way.clear(); lag = 0; }   // put somewhere else: along at once
+        way.emplace_back(now, p);
+    }
+    bool ready(double now) const { return !way.empty() && now - way.back().first < 0.3 && now - at > 0.045; }
+    static bool idle(const proto::PilotState& p) { return p.move == 1 && p.montage.empty() && std::hypot(p.vx, p.vy) < 5; }
+    proto::PilotState next(double now, double behind)
+    {
+        const double step = at > 0 ? std::min(0.5, now - at) : 0.05;
+        at = now;
+        lag = std::max(lag, behind);
+        const proto::PilotState& to = way.back().second;
+        auto near = [&](const proto::PilotState& p) { return std::hypot(p.x - to.x, p.y - to.y) < 170 && std::fabs(p.z - to.z) < 200; };
+        if (idle(to) && idle(way.front().second) && std::all_of(way.begin(), way.end(), [&](const auto& w) { return w.second.move == 1 && near(w.second); })) {
+            lag += step;
+            proto::PilotState st = way.front().second;
+            if (std::hypot(st.x - to.x, st.y - to.y) < 110) { const double r = to.yaw / 57.29578; st.x = to.x - 140 * std::sin(r); st.y = to.y + 140 * std::cos(r); st.yaw = to.yaw; }
+            st.vx = st.vy = st.vz = 0;
+            return st;
+        }
+        while (lag > behind && way.size() > 2 && idle(way[0].second) && idle(way[1].second)) { lag -= way[1].first - way[0].first; way.pop_front(); }   // the time they stood still is left out
+        while (way.size() > 1 && way[1].first <= now - lag) way.pop_front();
+        return way.front().second;
+    }
+};
+
 int run_client(const Args& a, JsonLog& log, Recorder& rec)
 {
     std::string err;
@@ -342,6 +375,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     //                                       behind_s later; once the leader has stood still for 3 s, circles of that radius (units).
     const json::Value& oh = script["own_hero"];
     std::deque<std::pair<double, proto::PilotState>> host_way;
+    Copycat copy;
     double oh_next = 0, oh_last = 0, oh_x = 0, oh_y = 0, oh_moved = 0, oh_angle = 0;
     std::string oh_level;
     uint32_t oh_seq = 0;
@@ -919,6 +953,8 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             } else if (auto* ps = std::get_if<proto::PilotState>(&m)) {
                 ++counts["pilot_states"];
                 last_host_state = *ps;
+                if (oh["copy_s"].is_number()) copy.add(now_s(), *ps);
+                else
                 if (oh.is_object()) {
                     if (std::hypot(ps->vx, ps->vy) > 20) oh_moved = now_s();
                     if (!host_way.empty() && host_way.back().second.level != ps->level) host_way.clear();
@@ -1024,7 +1060,15 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
         }
         if (narr_end_at > 0 && now_s() >= narr_end_at) { lp->send(proto::NarrativeState{my_id, narr_kind, false, ++narr_seq}); narr_end_at = 0; ++counts["narratives_echoed"]; }
         if (pause_off_at > 0 && now_s() >= pause_off_at) { lp->send(proto::PauseState{my_id, false, true}); pause_off_at = 0; ++counts["pauses_sent"]; }
-        if (oh.is_object() && joined_at >= 0 && !host_way.empty() && now_s() >= oh_next && now_s() - host_way.back().first < 2.0) {
+        if (oh["copy_s"].is_number() && joined_at >= 0) {   // "own_hero": {"hero":"Lune","copy_s":4}: does everything the host's hero did, that much later
+            if (copy.ready(now_s())) {
+                proto::PilotState st = copy.next(now_s(), oh["copy_s"].as_number(4));
+                st.pilot = my_id; st.chr = oh["hero"].as_string("Lune"); st.seq = ++oh_seq;
+                st.t_ms = 1 + static_cast<uint32_t>(std::fmod(now_s() * 1000.0, 4.0e9));
+                lp->send(st, false);
+                ++counts["own_states_sent"];
+            }
+        } else if (oh.is_object() && joined_at >= 0 && !host_way.empty() && now_s() >= oh_next && now_s() - host_way.back().first < 2.0) {
             const double t_now = now_s(), step = std::clamp(t_now - oh_last, 0.0, 0.2), circle = oh["circle"].as_number(0);
             oh_next = t_now + 0.05;
             if (oh_fought && oh_back_at == 0 && (t_now - oh_last > 5 || t_now - oh_fight_at > 20)) oh_back_at = t_now + 3;   // the host walks again
@@ -1171,7 +1215,18 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
 {
     std::string err;
     std::vector<RecLine> lines;
-    {
+    if (a.serve) {
+        std::ifstream sf(a.snapshot, std::ios::binary);
+        const std::vector<uint8_t> save((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+        if (save.empty() || save.size() > proto::kMaxSaveSize) { log.write("error", JsonObj().add("what", "cannot use the save " + a.snapshot)); return 1; }
+        lines.push_back({"c2h", proto::Hello{}, 0});
+        lines.push_back({"h2c", proto::Welcome{1, static_cast<uint32_t>(fnv64(save)) | 1u}, 0});
+        lines.push_back({"h2c", proto::Roster{{{0, "Gustave (stand-in)"}, {1, "Lune"}}}, 0});
+        lines.push_back({"h2c", proto::Owners{0, {{0, "Lune", 1}}}, 0});
+        lines.push_back({"h2c", proto::SaveOffer{1, static_cast<uint32_t>(save.size()), fnv64(save), "own save"}, 0});
+        lines.push_back({"c2h", proto::JoinReady{}, 0});
+        lines.push_back({"h2c", proto::PilotChange{0}, 0});
+    } else {
         std::ifstream f(a.replay, std::ios::binary);
         if (!f) { log.write("error", JsonObj().add("what", "cannot open replay " + a.replay)); return 1; }
         std::string line;
@@ -1238,16 +1293,21 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
     // --walk-along: the recorded walk is left out, and after the recorded fight (its rewards) nothing more is replayed: the person goes on alone with a
     // leader who walks behind, for as long as the live client stays.
     size_t last_line = lines.size();
-    if (a.walk_along)
+    if (a.serve) last_line = lines.size() - 1;
+    else if (a.walk_along)
         for (size_t i = lines.size(); i-- > asked_line;) if (std::holds_alternative<proto::BattleRewards>(lines[i].msg)) last_line = i;
     auto alone = [&] { return a.walk_along && cursor > last_line; };
     std::deque<std::pair<double, proto::PilotState>> way;   // where the live client's hero was
-    double along_at = 0, echo_lag = 0;
+    double along_at = 0;
+    Copycat copy;   // --echo
     uint32_t state_seq = 0;
     double state_t0 = 0, state_at = 0;
     std::optional<proto::PilotState> stood;
+    // --serve: only the leader walks on the world map, so the live client keeps the lead there, and gives it back in the next level.
+    bool on_map = false, map_lead = false;
+    double off_map_at = 0;
     auto send_state = [&](proto::PilotState st) {   // while a person plays, the leader's numbers and clock are those of now, not the recording's
-        if (a.fight_on_request) {
+        if (a.fight_on_request || a.serve) {
             const double t_now = now_s();
             if (!state_seq) state_t0 = t_now;
             st.seq = ++state_seq;
@@ -1328,8 +1388,10 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                 }
                 if (holding || alone() || (!a.fight_on_request && a.end_mode == "linger" && cursor >= lines.size())) {   // the recording is over: the person goes on alone
                     if (auto* pr = std::get_if<proto::PilotRequest>(&m)) {
-                        link->send(proto::PilotChange{pr->player});
-                        log.write("lead", JsonObj().add("player", static_cast<int>(pr->player)));
+                        const uint8_t to = a.serve && on_map ? uint8_t{1} : pr->player;
+                        map_lead = a.serve && on_map;
+                        link->send(proto::PilotChange{to});
+                        log.write("lead", JsonObj().add("asked", static_cast<int>(pr->player)).add("player", static_cast<int>(to)));
                         continue;
                     }
                     if (auto* bs = std::get_if<proto::BattleStart>(&m); bs && bs->battle_id == 0 && !holding) {
@@ -1349,11 +1411,16 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
                 if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero (-e33ownheroes=1): nothing waits for that
-                    if (a.echo > 0 && !way.empty() && (way.back().second.level != ps->level || std::hypot(way.back().second.x - ps->x, way.back().second.y - ps->y) > 1500)) {
-                        way.clear();   // put somewhere else: the leader comes along at once
-                        echo_lag = 0;
+                    if (a.serve) {
+                        const bool map = ps->flags & (proto::kPilotWorldMap | proto::kPilotMount);
+                        if (map || !map_lead) off_map_at = now_s();
+                        on_map = map;
+                        if (map_lead && now_s() - off_map_at > 5) { map_lead = false; link->send(proto::PilotChange{0}); log.write("lead", JsonObj().add("player", 0).add("why", "in a level again")); }
+                        if (!stood) { stood = *ps; stood->pilot = 0; stood->chr = "Frey"; }
+                        if (map) { copy = {}; continue; }
                     }
-                    if (a.walk_along) way.emplace_back(now_s(), *ps);
+                    if (a.echo > 0) copy.add(now_s(), *ps);
+                    else if (a.walk_along) way.emplace_back(now_s(), *ps);
                     if (++own_states % 100 == 1) log.write("client_position", JsonObj().add("n", own_states).add("hero", ps->chr).add("level", ps->level).add("x", std::round(ps->x)).add("y", std::round(ps->y)));
                     continue;
                 }
@@ -1519,22 +1586,8 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
             }
-            if (a.echo > 0 && (holding || alone()) && stood && !way.empty() && now_s() - way.back().first < 0.3 && now_s() - along_at > 0.045) {
-                const double step = along_at > 0 ? std::min(0.5, now_s() - along_at) : 0.05;
-                along_at = now_s();
-                const proto::PilotState her = way.back().second;
-                auto idle = [](const proto::PilotState& p) { return p.move == 1 && p.montage.empty() && std::hypot(p.vx, p.vy) < 5; };
-                if (echo_lag < a.echo) echo_lag = a.echo;
-                proto::PilotState st = *stood;
-                // Beside her he stands still, or the two would stand in one place; the time she stood still is left out when he is behind.
-                bool wait = way.front().second.move == 1 && way.front().second.montage.empty() && std::hypot(way.front().second.x - her.x, way.front().second.y - her.y) < 170 && std::fabs(way.front().second.z - her.z) < 200 &&
-                            idle(her) && std::all_of(way.begin(), way.end(), [](const auto& w) { return w.second.move == 1; });
-                if (wait) { echo_lag += step; st = way.front().second; st.vx = st.vy = st.vz = 0; }
-                else {
-                    while (echo_lag > a.echo && way.size() > 2 && idle(way[0].second) && idle(way[1].second)) { echo_lag -= way[1].first - way[0].first; way.pop_front(); }
-                    while (way.size() > 1 && way[1].first <= now_s() - echo_lag) way.pop_front();
-                    st = way.front().second;
-                }
+            if (a.echo > 0 && (holding || alone()) && stood && copy.ready(now_s())) {
+                proto::PilotState st = copy.next(now_s(), a.echo);
                 st.pilot = stood->pilot; st.chr = stood->chr;
                 send_state(st);
             } else if (a.echo <= 0 && a.walk_along && (holding || alone()) && stood && !way.empty() && now_s() - way.back().first < 0.3 && now_s() - along_at > 0.05) {
@@ -1679,6 +1732,7 @@ int main(int argc, char** argv)
         else if (k == "--timeout") a.timeout = std::atof(v.c_str());
         else if (k == "--snapshot") a.snapshot = v;
         else if (k == "--save-out") a.save_out = v;
+        else if (k == "--serve") a.serve = a.walk_along = a.resync_snapshot = v == "1";
         else if (k == "--paced") a.paced = v == "1";
         else if (k == "--walk-along") a.walk_along = v == "1";
         else if (k == "--echo") a.echo = std::atof(v.c_str());
@@ -1710,7 +1764,7 @@ int main(int argc, char** argv)
     rec.open(a.record);
     int code = 2;
     if (a.mode == "client" && !a.connect.empty()) code = run_client(a, log, rec);
-    else if (a.mode == "host" && !a.replay.empty()) code = run_host(a, log, rec);
+    else if (a.mode == "host" && (!a.replay.empty() || a.serve)) code = run_host(a, log, rec);
     else std::fprintf(stderr, "usage: fakepeer client --connect ip:port | host --port p --replay file\n");
     std::printf("fakepeer %s exit %d\n", a.mode.c_str(), code);
     return code;
