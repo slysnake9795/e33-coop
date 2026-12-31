@@ -55,7 +55,7 @@ static std::vector<proto::Message> samples()
             proto::PilotRequest{1}, proto::PilotChange{1}, proto::WorldInteract{4, "/Game/Levels/X.X:PersistentLevel.NPC_1", false},
             proto::DialogueChoice{5, 1}, proto::MapChange{6, "Level_Camp_Main", "Level.SpawnPoint.Generic.Dynamic"},
             proto::NarrativeState{1, proto::NarrativeKind::Cinematic, true, 7}, proto::BarrierRelease{7}, proto::PauseState{2, true, false},
-            proto::Owners{7, {{0, "Verso", 0}, {1, "Maelle", 0}}}, proto::BattleReady{7, 2}, proto::Roster{{{0, "Killian"}, {1, "Ami"}}},
+            proto::Owners{7, {{0, "Verso", 0}, {1, "Maelle", 0}}, 5}, proto::BattleReady{7, 2}, proto::Roster{{{0, "Killian"}, {1, "Ami"}}},
             proto::WorldHash{12, "Level_Camp_Main", {{"gold", 10448}, {"items", 0x1234567890ull}}}, proto::ResyncRequest{"gold differs"}, forced,
             proto::BuildOffer{0x01000002, 1, true, 51234, 0xABCDull, {{"Verso", 42}, {"Lune", 7}}, "menu"}, proto::BuildChunk{0x01000002, 16000, {1, 2, 3}},
             proto::EconomyDelta{3, 1, false, false, {{"gold", -100}, {"item:Lumicolor", 5}, {"level:Weapon_X", 1}}},

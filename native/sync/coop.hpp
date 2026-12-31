@@ -56,7 +56,10 @@ std::vector<std::pair<uint8_t, std::string>> players();  // joueurs connus, noms
 bool steam_transport();
 // Hôte : le personnage d'indice index dans l'équipe passe au joueur suivant (touche F6, test runner).
 void reassign_character(size_t index);
-bool give_hero(const std::string& hero, int dir);         // host, outside fights: the hero goes to the next (1) or the previous player (-1); saved and sent
+bool give_hero(const std::string& hero, int dir);         // host: the hero goes to the next (1) or the previous player (-1); saved and sent. In a fight from the next turn on
+bool in_fight();                                         // a fight of the session is on
+struct FightHero { std::string name; uint8_t player = 0; bool from_next_turn = false; };
+std::vector<FightHero> fight_heroes();
 std::string hero_label(const std::string& hero);          // the name to show ("Frey" is Gustave)
 // Fin de session propre (fin de test, sortie) : Bye à tous les pairs, envoyé immédiatement.
 void shutdown(const char* reason);

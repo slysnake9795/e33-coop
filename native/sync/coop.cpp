@@ -144,6 +144,9 @@ void send_owner_map()   // also to a player who is still loading the game
 
 std::string shown_hero(const std::string& hero) { return hero == "Frey" ? "Gustave" : hero; }   // the game's inner name
 
+int spot_in_fight(const std::string& hero);
+uint8_t next_owner_of(int spot);
+
 namespace {
 
 std::filesystem::path heroes_path() { return cmdline::mod_dir_path() / L"heroes.txt"; }
@@ -255,21 +258,72 @@ void heroes_tick()
     else client_party_tick();
 }
 
+int spot_in_fight(const std::string& hero)
+{
+    for (UObject* h : game::players()) if (game::hardcoded_name(h) == hero) return game::spot(h);
+    return -1;
+}
+
+uint8_t next_owner_of(int spot)
+{
+    const auto it = s.battle.next_owner.find(spot);
+    return it == s.battle.next_owner.end() ? owner_of_spot(spot) : it->second.second;
+}
+
+void set_fight_owners(const proto::Owners& ow)
+{
+    auto& b = s.battle;
+    for (auto& o : ow.owners) {
+        if (ow.from_turn > b.turn) b.next_owner[o.spot] = {ow.from_turn, o.player_id};
+        else { b.next_owner.erase(o.spot); b.owner_by_spot[o.spot] = o.player_id; }
+    }
+    log().write("coop_owners", JsonObj().raw("msg", proto::to_json(proto::Message{ow})), b.turn);
+}
+
+// A hero who isn't in the team yet (Lune, first met in a fight, from its start or later) goes to the player with the fewest heroes in it. heroes.txt can
+// name a player for that hero from an older game: that counts unless it leaves somebody without a hero.
+uint8_t fight_owner(int spot, const std::string& name, const std::map<int, uint8_t>& others)
+{
+    auto players = present_players();
+    players.erase(std::remove_if(players.begin(), players.end(), [](uint8_t p) {
+        return p != 0 && std::none_of(s.peers.begin(), s.peers.end(), [&](const Peer& x) { return x.player_id == p && in_game(x); }); }), players.end());
+    if (name.empty() || name == "None" || players.size() < 2 || s.owner_overrides.empty() || !s.owner_overrides_arg.empty()) return default_owner(spot, name);
+    auto count = [&](uint8_t p) { return std::count_if(others.begin(), others.end(), [&](const auto& o) { return o.second == p; }); };
+    const uint8_t to = *std::min_element(players.begin(), players.end(), [&](uint8_t a, uint8_t b) { return count(a) < count(b); });
+    if (s.owner_overrides.count(name)) {
+        const auto team = game::party_names();
+        const uint8_t had = default_owner(spot, name);
+        if (std::find(team.begin(), team.end(), name) != team.end() || count(to) > 0 || count(had) == 0) return had;
+    }
+    s.owner_overrides[name] = to;
+    send_owner_map();
+    ui::toast("owner_changed", {shown_hero(name), player_name(to)});
+    log().write("coop_hero_joined_fight", JsonObj().add("hero", name).add("spot", spot).add("player", static_cast<int>(to)), s.battle.turn);
+    return to;
+}
+
 // "hero" goes to the next (dir 1) or the previous player (-1).
 bool give_hero(const std::string& hero, int dir)
 {
     const auto known = game::character_names();
     const auto players = present_players();
-    if (s.role != Role::Host || s.battle.active || players.size() < 2 || std::find(known.begin(), known.end(), hero) == known.end()) return false;
+    const bool fight = s.battle.active;
+    const int fighter = fight ? spot_in_fight(hero) : -1;
+    if (s.role != Role::Host || players.size() < 2 || (fight ? fighter < 0 || s.battle.ending : std::find(known.begin(), known.end(), hero) == known.end())) return false;
     std::map<std::string, uint8_t> current;
     for (auto& c : game::party_names()) current[c] = character_owner(c);
     const auto n = static_cast<int>(players.size());
-    const auto pos = static_cast<int>(std::find(players.begin(), players.end(), character_owner(hero)) - players.begin());
+    const auto pos = static_cast<int>(std::find(players.begin(), players.end(), fight ? next_owner_of(fighter) : character_owner(hero)) - players.begin());
     const uint8_t next = players[pos == n ? 0 : static_cast<size_t>((pos + (dir < 0 ? n - 1 : 1)) % n)];
     current[hero] = next;
     for (auto& [c, p] : current) s.owner_overrides[c] = p;   // the other heroes stay with their player
     if (s.owner_overrides_arg.empty()) save_heroes();
     send_owner_map();
+    if (fight) {   // from the next turn on, on both PCs: whoever plays or defends this one goes on with it
+        const proto::Owners ow{s.battle.id, {{static_cast<uint8_t>(fighter), hero, next}}, s.battle.turn + 1};
+        set_fight_owners(ow);
+        broadcast(ow);
+    }
     bump("owner_reassignments");
     if (!hero_menu::open()) ui::toast("owner_changed", {shown_hero(hero), player_name(next)});
     toast_owners_if_changed();
@@ -810,9 +864,8 @@ void handle(Peer& p, proto::Message& m)
             return;
         }
         if (ow->battle_id == s.battle.id) {
-            for (auto& o : ow->owners) s.battle.owner_by_spot[o.spot] = o.player_id;
+            set_fight_owners(*ow);
             bump("owner_updates");
-            log().write("coop_owners", JsonObj().raw("msg", proto::to_json(m)));
         }
         return;
     }
@@ -898,6 +951,7 @@ void on_player_left(uint8_t player, const std::string& name, const std::string& 
         owner = 0;
         ++taken;
     }
+    for (auto it = b.next_owner.begin(); it != b.next_owner.end();) it = it->second.second == player ? b.next_owner.erase(it) : std::next(it);
     if (b.active && taken > 0) {
         for (auto& [spot, owner] : b.owner_by_spot) {
             UObject* h = game::find_unit(true, spot);
@@ -1045,6 +1099,18 @@ int remote_turn_open()
 std::string name_of(uint8_t player) { return player_name(player); }
 uint8_t my_player() { return s.my_player_id; }
 uint8_t spot_owner(int spot) { return owner_of_spot(spot); }
+bool in_fight() { return s.role != Role::Solo && s.battle.active && !s.battle.ending && s.battle.turn > 0; }
+std::vector<FightHero> fight_heroes()
+{
+    std::vector<FightHero> out;
+    for (UObject* h : game::players()) {
+        const int spot = game::spot(h);
+        const std::string n = game::hardcoded_name(h);
+        if (!n.empty() && n != "None") out.push_back({n, next_owner_of(spot), next_owner_of(spot) != owner_of_spot(spot)});
+    }
+    std::sort(out.begin(), out.end(), [](const FightHero& a, const FightHero& b) { return a.name < b.name; });
+    return out;
+}
 uint8_t hero_owner(const std::string& name)
 {
     if (s.battle.active)

@@ -497,6 +497,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
 
     uint8_t my_id = 0xFF;
     std::vector<proto::SpotOwner> owners;
+    std::vector<proto::Owners> next_owners;
     int defense_index = 0, turns_played = 0;
     bool ended = false, rejected = false;
     double ended_at = -1;
@@ -560,6 +561,17 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
         auto next_message = [&]() -> bool {
             if (released) { m = *released; released.reset(); return true; }
             if (!lp->pop(m)) return false;
+            if (auto* ow = std::get_if<proto::Owners>(&m); ow && ow->battle_id != 0) next_owners.push_back(*ow);
+            if (auto* t0 = std::get_if<proto::TurnStart>(&m))
+                for (auto it = next_owners.begin(); it != next_owners.end();) {   // heroes who changed hands in the fight
+                    if (it->from_turn > t0->turn) { ++it; continue; }
+                    for (auto& o : it->owners) {
+                        const auto was = std::find_if(owners.begin(), owners.end(), [&](const proto::SpotOwner& x) { return x.spot == o.spot; });
+                        if (was != owners.end()) was->player_id = o.player_id; else owners.push_back(o);
+                    }
+                    ++counts["fight_owner_changes"];
+                    it = next_owners.erase(it);
+                }
             if (auto* st = std::get_if<proto::StateSync>(&m)) {
                 open_parts.clear();
                 for (auto& u : st->units) {

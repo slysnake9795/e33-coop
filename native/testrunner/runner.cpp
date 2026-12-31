@@ -163,6 +163,8 @@ struct Scenario {
     json::Value data;                     // the whole scenario, for measure::init
     std::map<std::string, int> items;     // {"Consumable_Health_Level0": 3}: in the bag before the fight
     double hero_hp = 0;                   // avec immortal_heroes : PV donnés à chaque tour (0 : PV max)
+    struct Give { int turn = 0; std::string keys; bool done = false; };
+    std::vector<Give> gives;              // [{"turn": 3, "keys": "open,down,right"}]: the menu of F5, at the start of that turn
     std::vector<Kick> kicks;              // [{"turn": n, "spot": 2, "back": false}] : héros expulsé (ou réintégré), au premier tour d'un AUTRE héros à partir de n
     std::vector<EnemySet> enemy_set;      // [{"turn": n, "fields": [{"name": "CurrentPhase", "value": 1}], "buff": "BP_…_C"}] : état propre imposé aux ennemis
     json::Value setup;                    // {"<Héros>": {"hp": n, "shield": n, "dead": true}} : appliqué au tour 1, à l'identique sur chaque instance
@@ -378,6 +380,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
         es.buff = e["buff"].as_string("");
         s.enemy_set.push_back(std::move(es));
     }
+    for (size_t i = 0; i < v["gives"].size(); ++i) s.gives.push_back({static_cast<int>(v["gives"][i]["turn"].as_int(1)), v["gives"][i]["keys"].as_string("")});
     for (size_t i = 0; i < v["kicks"].size(); ++i) {
         const json::Value& k = v["kicks"][i];
         s.kicks.push_back({static_cast<int>(k["turn"].as_int(1)), static_cast<int>(k["spot"].as_int(0)), k["back"].as_bool(false), false});
@@ -1233,6 +1236,14 @@ bool prep_done()
 // Début de chaque tour : combat prolongé sur des phases choisies. Même calcul au même tour à chaque run.
 void apply_sustain(UObject* actor)
 {
+    for (auto& k : g.sc.gives) {
+        if (k.done || g.turn < k.turn) continue;
+        k.done = true;
+        std::stringstream keys(k.keys);
+        std::string one, how;
+        while (std::getline(keys, one, ',')) how += one + (hero_menu::press(one) ? "+ " : "- ");
+        log().write("tr_give", JsonObj().add("keys", how), g.turn);
+    }
     // Au tour d'un héros : l'écart est corrigé au début du tour suivant ; pendant un tour ennemi, les cibles différeraient déjà.
     for (auto& k : g.sc.kicks) {
         if (k.done || g.turn < k.turn || !game::is_player(actor) || game::spot(actor) == k.spot) continue;
