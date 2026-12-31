@@ -156,6 +156,9 @@ bool personal(const std::string& actor)
 bool come_for_scene()
 {
     if (!walks_free() || s.now - w.brought_at < 0.4) return s.now - w.brought_at < 0.4;
+    // The one who starts it has only just taken the lead, and their first position as the leader is still on its way (build 125 test: Gustave stayed
+    // 470 m away during a cutscene that Lune had started).
+    if (!s.last_pilot && s.now - w.seen_at < 1.0) return true;
     const double off = off_leader();
     return off > kNear && bring("scene", off);
 }
