@@ -127,7 +127,7 @@ double g_main_t = -1;            // where it is
 
 void place_tick()
 {
-    static double next = 0, held_since = 0;
+    static double next = 0, held_since = 0, quiet_since = 0;
     if (!s.sequence_playing || sc.cine_key.empty() || sc.skip_at >= 0 || (s.net.battle_engaged && s.net.battle_engaged()) || players_here().empty()) {
         if (g_ahead.on()) { g_ahead.go(); ui::clear_status("ahead"); log().write("coop_scene_ahead", JsonObj().add("on", false).add("why", "over")); }
         return;
@@ -136,7 +136,11 @@ void place_tick()
     next = s.now + 0.25;
     const auto playing = game::playing_sequences();   // without those that are paused: they stay where they were
     if (!g_main) for (auto& [p, t] : playing) if (t >= 0 && t < 3.0 && (!g_main || t < g_main_t)) { g_main = p; g_main_t = t; }   // just begun
-    if (!g_main) return;
+    if (g_start.on() || s.began_at > quiet_since) quiet_since = s.now;
+    if (!g_main) {   // its first picture isn't there yet: the opening takes 5 s more after the wait (build 159). Without a sequence at all: not for long
+        if (s.now - quiet_since < 15.0) tell(proto::ScenePos{s.me, false, 0, sc.cine_key});
+        return;
+    }
     if (const auto it = playing.find(g_main); it != playing.end() && it->second >= 0) g_main_t = it->second;
     const bool paused = ue::get_bool(ue::get_object(game::controller(), STR("BP_CinematicSystem")), STR("CinematicPaused"));
     static bool was_paused = false;
@@ -313,7 +317,9 @@ bool skip_allowed()
 {
     if (!s.active || s.ended || !(s.intro || sharing()) || sc.cine_key.empty() || sc.skip_at >= 0) return true;
     want_skip();
-    return against_skipping().empty();
+    if (!against_skipping().empty()) return false;
+    sc.skip_mine.clear();   // the game does it itself now: no second try by skip_tick on top
+    return true;
 }
 
 // Host: how far this PC's opening is, for those who are in the new game but haven't joined yet (publish leaves them out). They wait at its end, and

@@ -393,7 +393,10 @@ bool handle(uint8_t from, const proto::Message& m)
     }
     if (auto* sp = std::get_if<proto::ScenePos>(&m)) {
         if (s.host) { if (sp->player != from) return true; s.net.relay(m, from, true); }
-        if (sp->player != s.me) s.scene_place[sp->player] = {*sp, s.now};
+        if (sp->player == s.me) return true;
+        s.scene_place[sp->player] = {*sp, s.now};
+        // They are at that scene, also where their Reached came before this PC was in the new game (build 159: the opening waited for good).
+        if (const auto it = s.last_scene.find(sp->player); it == s.last_scene.end() || it->second != sp->scene) on_reached({sp->player, proto::ReachedWhat::Scene, 0, sp->scene});
         return true;
     }
     if (auto* re = std::get_if<proto::Reached>(&m)) {

@@ -872,6 +872,7 @@ the first one stood at a black picture until the games were closed. Nothing had 
 - Whoever gets more than 1 s ahead in a cutscene waits until both are level again (`ScenePos`, four times a second): the game's pause used to stop one PC only.
 - A skip also asks those who are still loading. While the game stands still, Esc held for 1 s counts as the wish.
 - A new game that the host begins while the other game is still starting (opened by an invitation) is followed as soon as that game is at its menu.
+- Until its first picture moves, a cutscene counts as at 0 s for the others: the opening took 5 s more on Dan's PC after the wait was over (build 159).
 - An agreed skip ends with its own cutscene. In build 158 the second try hit the title that follows the opening within a second.
 **The test** (`tools/dev/prologue-test.ps1`): `fakepeer scenes` is the second player in the opening, by the steps in `tools/dev/scenes`. On GitHub two of them play it
 against each other in every build. **Open**: two real PCs, talks and the duel for two, and films that aren't level sequences, which don't wait at
