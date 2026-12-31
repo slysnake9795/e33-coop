@@ -58,7 +58,7 @@ try {
     Write-Host $out
     Check ($out -notmatch "BAD|WRONG|STOP") "a good run has no BAD line"
     Check ($out.TrimEnd().EndsWith("True")) "ends with True"
-    Check (([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 15) "all 15 looks are there"
+    Check (([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 17) "all 17 looks are there"
     Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back"
     Check ((Get-Content (Join-Path $saves "123\EXPEDITION_0.sav")) -eq "prologue") "the save is back"
     Check (@(Get-ChildItem $work -Filter "*-prologue.zip").Count -eq 1) "one zip"

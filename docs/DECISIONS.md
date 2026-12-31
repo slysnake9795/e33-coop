@@ -864,7 +864,15 @@ The fight with Maelle began 25 to 30 s apart: the lines of a talk go on at each 
 **Never stuck**: a player who leaves or loses the connection isn't waited for; nor one who isn't kept by anything (loading, a scene, a menu) for 10 s. At most
 300 s for a cutscene and 90 s for a question.
 **Seen in the game** (build 154, one PC, `tools/dev/prologue-test.ps1`, the opening): the cutscene stands still with the game's pause and goes on after it, the
-game's skip does nothing without its pause flag, and works with it. **Open**: everything with two PCs, and films that aren't level sequences, which don't wait at
+game's skip does nothing without its pause flag, and works with it.
+**The failed evening** (both logs of 2026-12-31, 12:53): one PC had build 154, the other one from before this decision. It never said that it was at the opening, so
+the first one stood at a black picture until the games were closed. Nothing had refused the mix: all our builds were "0.6.35". Therefore:
+- The version carries the number of the GitHub build ("0.6.35-b158", `version_name.cpp`), and two different builds are turned away with both numbers on the screen.
+- In the opening, a player who is in a cutscene but isn't heard from at any is waited for 15 s, no longer.
+- Whoever gets more than 1 s ahead in a cutscene waits until both are level again (`ScenePos`, four times a second): the game's pause used to stop one PC only.
+- A skip also asks those who are still loading. While the game stands still, Esc held for 1 s counts as the wish.
+**The test** (`tools/dev/prologue-test.ps1`): `fakepeer scenes` is the second player in the opening, by the steps in `tools/dev/scenes`. On GitHub two of them play it
+against each other in every build. **Open**: two real PCs, talks and the duel for two, and films that aren't level sequences, which don't wait at
 the start.
 
 ## D50 — A player without a hero watches (2026-12-31, Dan's choice)
