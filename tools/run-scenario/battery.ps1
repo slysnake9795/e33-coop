@@ -23,12 +23,12 @@ $all = @(
     "p6_steam_selftest",
     "p6_world_host", "p6_world_client", "p6_world2_host", "p6_world2_client",
     "p6_newgame_host", "p6_newgame_client", "p6_duoparry_host", "p6_ownersui_host", "p7_intent_host", "p7_intent_client", "p7_menumirror_host", "p7_menumirror_off_host",
-    "p6_coopsave_client", "p6_coopsave_host", "p6_panel_host", "p6_panelnav_host",
+    "p6_coopsave_client", "p6_coopsave_host",
     "p8_cutscene_host", "p8_cutscene_sync_client", "p8_cutscene_client", "p8_dialogue_host", "p8_dialogue_sync_client",
     "p8_esquie_host", "p8_esquie_client",
     "p8_prologue_client", "p8_prologue_host", "p8_readystall_host", "p8_thinking_host", "p8_defwait_host", "p8_turnalign_host", "p8_hitsahead_host", "p8_enemydone_host",
-    "p9_join_stuck_client", "p9_battle_keys_client", "p9_battle_keys_old_client", "p3_freeaim_old_client", "p7_mirror_release_host", "p7_mirror_release_old_host",
-    "p9_rng_host", "p9_rng_client", "p9_rng_old_client",
+    "p9_join_stuck_client", "p9_battle_keys_client", "p7_mirror_release_host",
+    "p9_rng_host", "p9_rng_client",
     "p9_zones_host", "p9_zones_client", "p9_zones_rapid_client"
 )
 $list = if ($Only) { $Only -split "," } else { $all }

@@ -1,27 +1,20 @@
 #include "mount.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
 
-#include <Unreal/UObjectGlobals.hpp>
 #include <Unreal/UClass.hpp>
-#include <Unreal/UFunction.hpp>
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
-#include <Unreal/Property/FMapProperty.hpp>
-#include <Unreal/Property/FSetProperty.hpp>
 
 #include "../common/cmdline.hpp"
 #include "../common/jsonlog.hpp"
 #include "../common/minijson.hpp"
 #include "../hooks/game.hpp"
-#include "../hooks/hookbus.hpp"
 #include "../hooks/log.hpp"
-#include "../hooks/reflect.hpp"
 #include "../hooks/ue.hpp"
 
 namespace e33::mount {
@@ -511,52 +504,13 @@ void reset()
 }
 
 // --- Banc d'essai (étapes "mount" des scénarios) ----------------------------------------------------------------
-// Diagnostic sur la carte du monde (classe et fonctions d'Esquie, état de la monture) et actions de monture par le
-// code (jamais de touche simulée). Seul le test runner appelle ces fonctions.
+// Actions de monture par le code (jamais de touche simulée) et état relevé pendant ce temps. Seul le test runner appelle ces fonctions.
 namespace {
-
-using RC::Unreal::UStruct;
-using RC::Unreal::UFunction;
-using RC::Unreal::FProperty;
 
 struct Bench {
     std::map<std::string, int> counts;
-    std::set<std::string> members_logged;     // classes dont les membres ont été journalisés
-    std::set<std::wstring> traced;            // fonctions accrochées (trace)
-    std::map<std::string, int> calls;         // appels vus par fonction (trace)
     double next_watch = 0;
 } b;
-
-std::string lower(std::string v)
-{
-    for (auto& ch : v) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return v;
-}
-
-bool has_any(const std::string& name, const std::vector<std::string>& needles)
-{
-    std::string l = lower(name);
-    for (size_t at; (at = l.find("amount")) != std::string::npos;) l.erase(at, 6);   // « Amount » n'est pas une monture
-    for (const auto& k : needles) if (l.find(k) != std::string::npos) return true;
-    return false;
-}
-
-const std::vector<std::string>& mount_needles()
-{
-    static const std::vector<std::string> n = {"mount", "esquie", "ride", "rider", "fly", "flying", "swim", "dive", "water", "takeoff",
-                                               "land", "glide", "boat", "vehicle", "capabilit", "worldmap", "possess", "underwater"};
-    return n;
-}
-
-bool is_bp_class(UStruct* c) { return c && c->GetClassPrivate() && c->GetClassPrivate()->GetName() == STR("BlueprintGeneratedClass"); }
-
-std::string class_chain(UObject* o)
-{
-    std::string out;
-    if (!o) return out;
-    for (UStruct* c = o->GetClassPrivate(); c; c = c->GetSuperStruct()) { if (!out.empty()) out += ">"; out += ue::to_utf8(c->GetName()); }
-    return out;
-}
 
 UObject* possessed()
 {
@@ -573,122 +527,6 @@ UObject* attach_parent(UObject* a)
     return c && c.invoke() ? c.out_object(STR("ReturnValue")) : nullptr;
 }
 
-// Fonctions et propriétés déclarées par chaque classe Blueprint de o (une fois par classe).
-void log_members(const std::string& label, const char* what, UObject* o)
-{
-    if (!o) return;
-    for (UStruct* c = o->GetClassPrivate(); c && is_bp_class(c); c = c->GetSuperStruct()) {
-        const std::string cname = ue::to_utf8(c->GetName());
-        if (!b.members_logged.insert(cname).second) continue;
-        std::vector<std::string> fns, props;
-        for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(c, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) {
-            if (!f) continue;
-            const std::string n = ue::to_utf8(f->GetName());
-            if (n.rfind("ExecuteUbergraph", 0) == 0) continue;
-            fns.push_back(n);
-            if (fns.size() >= 700) break;
-        }
-        for (FProperty* p : RC::Unreal::TFieldRange<FProperty>(c, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) {
-            if (!p) continue;
-            props.push_back(reflect::clean_name(p->GetName()));
-            if (props.size() >= 500) break;
-        }
-        log().write("coop_mount_diag_members", JsonObj().add("label", label).add("what", what).add("class", cname)
-                                                   .add("functions", join(fns)).add("props", join(props)));
-    }
-}
-
-// Valeurs des propriétés dont le nom parle de monture / vol / nage (toute la chaîne de classes).
-std::string state_props(UObject* o, bool all = false)
-{
-    std::string out;
-    if (!o) return out;
-    int n = 0;
-    for (FProperty* p : RC::Unreal::TFieldRange<FProperty>(o->GetClassPrivate(), RC::Unreal::EFieldIterationFlags::IncludeSuper)) {
-        if (!p) continue;
-        const std::string name = reflect::clean_name(p->GetName());
-        if (!all && !has_any(name, mount_needles())) continue;
-        // Pointeurs souples / faibles : pas un UObject* brut (lus comme tels, ils ont fait planter le jeu le 2026-10-23).
-        if (RC::Unreal::CastField<RC::Unreal::FObjectPropertyBase>(p) && !RC::Unreal::CastField<RC::Unreal::FObjectProperty>(p)) continue;
-        // Tout lire : valeurs simples seulement (pas de structs ni de conteneurs d'objets inconnus).
-        if (all && (RC::Unreal::CastField<RC::Unreal::FStructProperty>(p) || RC::Unreal::CastField<RC::Unreal::FArrayProperty>(p) ||
-                    RC::Unreal::CastField<RC::Unreal::FMapProperty>(p) || RC::Unreal::CastField<RC::Unreal::FSetProperty>(p)))
-            continue;
-        reflect::Leaves l;
-        reflect::flatten(p, p->ContainerPtrToValuePtr<void>(o), name, l, 5);   // profondeur réduite : valeurs simples
-        int k = 0;
-        for (auto& [path, val] : l) {
-            if (++k > 12) break;
-            if (!out.empty()) out += ";";
-            out += path + "=" + val;
-        }
-        if (++n >= 80) break;
-    }
-    return out;
-}
-
-int capabilities_mask(UObject* pawn)
-{
-    int mask = 0;
-    for (int i = 0; i < 11; ++i) {
-        ue::Call c(pawn, STR("IsCapabilityAllowed"));
-        if (!c) return -1;
-        c.set_int(STR("Capability"), i);
-        if (c.invoke() && c.out_bool(STR("isAllowed"))) mask |= 1 << i;
-    }
-    return mask;
-}
-
-std::vector<std::string> bp_classes(const std::vector<std::string>& needles)
-{
-    // FindAllOf("BlueprintGeneratedClass") ne rend rien (vu le 2026-10-23) : parcours de tous les objets.
-    std::vector<std::string> out;
-    RC::Unreal::UObjectGlobals::ForEachUObject([&](UObject* c, RC::Unreal::int32, RC::Unreal::int32) {
-        if (c && is_bp_class(static_cast<UStruct*>(c))) {
-            const std::string n = ue::to_utf8(c->GetName());
-            if (has_any(n, needles)) out.push_back(n);
-        }
-        return RC::LoopAction::Continue;
-    });
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
-    return out;
-}
-
-std::vector<UObject*> instances(const std::string& cls)
-{
-    std::vector<UObject*> all, out;
-    RC::Unreal::UObjectGlobals::FindAllOf(ue::from_utf8(cls).c_str(), all);
-    for (UObject* o : all) {
-        if (!o) continue;
-        const std::string n = ue::to_utf8(o->GetName());
-        if (n.rfind("Default__", 0) == 0) continue;   // objet par défaut de la classe
-        out.push_back(o);
-    }
-    return out;
-}
-
-// Acteur Esquie : instance d'une classe Blueprint « *squie* » qui est un acteur placé (pas une animation, un widget…).
-UObject* find_esquie()
-{
-    UObject* best = nullptr;
-    double best_d = 1e18;
-    double me[3]{};
-    UObject* p = possessed();
-    const bool have_me = p && game::location(p, me);
-    for (const auto& cls : bp_classes({"esquie"})) {
-        if (cls.rfind("WBP_", 0) == 0 || cls.rfind("ABP_", 0) == 0) continue;
-        for (UObject* o : instances(cls)) {
-            if (!ue::is_a(o, STR("Actor"))) continue;
-            double pos[3]{};
-            if (!game::location(o, pos)) continue;
-            const double d = have_me ? std::hypot(pos[0] - me[0], pos[1] - me[1], pos[2] - me[2]) : 0;
-            if (!best || d < best_d) { best = o; best_d = d; }
-        }
-    }
-    return best;
-}
-
 UObject* target_of(const std::string& t)
 {
     // "controller.BP_WorldMapControllerComponent" : objet d'une propriété de la cible
@@ -698,116 +536,7 @@ UObject* target_of(const std::string& t)
     if (t == "possessed") return possessed();
     if (t == "controller") return game::controller();
     if (t == "gi") return game::gi();
-    if (t == "esquie") return find_esquie();
     return nullptr;
-}
-
-void diag(const std::string& label)
-{
-    UObject* ctrl = game::controller();
-    UObject* pos_pawn = possessed();
-    UObject* pawn = game::explore_pawn();
-    UObject* last = ue::get_object(ctrl, STR("LastControlledCharacterReference"));
-    game::MoveInfo mi;
-    game::move_info(pawn ? pawn : last, mi);
-    double at[3]{};
-    game::location(pos_pawn, at);
-    UObject* parent = attach_parent(pawn ? pawn : last);
-    log().write("coop_mount_diag", JsonObj().add("label", label).add("level", game::current_level())
-                                       .add("possessed", class_chain(pos_pawn)).add("explore_pawn", pawn != nullptr)
-                                       .add("last_controlled", ue::short_name(last)).add("same", last == pos_pawn)
-                                       .add("move", mi.move).add("custom", mi.custom).add("mount", ue::get_bool(game::gi(), STR("IsMountInUse")))
-                                       .add("world_map_pawn", mi.world_map).add("attach_parent", parent ? class_chain(parent) : std::string())
-                                       .add("x", at[0]).add("y", at[1]).add("z", at[2])
-                                       .add("capabilities", capabilities_mask(pawn ? pawn : last)));
-    log().write("coop_mount_diag_state", JsonObj().add("label", label).add("pawn", state_props(pawn ? pawn : last))
-                                             .add("possessed", pos_pawn != (pawn ? pawn : last) ? state_props(pos_pawn) : std::string())
-                                             .add("controller", state_props(ctrl)).add("gi", state_props(game::gi())));
-    const auto classes = bp_classes({"esquie", "mount", "ride", "vehicle", "worldmap"});
-    log().write("coop_mount_diag_classes", JsonObj().add("label", label).add("count", static_cast<int>(classes.size())).add("names", join(classes)));
-    int logged = 0;
-    for (const auto& cls : classes) {
-        if (!has_any(cls, {"esquie", "mount", "ride", "vehicle"}) || cls.rfind("WBP_", 0) == 0) continue;
-        const auto inst = instances(cls);
-        if (inst.empty()) continue;
-        UObject* o = inst.front();
-        double p[3]{};
-        const bool has_pos = game::location(o, p);
-        UObject* par = has_pos ? attach_parent(o) : nullptr;
-        log().write("coop_mount_diag_instance", JsonObj().add("label", label).add("class", cls).add("count", static_cast<int>(inst.size()))
-                                                    .add("name", ue::full_name(o)).add("chain", class_chain(o)).add("has_pos", has_pos)
-                                                    .add("x", p[0]).add("y", p[1]).add("z", p[2]).add("attach_parent", ue::short_name(par))
-                                                    .add("state", state_props(o, true)));
-        log_members(label, cls.c_str(), o);
-        if (++logged >= 25) break;
-    }
-    log_members(label, "possessed", pos_pawn);
-    log_members(label, "pawn", pawn);
-    log_members(label, "controller", ctrl);
-    // Composants et objets liés (contrôleur de la carte du monde, gestionnaire d'apparition, monture…)
-    for (UObject* owner : {ctrl, pos_pawn, game::gi()}) {
-        if (!owner) continue;
-        for (FProperty* p : RC::Unreal::TFieldRange<FProperty>(owner->GetClassPrivate(), RC::Unreal::EFieldIterationFlags::IncludeSuper)) {
-            if (!p || !RC::Unreal::CastField<RC::Unreal::FObjectProperty>(p)) continue;
-            const std::string name = ue::to_utf8(p->GetName());
-            if (!has_any(name, {"worldmap", "mount", "esquie", "spawner", "vehicle", "ride"})) continue;
-            UObject* o = *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(owner));
-            if (!o) continue;
-            log().write("coop_mount_diag_sub", JsonObj().add("label", label).add("owner", ue::short_name(owner)).add("prop", name)
-                                                   .add("object", ue::full_name(o)).add("chain", class_chain(o)).add("state", state_props(o, true)));
-            log_members(label, name.c_str(), o);
-        }
-    }
-    ++b.counts["diags"];
-}
-
-// Accroche les fonctions des classes Esquie (toutes) et celles du pion / contrôleur qui parlent de monture : chaque
-// appel est journalisé (5 premiers par fonction), pour voir ce que le jeu appelle quand on monte.
-void trace()
-{
-    // all : toutes les fonctions des « levels » premières classes Blueprint, puis seulement celles qui parlent de monture.
-    auto hook_class = [](UStruct* c, bool all, int levels) {
-        for (int lv = 0; c && is_bp_class(c); c = c->GetSuperStruct(), ++lv) {
-            const bool every = all && lv < levels;
-            for (UFunction* f : RC::Unreal::TFieldRange<UFunction>(c, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) {
-                if (!f) continue;
-                const std::string n = ue::to_utf8(f->GetName());
-                if (n.rfind("ExecuteUbergraph", 0) == 0 || n.find("Tick") != std::string::npos || n.find("Update") != std::string::npos ||
-                    n.find("Debug") != std::string::npos || n.find("DEBUG") != std::string::npos || n.find("InpAxisEvt") != std::string::npos ||
-                    n.find("CameraOverride") != std::string::npos || n == "IsCapabilityAllowed")
-                    continue;
-                if (!every && !has_any(n, mount_needles())) continue;
-                std::wstring path = f->GetFullName();   // « Function /Game/…:Nom »
-                if (const auto sp = path.find(L' '); sp != std::wstring::npos) path = path.substr(sp + 1);
-                if (!b.traced.insert(path).second) continue;
-                const std::string key = ue::to_utf8(c->GetName()) + ":" + n;
-                HookBus::get().post(path, [key](HookCtx& ctx, UFunction*) {
-                    const int k = ++b.calls[key];
-                    ++b.counts["traced_calls"];
-                    if (k <= 5) log().write("coop_mount_call", JsonObj().add("fn", key).add("n", k).add("self", ue::short_name(ctx.Context))
-                                                                  .add("mount", ue::get_bool(game::gi(), STR("IsMountInUse"))));
-                });
-            }
-            if (b.traced.size() > 900) break;
-        }
-    };
-    for (const auto& cls : bp_classes({"esquie", "mount"})) {
-        if (cls.rfind("WBP_", 0) == 0) continue;
-        const auto inst = instances(cls);
-        if (!inst.empty()) hook_class(inst.front()->GetClassPrivate(), cls.find("squie") != std::string::npos, 3);
-    }
-    if (UObject* p = possessed()) hook_class(p->GetClassPrivate(), true, 1);
-    if (UObject* ctrl = game::controller()) {
-        hook_class(ctrl->GetClassPrivate(), true, 1);
-        // Composants de la carte du monde (contrôleur de carte, apparition…) : toutes leurs fonctions.
-        for (FProperty* p : RC::Unreal::TFieldRange<FProperty>(ctrl->GetClassPrivate(), RC::Unreal::EFieldIterationFlags::IncludeSuper)) {
-            if (!p || !RC::Unreal::CastField<RC::Unreal::FObjectProperty>(p)) continue;
-            if (!has_any(ue::to_utf8(p->GetName()), {"worldmap", "mount", "esquie", "spawner"})) continue;
-            if (UObject* o = *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(ctrl))) hook_class(o->GetClassPrivate(), true, 2);
-        }
-    }
-    HookBus::get().try_register();
-    log().write("coop_mount_trace", JsonObj().add("functions", static_cast<int>(b.traced.size())));
 }
 
 // État courant (étape watch), toutes les 0,5 s.
@@ -834,23 +563,6 @@ void watch_line(const std::string& label)
                                         .add("transition", ue::get_bool(p, STR("IsInTransition"))));
 }
 
-// Signature d'une fonction : noms, tailles et types des paramètres (pour l'appeler ensuite).
-void signature(UObject* t, const std::string& fn)
-{
-    UFunction* f = t ? t->GetFunctionByNameInChain(ue::from_utf8(fn).c_str()) : nullptr;
-    std::vector<std::string> ps;
-    if (f) {
-        for (FProperty* p : RC::Unreal::TFieldRange<FProperty>(f, RC::Unreal::EFieldIterationFlags::IncludeDeprecated)) {
-            if (!p) continue;
-            ps.push_back(ue::to_utf8(p->GetName()) + ":" + std::to_string(p->GetSize()) +
-                         (RC::Unreal::CastField<RC::Unreal::FBoolProperty>(p) ? ":bool" : "") +
-                         (RC::Unreal::CastField<RC::Unreal::FObjectPropertyBase>(p) ? ":object" : "") +
-                         (RC::Unreal::CastField<RC::Unreal::FStructProperty>(p) ? ":struct" : ""));
-        }
-    }
-    log().write("coop_mount_sig", JsonObj().add("target", ue::short_name(t)).add("fn", fn).add("found", f != nullptr).add("params", join(ps)));
-}
-
 bool set_param(ue::Call& c, const std::string& name, const json::Value& v)
 {
     const std::wstring w = ue::from_utf8(name);
@@ -873,34 +585,23 @@ bool set_param(ue::Call& c, const std::string& name, const json::Value& v)
 
 bool test_step(const json::Value& st, double step_t, bool first, std::string& err)
 {
-    const std::string op = st["op"].as_string("diag");
+    const std::string op = st["op"].as_string();
     const std::string label = st["label"].as_string(op);
-    if (op == "diag") { diag(label); return true; }
-    if (op == "trace") { trace(); return true; }
-    if (op == "sig") {
-        UObject* t = target_of(st["target"].as_string("possessed"));
-        for (size_t i = 0; i < st["fns"].size(); ++i) signature(t, st["fns"][i].as_string());
-        return true;
-    }
-    if (op == "interact" || op == "call") {
-        UObject* t = target_of(st["target"].as_string("esquie"));
+    if (op == "call") {
+        UObject* t = target_of(st["target"].as_string());
         if (!t) {
             ++b.counts["mount_calls_no_target"];
-            log().write("coop_mount_bench_call", JsonObj().add("op", op).add("target", st["target"].as_string("esquie")).add("found", false));
+            log().write("coop_mount_bench_call", JsonObj().add("op", op).add("target", st["target"].as_string()).add("found", false));
             if (st["optional"].as_bool(false)) return true;
-            err = "mount " + op + ": no target " + st["target"].as_string("esquie");
+            err = "mount " + op + ": no target " + st["target"].as_string();
             return false;
         }
         bool ok = false;
-        std::string fn = st["fn"].as_string("OnInteractionRequested");
-        if (op == "interact") {
-            ok = game::interact(t, st["instant"].as_bool(false));
-        } else {
-            ue::Call c(t, ue::from_utf8(fn).c_str());
-            if (c) {
-                for (const auto& [k, v] : st["params"].obj) set_param(c, k, v);
-                ok = c.invoke();
-            }
+        const std::string fn = st["fn"].as_string();
+        ue::Call c(t, ue::from_utf8(fn).c_str());
+        if (c) {
+            for (const auto& [k, v] : st["params"].obj) set_param(c, k, v);
+            ok = c.invoke();
         }
         ++b.counts[ok ? "mount_calls_ok" : "mount_calls_failed"];
         log().write("coop_mount_bench_call", JsonObj().add("op", op).add("target", ue::full_name(t)).add("fn", fn).add("ok", ok)

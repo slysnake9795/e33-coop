@@ -7,7 +7,7 @@
 #   joined: the game joins that recording as Lune's player. What the host did arrives; Lune's weapon goes out; Gustave's picto taken off, or taken by Lune,
 #           is undone; the team changed here goes back. Then two beeps: a person opens the menus and tries it on Lune and on Gustave. F9 ends it.
 # With -Menus, shorter, and a person plays both launches: F5 (who plays which hero) as the host and as the second player, and the other player's hero,
-# which has to be grey and closed in the game's own menus. Nothing else is tried. The mod also writes down what the hero menus are made of.
+# which has to be grey and closed in the game's own menus. Nothing else is tried.
 # With -Curator, the same two launches in the camp, beside the Curator: his weapon upgrades and his Lumina page, closed for the other player's hero. With all four heroes, Lune
 # is the second player's: he wasn't in the camp with only Gustave and Lune in the team (build 121), and was there with Maelle and Sciel (build 116).
 # Loads the COPY of a save that the other tests use (e33coop-test\REPEAT.sav), autosave off. Saves and the installed build are put back at the end, also
@@ -211,7 +211,7 @@ function Show-Menus($log, $leader) {
     $changed = @(& $hands '"ev":"tr_build_seen"' | Where-Object { $_.data.hero -match "^$other$" -and $_.data.menu -and (& $theirs $_) })
     & $say (-not $changed.Count) "nothing on $name could be changed: $(-not $changed.Count)"
     $slow = ($lock | ForEach-Object { $_.data.ms } | Measure-Object -Maximum).Maximum
-    Write-Host "       looking at the menus took $([math]::Round($slow, 1)) ms at most, $(@(& $ev '"ev":"menu_map"').Count) kinds of menu parts written down"
+    Write-Host "       looking at the menus took $([math]::Round($slow, 1)) ms at most"
     Show-Rest $ev
 }
 function Show-Rest($ev) {
@@ -309,7 +309,6 @@ try {
             $peerArgs = @("host", "--port", "7777", "--replay", $play, "--snapshot", $snapshot, "--paced", "1", "--pilot-rate", "20")
         }
         $sc.explore = $steps
-        if ($Menus) { $sc.launch_args += "-e33menumap=1" }
         $peerArgs += @("--timeout", "$($limit + 240)", "--log", (Join-Path $dir "fakepeer.jsonl"))
         $scenario = Join-Path $dir "scenario.json"
         Save-Json $scenario $sc

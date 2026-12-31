@@ -197,8 +197,6 @@ constexpr double kModWindowS = 0.8;        // changement des menus attribué au 
 constexpr double kTurnGraceS = 1.2;        // début de tour : le jeu ouvre lui-même la roue
 
 bool g_mirror = true;                      // -e33menumirror=0 : ligne de texte seulement (comportement d'avant)
-bool g_guard = true;                       // -e33inputguard=0 : pas de coupure de la navigation ni des clics sur la roue
-bool g_slow_release = false;               // -e33mirrorrelease=old : menus rembobinés avant l'action (avant D29, scénarios « avant »)
 
 // Objets de l'interface de combat, relus à chaque usage (le HUD est recréé à chaque combat).
 struct Hud {
@@ -561,7 +559,7 @@ bool mirror_step(double now, const Hud& h)
         if (g_mir.selected == key) return false;   // ciblage en cours d'ouverture
         // Un ciblage ouvert ici doit rester sourd aux entrées d'ici (une touche y confirmait l'action du héros d'un autre
         // joueur, p7_menumirror_host du 2026-10-22) : sans de quoi retirer ses entrées, pas de ciblage rejoué (ligne de texte).
-        if (g_guard && !can_block_targeting()) {
+        if (!can_block_targeting()) {
             if (g_mir.tries["no_guard"]++ == 0) log().write("menu_mirror_no_guard", JsonObj().add("what", "UnregisterTargetingInput"), g_mir.turn);
             g_mir.gave_up = true;
             return false;
@@ -579,7 +577,7 @@ bool mirror_step(double now, const Hud& h)
                 ok = c && c.set_fname(STR("SelectedSecondaryAction"), sec.c_str()).invoke();
             }
         }
-        if (g_guard) block_targeting_input(now, true);   // dans la même image que l'ouverture du ciblage
+        block_targeting_input(now, true);   // dans la même image que l'ouverture du ciblage
         mark_call(now, "select", "SelectAction/SelectSecondaryAction", ok);
         g_mir.selected = key;
         g_mir.selected_at = now;
@@ -701,7 +699,7 @@ void enable_prompts(Guard& g)
 void guard_tick(double now, bool remote)
 {
     auto& g = g_guard_state;
-    const bool want = g_guard && remote && !game::pause_menu_visible();
+    const bool want = remote && !game::pause_menu_visible();
     if (want) {
         const BattleRef b = battle();
         const bool rearm = g.on && (g.battle != b.id || g.turn != b.turn);
@@ -1007,13 +1005,8 @@ void init(const Net& net)
     g_aim_cam = cmdline::arg(L"e33aimcam") != L"0";
     // Activé par défaut depuis 0.6.1 : garde des entrées complète (p7_menumirror_host vert, 0 fuite, 2026-10-22).
     g_mirror = cmdline::arg(L"e33menumirror") != L"0";
-    g_guard = cmdline::arg(L"e33inputguard") != L"0";
-    g_slow_release = cmdline::arg(L"e33mirrorrelease") == L"old";
-    log().write("intent_init", JsonObj().add("aim_cam", g_aim_cam).add("menu_mirror", g_mirror).add("input_guard", g_guard)
-                                   .add("slow_release", g_slow_release));
+    log().write("intent_init", JsonObj().add("aim_cam", g_aim_cam).add("menu_mirror", g_mirror));
 }
-
-bool mirror_enabled() { return g_mirror; }
 
 namespace {
 
@@ -1035,7 +1028,7 @@ bool release_impl(double now, const std::string& action_key)
     // jusqu'à 3 fois, retour aux actions, 0,3 s entre chaque) faisait ouvrir et fermer les menus 2-3 fois juste avant
     // l'action. Le ciblage est refermé dans la même image que l'exécution (SelectAction / SelectSecondaryAction /
     // RequestActionExecution) : rien n'est affiché entre les deux, et la roue reste sur la page du propriétaire.
-    if (!action_key.empty() && !g_slow_release) {
+    if (!action_key.empty()) {
         const Hud h = hud();
         clear_hover(now);
         if (h.tm && selection_targeting(h)) mod_call(now, h.bm, STR("OnCancelTargeting"), "release_cancel_same_frame");
@@ -1114,7 +1107,6 @@ int g_confirm_logged = 0;
 
 bool confirm_must_block()
 {
-    if (!g_guard) return false;
     const int spot = remote_turn_spot();
     if (spot < 0) return false;
     if (g_net.remote_aim_active && g_net.remote_aim_active()) return false;     // visée libre rejouée
@@ -1223,7 +1215,6 @@ void install_choice_gates_impl(std::integer_sequence<int, I...>)
 
 void install_choice_gates()
 {
-    if (!g_guard) return;
     install_choice_gates_impl(std::make_integer_sequence<int, static_cast<int>(std::size(g_choice_gates))>{});
 }
 
@@ -1276,9 +1267,9 @@ void install_confirm_click_gate()
 {
     install_choice_gates();
     static int wheel_tries = 0;   // une recherche toutes les 30 images au plus (roue absente, fonction manquante)
-    if (g_guard && !g_wheel_gates[std::size(g_wheel_gates) - 1].installed && wheel_tries++ % 30 == 0)
+    if (!g_wheel_gates[std::size(g_wheel_gates) - 1].installed && wheel_tries++ % 30 == 0)
         install_wheel_gates_impl(std::make_integer_sequence<int, static_cast<int>(std::size(g_wheel_gates))>{});
-    if (g_confirm_click_installed || !g_guard) return;
+    if (g_confirm_click_installed) return;
     UFunction* f = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, kConfirmClickPath);
     if (!f || !f->GetFuncPtr()) return;
     g_confirm_click_orig = f->GetFuncPtr();
@@ -1371,7 +1362,7 @@ void subscribe()
         });
     }
     bus.post(fn(bm, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
-        if (!g_guard || game::mod_call_depth() > 0 || remote_turn_spot() < 0) return;
+        if (game::mod_call_depth() > 0 || remote_turn_spot() < 0) return;
         log().write("input_guard_execution_leak", JsonObj(), battle().turn);   // diagnostic : la confirmation a quand même lancé l'action
     });
     // Diagnostic : chemin pris par une entrée d'ici vers la confirmation ou le retour du ciblage pendant le tour d'un autre

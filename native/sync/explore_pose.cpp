@@ -10,8 +10,6 @@
 //    Which of them shows is up to ABP_CustomMovement_C, by the way of moving the body is given.
 #include "explore_internal.hpp"
 
-#include "../hooks/reflect.hpp"
-
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include <Unreal/Property/FEnumProperty.hpp>
 
@@ -20,7 +18,6 @@ namespace e33::explore::detail::pose {
 using namespace RC::Unreal;
 
 namespace {
-
 
 struct Field { std::string name; FProperty* p; char kind; };   // kind: b bool, i whole number or enum, f float, d double, v three doubles
 
@@ -213,72 +210,6 @@ const std::vector<Field>& own_fields(UObject* o)
     return it->second;
 }
 
-// In a test: what changes in the animation when the hero begins or ends such a move, to learn what makes the pose.
-void study(UObject* anim, const std::string& what)
-{
-    static std::map<std::string, std::string> before;
-    static UClass* cls = nullptr;
-    static double looked = 0;
-    static std::string last;
-    static int written = 0;
-    const bool turn = what != last;
-    if (!anim || (!turn && s.now < looked)) return;
-    looked = s.now + 0.5;
-    std::map<std::string, std::string> now;
-    for (const auto& f : fields(anim, true)) now[f.name] = text_of(anim, f);
-    if (cls != anim->GetClassPrivate()) { cls = anim->GetClassPrivate(); before.clear(); }
-    if (turn && !before.empty() && written < 40) {
-        ++written;
-        std::string list;
-        for (const auto& [k, v] : now)
-            if (const auto it = before.find(k); it == before.end() || it->second != v) list += (list.empty() ? "" : "; ") + k + " " + (it == before.end() ? "?" : it->second) + ">" + v;
-        log().write("pose_study", JsonObj().add("from", last).add("to", what).add("anim", ue::short_name(cls)).add("changed", list.substr(0, 6000)));
-    }
-    last = what;
-    before = std::move(now);
-}
-
-// -e33climblook=1 (play-along.ps1): what drives the climbing pose, on the player's hero and on the body that shows another one. As such a move
-// begins, 0.7 s into it and after it: what changed in the climbing component, the animation blueprint and the ones linked to it. Nothing before the first one.
-void climb_look(UObject* pawn, UObject* anim, bool climbing, const char* who)
-{
-    static const bool wanted = cmdline::arg(L"e33climblook") == L"1";
-    struct Seen { bool on = false; double since = -100, next = 0; std::map<std::string, std::string> was; };
-    static std::map<std::string, Seen> seen;
-    static int written = 0;
-    if (!wanted || !anim || written >= 80) return;
-    Seen& b = seen[who];
-    const char* when = nullptr;
-    if (climbing != b.on) { b.on = climbing; b.since = s.now; b.next = climbing ? s.now + 0.7 : 1e18; when = climbing ? "begins" : "over"; }
-    else if (climbing && s.now >= b.next) { b.next = 1e18; when = "going"; }
-    if (!when) return;
-    std::map<std::string, std::string> now;
-    auto take = [&](const char* name, const reflect::Leaves& l) { for (const auto& [k, v] : l) if (now.size() < 3000) now[std::string(name) + "." + k] = v.substr(0, 80); };
-    UObject* mesh = ue::get_object(pawn, STR("Mesh"));
-    if (UObject* cc = ue::get_object(pawn, STR("BP_ClimbingComponent"))) take("climb", reflect::object_fields(cc));
-    for (FProperty* p : TFieldRange<FProperty>(pawn->GetClassPrivate(), EFieldIterationFlags::IncludeSuper))   // the rope, the grapple
-        if (const std::string name = ue::to_utf8(p->GetName()); CastField<FObjectProperty>(p) && name.find("CapacityComponent") != std::string::npos)
-            if (UObject* o = *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(pawn))) for (const auto& f : fields(o, true)) now[name + "." + f.name] = text_of(o, f);
-    now["mesh.anim"] = ue::short_name(anim->GetClassPrivate());
-    for (const auto& f : fields(anim, true)) now["anim." + f.name] = text_of(anim, f);
-    // Not the names of the animation states: GetCurrentStateName takes any number for a state machine, reads something else there and crashes (build 133 test).
-    if (auto* ap = mesh ? CastField<FArrayProperty>(ue::prop(mesh, STR("LinkedInstances"))) : nullptr; ap && CastField<FObjectProperty>(ap->GetInner())) {
-        auto* arr = static_cast<FScriptArray*>(ap->ContainerPtrToValuePtr<void>(mesh));
-        for (int32 i = 0; i < std::min(arr->Num(), 8); ++i)
-            if (UObject* o = static_cast<UObject**>(arr->GetData())[i]; o && o != anim) {
-                const std::string at = "linked" + std::to_string(i);
-                now[at] = ue::short_name(o->GetClassPrivate());
-                for (const auto& f : fields(o, true)) now[at + "." + f.name] = text_of(o, f);
-            }
-    }
-    std::string list;
-    for (const auto& [k, v] : now)
-        if (const auto it = b.was.find(k); it == b.was.end() ? v != "0" && v != "0,0,0" && v != "0.000" && v != "null" && v != "false" : it->second != v) list += (list.empty() ? "" : "; ") + k + " " + (it == b.was.end() ? "?" : it->second) + ">" + v;
-    ++written;
-    log().write("climb_look", JsonObj().add("who", who).add("when", when).add("fields", static_cast<int64_t>(now.size())).add("changed", list.substr(0, 8000)));
-    b.was = std::move(now);
-}
-
 // Hanging on a rope or a wall without a montage: which of the game's animations shows it, how far into it and how fast. On a rope it follows the way the
 // hero goes, and stops with it.
 void hang(proto::PilotState& m)
@@ -343,9 +274,6 @@ void read(UObject* pawn, proto::PilotState& m)
         log().write("hero_moves", JsonObj().add("hero", m.chr).add("move", static_cast<int>(m.move)).add("custom", static_cast<int>(m.custom)).add("flags", static_cast<int>(m.flags)).add("montage", m.montage)
                                       .add("pos", m.montage_pos).add("rate", m.montage_rate).add("pose", m.pose).add("x", std::round(m.x)).add("y", std::round(m.y)).add("z", std::round(m.z)).add("vz", std::round(m.vz)));
     }
-    static const bool test = cmdline::test_mode();
-    if (test) study(anim, what);
-    climb_look(pawn, anim, special(m), "hero");
 }
 
 void Shown::show_montage(UObject* anim, const proto::PilotState& p)
@@ -446,7 +374,6 @@ void Shown::apply(UObject* pawn, const proto::PilotState& p)
 {
     UObject* anim = anim_of(pawn);
     if (!anim) return;
-    climb_look(pawn, anim, special(p), "body");
     if (special(p)) {
         if (!posed) { posed = true; special_since = s.now; }
         show_state(pawn, anim, p);

@@ -39,7 +39,7 @@ constexpr double kPutBackEvery = 0.5;
 constexpr int kPutBackTries = 4;
 constexpr float kPale = 0.35f;
 
-// The game's hero menus, as listed by -e33menumap=1 in build 119. The hero pages are in the container, which has the row of portraits (the selector).
+// The game's hero menus, as they are in game build 23765773 (listed by the mod's build 119). The hero pages are in the container, which has the row of portraits (the selector).
 constexpr const char* kGameMenu = "WBP_GameMenu_v3_C";
 constexpr const char* kContainer = "WBP_GM_CharacterMenuContainer_C";
 constexpr const char* kSelector = "WBP_CharacterSelector_C";
@@ -100,7 +100,7 @@ bool g_watch = false;                 // a hero page was open at the last look
 std::map<UClass*, Kind> g_kinds;      // forgotten each time the menus open: the game may have dropped a class in between
 std::set<UObject*> g_pale;            // made pale by the mod, also in menus closed since: the game shows the same ones again. Only used for widgets met in the current look
 std::string g_logged;                 // the last state written to the log
-std::set<std::string> g_mapped, g_told_signatures;
+std::set<std::string> g_told_pages;   // already in the log
 std::map<std::string, UClass*> g_prepared;   // class name -> the class whose functions are taken care of
 std::set<std::wstring> g_hooked;
 std::map<std::string, UObject*> g_data;      // hero -> its data in the game, asked again before each use
@@ -112,12 +112,6 @@ std::map<UObject*, int> g_other_pages;        // pages without a row of portrait
 std::string g_own;                    // one's own hero shown last
 double g_told = -10;
 double g_called = -10;                // a hero was shown somewhere: worth a look, even if the game says that no menu is open
-
-bool map_wanted()
-{
-    static const bool on = cmdline::arg(L"e33menumap") == L"1";
-    return on;
-}
 
 bool lock_on()
 {
@@ -224,7 +218,6 @@ void redirect(HookCtx& ctx, const wchar_t* fn)
     void* locals = ctx.TheStack.Locals();
     if (!f || !locals) return;
     const std::string name = cls + "." + ue::to_utf8(fn);
-    if (map_wanted() && g_told_signatures.insert(name).second) log().write("menu_lock_function", JsonObj().add("class", cls).add("function", game::function_signature(w, ue::to_utf8(fn))));
     ask_heroes();
     for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::None)) {
         if (!p || !p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm) || p->HasAnyPropertyFlags(EPropertyFlags::CPF_OutParm) || !CastField<FObjectProperty>(p)) continue;
@@ -276,7 +269,6 @@ bool refused(GateKind kind, UObject* context, FFrame& stack)
         std::string hero = hero_named(o);
         if (auto it = g_worn.find(o); hero.empty() && it != g_worn.end()) hero = it->second;
         if (hero.empty()) hero = hero_of(o);
-        if (map_wanted()) log().write("menu_lock_click", JsonObj().add("class", class_name(context)).add("object", class_name(o)).add("hero", hero));
         if (!other(hero)) continue;
         tell(hero);
         log().write("menu_lock_blocked", JsonObj().add("hero", hero).add("class", class_name(context)));
@@ -441,31 +433,6 @@ void set_enabled(UObject* w, bool on)
     if (c) c.set_bool(L"bInIsEnabled", on).invoke();
 }
 
-// Test only (-e33menumap=1): what the game's menus are made of, each class once, for a lock that knows the names.
-void write_map(const std::vector<Seen>& seen)
-{
-    for (auto& s : seen) {
-        const std::string key = s.kind->name + (s.hero.empty() ? "" : "+");   // once more when it stands for a hero
-        if (!blueprint_class(s.w->GetClassPrivate()) || !g_mapped.insert(key).second) continue;
-        std::string fields, functions;
-        int nf = 0, nn = 0;
-        for (UStruct* c = s.w->GetClassPrivate(); blueprint_class(c); c = c->GetSuperStruct()) {
-            for (FProperty* p : TFieldRange<FProperty>(c, EFieldIterationFlags::None)) {
-                if (!p || ++nf > 120) continue;
-                fields += (fields.empty() ? "" : "; ") + ue::to_utf8(p->GetName());
-                if (CastField<FObjectProperty>(p)) {
-                    UObject* o = *p->ContainerPtrToValuePtr<UObject*>(s.w);
-                    fields += "=" + (o ? ue::short_name(o->GetClassPrivate()) : std::string("none"));
-                } else if (CastField<FNameProperty>(p)) fields += "=" + ue::to_utf8(p->ContainerPtrToValuePtr<FName>(s.w)->ToString());
-            }
-            for (UFunction* f : TFieldRange<UFunction>(c, EFieldIterationFlags::None))
-                if (f && ++nn <= 150) functions += (functions.empty() ? "" : "; ") + ue::to_utf8(f->GetName());
-        }
-        log().write("menu_map", JsonObj().add("class", s.kind->name).add("in", s.parent ? ue::short_name(s.parent->GetClassPrivate()) : std::string())
-                                         .add("name", ue::short_name(s.w)).add("hero", s.hero).add("fields", fields).add("functions", functions));
-    }
-}
-
 // The hero cards of a page that isn't one of the known hero menus: hero -> card. Only on a page where something is spent on them (it shows what it
 // costs): the choice of who fights a merchant, or whom to talk to in the camp, stays open.
 std::multimap<std::string, UObject*> find_cards(UObject* page, std::vector<Seen>& seen)
@@ -503,10 +470,8 @@ std::multimap<std::string, UObject*> find_cards(UObject* page, std::vector<Seen>
     const bool ok = cls == kLuminaPage || (two && cost && cls.find("Merchant") == std::string::npos);
     std::string list;
     for (auto& [h, w] : cards) list += (list.empty() ? "" : ",") + h + "=" + class_name(w);
-    if (two && g_told_signatures.insert(cls + "|" + list + (ok ? "+" : "-")).second) {
+    if (two && g_told_pages.insert(cls + "|" + list + (ok ? "+" : "-")).second)
         log().write("menu_lock_page", JsonObj().add("class", cls).add("cards", list).add("cost", cost).add("locked", ok).add("widgets", static_cast<int64_t>(seen.size())));
-        if (map_wanted()) write_map(seen);
-    }
     if (!ok) cards.clear();
     return cards;
 }
@@ -595,7 +560,6 @@ bool look()
         walk(p, nullptr, done, seen, 0);
         page_names += (page_names.empty() ? "" : ",") + class_name(p);
     }
-    if (map_wanted()) write_map(seen);
 
     // 1. Pale: the other player's portrait and card, the pictos that hero wears, and Q / E when there is no second hero of one's own.
     std::set<UObject*> pale;

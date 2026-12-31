@@ -478,7 +478,6 @@ void on_quit_to_title()
     refresh(s.host_stem, s.host_name, "host_copy_quit");
 }
 
-bool hosting_copy() { return s.hosting; }
 
 bool host_latest_copy(std::string& err)
 {

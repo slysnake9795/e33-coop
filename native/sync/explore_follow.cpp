@@ -142,7 +142,6 @@ void sprint_start(UObject* pawn)
     if (!s.sprint_touched) s.gait_before = game::pawn_gait(pawn, true);
     s.sprint_touched = true;
     s.follow_sprint = true;
-    s.sprint_since = s.now;
     // SetDesiredGait directement : SprintAction (la touche du joueur) restait sans effet sur le pion suiveur (repli
     // systématique après 0,6 s dans p8_sprint_client, 2026-10-23).
     s.sprint_method = game::set_pawn_desired_gait(pawn, 2) ? 2 : 0;
@@ -165,7 +164,6 @@ void sprint_off(UObject* pawn)
 void sprint_stop(UObject* pawn)
 {
     fc.sprint = false;
-    fc.sprint_low_since = -1;
     if (!s.follow_sprint) { max_speed_restore(pawn); return; }
     s.follow_sprint = false;
     if (pawn) sprint_off(pawn);
@@ -262,7 +260,6 @@ void follow_tick()
     // Pilote rendu (tampon d'interpolation)
     Rendered R;
     if (!follow_render(fc, s.now - fc.off - (fc.clock ? kRenderDelay : kRenderDelayNoClock), R)) return;
-    own::trail(p, me.pos, R);   // each player their own hero: a few steps behind the leader, whose hero is there to be seen
     const PilotSample& last = fc.buf.back();
     const double ex_now = std::clamp(s.now - fc.off - last.t, 0.0, 0.25);
     const double pilot_now_speed = std::hypot(last.vel[0], last.vel[1]);
@@ -418,13 +415,6 @@ std::optional<int> context_priority(UObject* sub, UObject* imc)
     return static_cast<int>(has.out_int(STR("OutFoundPriority")));
 }
 
-// -e33locomotioninbattle=1 : ancien comportement (contextes rendus même en combat), pour le scénario « avant ».
-bool restore_in_battle()
-{
-    static const bool v = cmdline::arg(L"e33locomotioninbattle") == L"1";
-    return v;
-}
-
 bool context_wanted_locked(size_t i)
 {
     const bool follower = sharing() && !is_pilot() && !game::in_battle();
@@ -459,7 +449,7 @@ void movement_lock_tick()
             // Jamais rendus en combat : le jeu y retire lui-même les contextes d'exploration et les remet à la fin.
             // Rendu en combat, IMC_Locomotion_Default_ALS (priorité 1) passait devant IMC_BattleDefense (0) et prenait
             // RB (parade) et RT (contres, tir de la visée libre) à la manette du client (essai à deux PC du 2026-10-24).
-            if (game::in_battle() && !restore_in_battle()) continue;
+            if (game::in_battle()) continue;
             if (!prio) {
                 ue::Call add(sub, STR("AddMappingContext"));
                 if (!add) return;

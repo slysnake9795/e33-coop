@@ -21,7 +21,6 @@
 #include <fstream>
 #include <iterator>
 #include <map>
-#include <map>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -122,7 +121,6 @@ struct S {
     bool sprint_touched = false;                  // le mod a déjà changé l'allure de ce pion
     int sprint_method = 0;                        // 2 SetDesiredGait (0 : échec)
     int gait_before = -1;                         // allure voulue avant le sprint (rendue ensuite)
-    double sprint_since = -1;
     bool sprint_logged = false;
     // Vitesse du pion local (pilote ou suiveur), pour reporter les tâches lourdes pendant le mouvement
     double local_speed = 0;
@@ -240,7 +238,7 @@ struct FollowStats {
     double rx_gap_sum = 0, rx_gap_max = 0, last_rx = -1;
     uint32_t last_seq = 0;
     // Conduite du pion
-    int ticks = 0, starts = 0, stops = 0, teleports = 0, sprints = 0, sprint_fallbacks = 0;
+    int ticks = 0, starts = 0, stops = 0, teleports = 0, sprints = 0;
     double err_sum = 0, err_max = 0, age_max = 0, pilot_speed_max = 0, own_speed_sum = 0, own_speed_max = 0;
     int own_speed_n = 0;
     double sprint_s = 0, sprint_gait_ok_s = 0, starved_s = 0, last_t = -1;
@@ -290,11 +288,9 @@ struct FollowCtl {
     // Conduite
     bool moving = false;
     bool sprint = false;
-    double sprint_low_since = -1;
     double sprint_set = 0;                  // vitesse de sprint écrite (lissée)
     double ctl_last = -1;
     double next_gait_assert = 0;
-    float base_max = 0;                     // MaxWalkSpeed avant la première écriture du mod
     bool max_written = false;
     game::GaitSpeeds speeds{};
     bool speeds_ok = false;
@@ -417,7 +413,6 @@ void follow_stats_rx(const proto::PilotState& p);
 void bump(const char* c, int n = 1);
 void bump_max(const char* name, int& cur, int v);
 void mt_follow(double err, bool teleported, int started, int stopped);
-bool zone_fix();
 bool sharing();
 void touch();
 void send_world_resync(std::string differ);
@@ -462,7 +457,6 @@ private:
 // Each player walks as their own hero and sees the other players' heroes (explore_own.cpp).
 namespace own {
 void received(const proto::PilotState& p);          // where another player is, leader or not
-void trail(const proto::PilotState& p, const double me[3], Rendered& R);   // not leading: the point to walk to, some steps behind the leader on the leader's own way
 void tick(double dt);
 void forget(uint8_t player);
 void release_all(const char* why);
@@ -509,7 +503,6 @@ void pending_map_tick();
 UObject* input_sub();
 UObject* locomotion_context(size_t i);
 std::optional<int> context_priority(UObject* sub, UObject* imc);
-bool restore_in_battle();
 bool context_wanted_locked(size_t i);
 void movement_lock_tick();
 void pilot_stuck_tick();

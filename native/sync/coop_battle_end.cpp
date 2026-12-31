@@ -104,8 +104,7 @@ void defeat_arm()
     d.armed = true;
     d.at = s.now;
     d.next_poll = 0;
-    log().write("coop_defeat", JsonObj().add("battle", d.battle).add("host_retry", d.host_choice[0]).add("host_reserve", d.host_choice[1])
-                                   .add("sync", s.defeat_sync), s.battle.turn);
+    log().write("coop_defeat", JsonObj().add("battle", d.battle).add("host_retry", d.host_choice[0]).add("host_reserve", d.host_choice[1]), s.battle.turn);
 }
 
 void defeat_on_host_choice(const proto::DefeatChoice& dc)
@@ -118,7 +117,7 @@ void defeat_on_host_choice(const proto::DefeatChoice& dc)
     d.next_poll = 0;
     bump("defeat_choices_received");
     log().write("coop_defeat_host_choice", JsonObj().add("battle", dc.battle_id).add("prompt", k).add("yes", static_cast<int>(dc.yes))
-                                               .add("armed", d.armed).add("prompt_seen", d.prompt_kind).add("sync", s.defeat_sync));
+                                               .add("armed", d.armed).add("prompt_seen", d.prompt_kind));
 }
 
 // Fenêtre de choix refermée ici (le joueur ne peut pas choisir) : désactivée (ses touches ne répondent plus) et réduite.
@@ -158,36 +157,27 @@ void defeat_apply(int k, UObject* screen, UObject* modal)
         log().write("coop_defeat_applied", JsonObj().add("battle", d.battle).add("prompt", k).add("yes", yes).add("how", "already").add("ok", true));
         return;
     }
-    if (k == 1 || yes || !s.defeat_abandon_resync) {
-        const int resp = yes ? game::RespConfirm : game::RespCancel;
-        bool ok = false;
-        const char* how = "none";
-        d.applying = true;
-        {
-            game::ModCall mod;
-            if (modal) {
-                ue::Call c(modal, STR("NotifyUserResponse"));
-                if (c) { c.set_int(STR("InUserResponse"), resp); ok = c.invoke(); how = "modal"; }
-            }
-            if (!ok && screen) {
-                ue::Call c(screen, k == 1 ? STR("OnReserveTeamModalResponse") : STR("OnRetryUserResponse"));
-                if (c) { c.set_int(STR("InUserResponse"), resp); ok = c.invoke(); how = "screen"; }
-            }
+    const int resp = yes ? game::RespConfirm : game::RespCancel;
+    bool ok = false;
+    const char* how = "none";
+    d.applying = true;
+    {
+        game::ModCall mod;
+        if (modal) {
+            ue::Call c(modal, STR("NotifyUserResponse"));
+            if (c) { c.set_int(STR("InUserResponse"), resp); ok = c.invoke(); how = "modal"; }
         }
-        d.applying = false;
-        if (!ok) bump("defeat_apply_errors");
-        if (k == 1 && !yes) ui::set_status("defeat", "defeat_host_choosing", {host});
-        else ui::set_status("defeat", k == 1 ? "defeat_host_reserve" : yes ? "defeat_host_retry" : "defeat_host_abandon", {host});
-        log().write("coop_defeat_applied", JsonObj().add("battle", d.battle).add("prompt", k).add("yes", yes).add("how", how).add("ok", ok)
-                                               .add("response", resp).add("wait_s", d.prompt_at >= 0 ? s.now - d.prompt_at : -1.0));
-        return;
+        if (!ok && screen) {
+            ue::Call c(screen, k == 1 ? STR("OnReserveTeamModalResponse") : STR("OnRetryUserResponse"));
+            if (c) { c.set_int(STR("InUserResponse"), resp); ok = c.invoke(); how = "screen"; }
+        }
     }
-    // Abandon : la partie de l'hôte, rechargée chez lui, arrive par un instantané (point sûr de l'hôte, D27).
-    publish(proto::ResyncRequest{"host abandoned the battle"});
-    bump("defeat_resyncs_requested");
-    ui::set_status("defeat", "defeat_host_abandon", {host});
-    log().write("coop_defeat_applied", JsonObj().add("battle", d.battle).add("prompt", 0).add("yes", false).add("how", "resync").add("ok", true)
-                                           .add("wait_s", d.prompt_at >= 0 ? s.now - d.prompt_at : -1.0));
+    d.applying = false;
+    if (!ok) bump("defeat_apply_errors");
+    if (k == 1 && !yes) ui::set_status("defeat", "defeat_host_choosing", {host});
+    else ui::set_status("defeat", k == 1 ? "defeat_host_reserve" : yes ? "defeat_host_retry" : "defeat_host_abandon", {host});
+    log().write("coop_defeat_applied", JsonObj().add("battle", d.battle).add("prompt", k).add("yes", yes).add("how", how).add("ok", ok)
+                                           .add("response", resp).add("wait_s", d.prompt_at >= 0 ? s.now - d.prompt_at : -1.0));
 }
 
 void defeat_tick()
@@ -196,7 +186,7 @@ void defeat_tick()
     // Classe de l'écran de défaite chargée dès le premier combat : ses hooks sont posés avant la première défaite.
     static bool screen_class_loaded = false;
     if (!screen_class_loaded && s.battle.active) { screen_class_loaded = true; game::load_asset(game::kGameOverScreenClass); }
-    if (s.role != Role::Client || !s.defeat_sync) return;
+    if (s.role != Role::Client) return;
     if (s.now < d.next_poll) return;
     // Statut retiré une fois le choix suivi (nouveau combat ou combat repris, ou monde rechargé après l'abandon).
     if (d.done_kind >= 0) {

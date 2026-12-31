@@ -131,7 +131,6 @@ void show_card(const std::string& key, const std::vector<std::string>& args, uin
 
 } // namespace
 
-const char* current_version() { return E33COOP_VERSION; }
 
 std::string policy()
 {

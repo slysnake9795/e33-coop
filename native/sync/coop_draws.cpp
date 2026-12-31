@@ -227,16 +227,6 @@ void replace_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string
     else record_draw(stream, key, rank, v, a, b);
 }
 
-bool draw_allowed(const std::string& stream)
-{
-    if (s.draw_filter.empty()) return true;
-    for (auto& f : s.draw_filter) {
-        if (f == "none") return false;
-        if (stream.find(f) != std::string::npos) return true;
-    }
-    return false;
-}
-
 double natural_value(HookCtx& ctx, RandomKind kind)
 {
     switch (kind) {
@@ -530,7 +520,7 @@ void setup_reset(uint64_t seed, bool seeded, const std::string& source)
     s.setup.seed = seed;
     s.setup.seeded = seeded;
     s.setup.source = source;
-    log().write("coop_setup_open", JsonObj().add("seeded", seeded).add("source", source).add("seed", std::to_string(seed)).add("enabled", s.setup_draws));
+    log().write("coop_setup_open", JsonObj().add("seeded", seeded).add("source", source).add("seed", std::to_string(seed)));
 }
 
 // Hôte : graine du prochain combat choisie dès son lancement (avis précoce d'un combat de la carte, ou StartBattleNEW,
@@ -591,9 +581,9 @@ void setup_close()
 void compare_setup_draws()
 {
     auto& b = s.battle;
-    if (!b.host_draws.count(0) || !s.setup_draws || !s.setup.seeded) {
+    if (!b.host_draws.count(0) || !s.setup.seeded) {
         log().write("coop_setup_draws_unverified", JsonObj().add("local", static_cast<int>(b.local_draws[0].size())).add("host_published", b.host_draws.count(0) > 0)
-                                                       .add("seeded", s.setup.seeded).add("enabled", s.setup_draws), b.turn);
+                                                       .add("seeded", s.setup.seeded), b.turn);
         b.local_draws.erase(0);
         b.host_draws.erase(0);
         return;
@@ -645,11 +635,11 @@ void offturn_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string
     if (!window && !s.battle.active) return;
     const std::string stream = gameplay_stream(ctx, fname, true);
     if (stream.empty()) return;
-    if (window && s.setup.seeded && s.setup_draws && draw_allowed(stream)) { replace_draw(ctx, f, kind, stream, true); return; }
+    if (window && s.setup.seeded) { replace_draw(ctx, f, kind, stream, true); return; }
     bump("setup_draws_natural");
     if (++s.setup.natural_logs <= 40)
         log().write("coop_draw_offturn", JsonObj().add("stream", stream).add("value", natural_value(ctx, kind)).add("window", window)
-                                             .add("seeded", s.setup.seeded).add("enabled", s.setup_draws), s.battle.turn);
+                                             .add("seeded", s.setup.seeded), s.battle.turn);
 }
 
 } // namespace e33::coop::detail

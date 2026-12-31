@@ -18,7 +18,6 @@ using RC::Unreal::UObject;
 // Chemins des fonctions hookées
 namespace path {
 inline const wchar_t* const BattleChar = L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Character_Battle_Base.BP_jRPG_Character_Battle_Base_C:";
-inline const wchar_t* const EnemyChar = L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Enemy_Battle_Base.BP_jRPG_Enemy_Battle_Base_C:";
 inline const wchar_t* const BattleMgr = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_BattleManager.AC_jRPG_BattleManager_C:";
 inline const wchar_t* const Stats = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_CharacterBattleStats.AC_jRPG_CharacterBattleStats_C:";
 inline const wchar_t* const CtrlWorld = L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Controller_World.BP_jRPG_Controller_World_C:";
@@ -64,7 +63,6 @@ double max_ap(UObject* character);       // GetMaxAP (appel au jeu) ; 0 si intro
 bool is_dead_fast(UObject* character);   // lit Dead? (pas d'appel au jeu)
 int spot(UObject* character);            // BattleSpotIndex (-1 si nul)
 UObject* find_unit(bool hero, int spot); // combattant par camp et emplacement
-std::string char_name(UObject* character);   // nom d'objet court (ex. BP_Verso_Battle2_C_2147456957)
 std::string char_class(UObject* character);  // nom de classe (ex. BP_Verso_Battle2_C)
 std::string hardcoded_name(UObject* character);   // nom interne du héros (ex. "Verso")
 
@@ -232,15 +230,12 @@ struct TeleportPoint {
 std::vector<TeleportPoint> teleport_points();
 // Boîtes de passage actives ou non (SetGenerateOverlapEvents) : le pion suiveur ne change pas de niveau de lui-même.
 int set_teleport_points_active(bool on);
-// Classes Blueprint chargées dont le nom contient l'un des mots (insensible à la casse) : diagnostic (parcours complet).
-std::vector<std::string> loaded_bp_classes(const std::vector<std::string>& needles);
 std::vector<UObject*> actor_instances(const std::wstring& cls);   // instances d'une classe, hors objet par défaut
 // Interaction avec un objet du monde (BPI_Interaction:OnInteractionRequested) par le pion d'ici.
 bool interact(UObject* target, bool instant);
 // Dialogues
 UObject* dialogue_system();
 bool in_dialogue();
-int dialogue_choices();                  // nombre de réponses proposées (0 = aucune attente de choix)
 bool choose_dialogue(int index);
 // The window in which a dialogue asks for a hero (arena fights): who was picked (before OnCharacterSelectionDone), the same pick made here,
 // no pick, and the window's buttons on or off.

@@ -820,7 +820,7 @@ void on_turn_start(UObject* actor)
     if (s.role == Role::Host) host_turn_start(actor);
     else if (s.role == Role::Client && s.battle.active) client_turn_start(actor);
     // Tour du héros d'un autre joueur : pas de choix d'action ici (son action arrive par le réseau).
-    if (s.role != Role::Solo && s.battle.active && s.lock_input) {
+    if (s.role != Role::Solo && s.battle.active) {
         const bool hero = game::is_player(actor);
         const bool mine = hero && controls(game::spot(actor));
         // Combat fini chez l'hôte : plus d'action ici, la fin est imposée (client_force_end_tick).

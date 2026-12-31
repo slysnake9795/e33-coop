@@ -356,7 +356,6 @@ void subscribe()
         w.turn = b.turn;
         if (!w.local) {
             const TurnSpotSeq key{b.turn, w.spot, w.seq};
-            const ULONGLONG t0 = GetTickCount64();
             const uint8_t owner = owner_of_spot(w.spot);
             // Pas d'attente (image figée) quand aucun résultat ne viendra à temps : action imposée par l'hôte (minuteur ou
             // tour bloqué : le propriétaire ne l'a pas jouée), propriétaire qui ne répond plus, combat fini chez l'hôte.
@@ -845,7 +844,7 @@ void subscribe()
             // Avant le tour 1 : mise en place du combat (D30).
             if (!s.battle.active || s.battle.turn == 0) { offturn_draw(ctx, f, kind, fname); return; }
             const std::string stream = gameplay_stream(ctx, fname);
-            if (!stream.empty() && draw_allowed(stream)) replace_draw(ctx, f, kind, stream);
+            if (!stream.empty()) replace_draw(ctx, f, kind, stream);
             else if (!stream.empty()) log().write("coop_draw_natural", JsonObj().add("stream", stream).add("value", natural_value(ctx, kind)), s.battle.turn);
         });
     }
@@ -980,7 +979,7 @@ void subscribe()
             log().write("coop_defeat_response", JsonObj().add("prompt", k).add("yes", yes).add("by_mod", d.applying || game::mod_call_depth() > 0)
                                                     .add("host_choice", d.host_choice[k]).add("local_allowed", d.local_allowed).add("battle", s.battle.id));
             if (s.role == Role::Host) {
-                if (!s.defeat_sync || yes < 0) return;
+                if (yes < 0) return;
                 // Le combat repart (« Réessayer », ou équipe de réserve) au même moment des deux côtés : sans avis précoce, le
                 // client atteignait le premier tour quelques centièmes avant le BattleStart et l'ennemi y choisissait seul sa
                 // première attaque (FastHit chez l'hôte, SlowHit chez le client, 2026-12-28). Avec lui, il attend l'hôte.
@@ -1000,7 +999,7 @@ void subscribe()
                 log().write("coop_defeat_choice_sent", JsonObj().add("battle", s.battle.id).add("prompt", k).add("yes", yes).add("players", connected_players()));
                 return;
             }
-            if (s.role != Role::Client || !s.defeat_sync) return;
+            if (s.role != Role::Client) return;
             d.responded[k] = true;
             d.next_poll = 0;
             if (p && d.host_choice[k] >= 0 && yes != d.host_choice[k] && !d.local_allowed) {
@@ -1013,7 +1012,7 @@ void subscribe()
     // Client : clic du joueur d'ici dans une fenêtre de l'écran de défaite (pas le mod, pas le repli « hôte muet ») : fuite.
     bus.pre(L"/Game/UI/Widgets/InGame_Menu/Modal/WBP_ModalPopup.WBP_ModalPopup_C:NotifyUserResponse", [](HookCtx& ctx, UFunction*) {
         auto& d = s.defeat;
-        if (s.role != Role::Client || !s.defeat_sync || !d.armed || d.applying || d.local_allowed || game::mod_call_depth() > 0) return;
+        if (s.role != Role::Client || !d.armed || d.applying || d.local_allowed || game::mod_call_depth() > 0) return;
         if (ue::get_object(ctx.Context, STR("ParentActivatableWidget")) != game::defeat_screen()) return;
         bump("defeat_local_choices");
         log().write("coop_defeat_local_choice", JsonObj().add("prompt", d.prompt_kind).add("modal", ue::short_name(ctx.Context)));

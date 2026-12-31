@@ -8,18 +8,16 @@
 //  - A body keeps the gait the game last gave it: the gait is set here, always.
 //  - After a loading the game plays the first hero again: the own hero is set again.
 //  - Nobody else follows (Dan's choice, 2026-12-30): each screen shows the own hero and the other players' heroes, every other body is hidden.
-// One player still leads (chests, people, fights, ways out). The other one walks the leader's way, some steps behind, or freely (explore_free.cpp).
+// Who leads, and what the other players can do meanwhile: explore_free.cpp.
 #include "explore_internal.hpp"
 
 namespace e33::explore::detail::own {
 
 namespace {
 
-constexpr double kBehind = 180;          // how far behind the leader the others walk (units, about centimeters)
 constexpr double kFresh = 2.0;           // a position older than this no longer steers anything
 constexpr double kCut = 300;             // moved further than this within a frame, or faster than kTooFast: put there, not walked there
 constexpr double kTooFast = 3000;
-constexpr double kStep = 20;             // distance between two points of the leader's way
 
 struct Body {
     FollowCtl c;                         // the player's positions, and the speeds of this body
@@ -32,7 +30,6 @@ struct Body {
     double mode_at = 0, taller = 0;      // taller: its middle is that much higher above the ground than the player's
     double pos[3]{};                     // where it was put last
     bool put_once = false;
-    int specials = 0;
     double special_at = 0;
     double at = -100;
     UObject* pawn = nullptr;
@@ -53,9 +50,6 @@ std::set<std::string> hidden;            // heroes whose body this file has hidd
 size_t sweep_at = 0;                     // next one to look at
 int sweep_all = 0;                       // that many looks without a pause (after a fight, a loading or a scene)
 double next_sweep = 0, level_at = -100;  // level_at: when this place, or the walk after a fight, began
-std::deque<std::array<double, 3>> way;   // where the leader has walked, oldest first
-std::string way_level;
-uint8_t way_leader = 0xFF;
 double next_hero = 0, next_send = 0;
 std::string mine;                        // the hero this player walks as
 std::string level_seen;
@@ -189,7 +183,7 @@ void set_mode(Body& b, UObject* cmc)
     }
     const bool leaves = want == 3 && b.mode == 1, was = b.mode == 6 || b.mode == 0, is_special = want == 6 || want == 0;
     if (was != is_special || (is_special && (want != b.mode || custom != b.custom))) {
-        if (is_special) { ++b.specials; b.special_at = s.now; bump("own_heroes_moves"); }
+        if (is_special) { b.special_at = s.now; bump("own_heroes_moves"); }
         log().write("own_move", JsonObj().add("hero", b.hero).add("on", is_special).add("move", want).add("custom", custom).add("montage", b.now.montage).add("pose", b.now.pose)
                                     .add("s", is_special ? 0.0 : s.now - b.special_at).add("set_back", b.pose.set_back));
     }
@@ -444,40 +438,6 @@ void received(const proto::PilotState& p)
     follow_push(b.c, p);
 }
 
-void trail(const proto::PilotState& p, const double me[3], Rendered& R)
-{
-    if ((p.flags & (proto::kPilotWorldMap | proto::kPilotMount))) return;
-    auto gap = [](const std::array<double, 3>& a, const double* b) { return std::hypot(a[0] - b[0], a[1] - b[1]); };
-    if (p.level != way_level || p.pilot != way_leader || (!way.empty() && (gap(way.back(), R.pos) > 400 || std::fabs(way.back()[2] - R.pos[2]) > 400))) {
-        way.clear();
-        way_level = p.level;
-        way_leader = p.pilot;
-    }
-    if (way.empty() || gap(way.back(), R.pos) >= kStep || std::fabs(way.back()[2] - R.pos[2]) >= kStep) way.push_back({R.pos[0], R.pos[1], R.pos[2]});
-    while (way.size() > 60) way.pop_front();
-    // Back along the way, from where the leader is now.
-    double left = kBehind;
-    double at[3] = {R.pos[0], R.pos[1], R.pos[2]};
-    for (size_t i = way.size(); i-- > 0;) {
-        const auto& q = way[i];
-        const double d = gap(q, at);
-        if (d >= left && d > 1e-6) {
-            const double k = left / d, dx = (at[0] - q[0]) / d, dy = (at[1] - q[1]) / d, v = std::hypot(R.vel[0], R.vel[1]);
-            for (int n = 0; n < 3; ++n) R.pos[n] = at[n] + (q[n] - at[n]) * k;
-            R.vel[0] = dx * v; R.vel[1] = dy * v;   // the leader's speed, in the direction the way had there
-            R.yaw = std::atan2(dy, dx) * 57.29578;
-            return;
-        }
-        left -= d;
-        for (int n = 0; n < 3; ++n) at[n] = q[n];
-    }
-    // The leader has hardly moved here yet (after a loading, a fight, a jump): stay where this hero is, or come up to that distance.
-    const double dx = me[0] - R.pos[0], dy = me[1] - R.pos[1], d = std::hypot(dx, dy);
-    if (d > kBehind) { R.pos[0] += dx / d * kBehind; R.pos[1] += dy / d * kBehind; }
-    else { R.pos[0] = me[0]; R.pos[1] = me[1]; }
-    R.vel[0] = R.vel[1] = R.vel[2] = 0;
-}
-
 void forget(uint8_t player)
 {
     if (auto it = bodies.find(player); it != bodies.end()) { drop(it->second, "player left", world_ready()); bodies.erase(it); }
@@ -488,7 +448,6 @@ void release_all(const char* why)
 {
     for (auto& [player, b] : bodies) drop(b, why, world_ready());
     bodies.clear();
-    way.clear();
     unhide_all();
 }
 

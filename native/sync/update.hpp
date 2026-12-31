@@ -21,6 +21,5 @@ void on_version_mismatch(bool we_older, const std::string& other, const std::str
 // Hôte à rejoindre après une mise à jour (relance), 0 sinon ; lu une fois.
 uint64_t take_rejoin();
 std::string policy();                       // "auto" | "ask" | "off"
-const char* current_version();
 
 } // namespace e33::update

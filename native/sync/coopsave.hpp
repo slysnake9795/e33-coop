@@ -27,7 +27,6 @@ void on_snapshot_sent(const std::vector<uint8_t>& bytes);
 // Retour au menu principal demandé (menu pause) : dernière copie si l'on héberge une copie.
 void on_quit_to_title();
 
-bool hosting_copy();
 // Hôte : charge la copie la plus récente (autosave coupée) ; la progression ira dans cette copie.
 bool host_latest_copy(std::string& err);
 // Tests : installe une save (slot relatif à SaveGames, ex. "e33coop-test/TEST_B") comme copie coop de host_name.

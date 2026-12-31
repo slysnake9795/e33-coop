@@ -187,7 +187,6 @@ bool key(const std::string& k)
 } // namespace
 
 bool open() { return g_open; }
-bool test_key(const std::string& k) { return key(k); }
 
 void tick(double dt)
 {

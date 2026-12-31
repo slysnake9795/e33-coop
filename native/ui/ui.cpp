@@ -335,7 +335,6 @@ std::map<std::string, std::string> g_status;
 std::map<std::string, std::string> g_status_key;   // set_status_text : clé courante par emplacement
 struct Toast { std::string text; double seconds; };
 std::deque<Toast> g_pending;
-int g_toasts = 0;
 std::map<std::string, int> g_counts;
 
 std::wstring arg(const wchar_t* key) { return cmdline::arg(key); }   // en test : options du scénario seulement
@@ -351,7 +350,6 @@ void init()
 }
 
 Lang lang() { return g_lang; }
-void set_lang(Lang l) { g_lang = l; }
 
 std::string text(const std::string& key, const std::vector<std::string>& args)
 {
@@ -404,7 +402,6 @@ void clear_status(const std::string& slot)
 void toast(const std::string& key, const std::vector<std::string>& args, double seconds)
 {
     const std::string t = text(key, args);
-    ++g_toasts;
     ++g_counts[key];
     log().write("ui_toast", JsonObj().add("key", key).add("text", t).add("s", seconds));
     overlay::toast(t, seconds);
@@ -413,7 +410,6 @@ void toast(const std::string& key, const std::vector<std::string>& args, double 
 void tick(double now) { overlay::tick(now); }
 
 const std::map<std::string, std::string>& statuses() { return g_status; }
-int toasts_shown() { return g_toasts; }
 int count(const std::string& key) { auto it = g_counts.find(key); return it == g_counts.end() ? 0 : it->second; }
 
 } // namespace e33::ui

@@ -276,7 +276,6 @@ UObject* find_unit(bool hero, int s)
     return nullptr;
 }
 
-std::string char_name(UObject* ch) { return ue::short_name(ch); }
 std::string char_class(UObject* ch) { return ch ? ue::short_name(ch->GetClassPrivate()) : std::string("null"); }
 std::string hardcoded_name(UObject* ch) { return ue::get_name_string(stats(ch), STR("CharacterHardcodedName")); }
 
@@ -1514,24 +1513,6 @@ int set_teleport_points_active(bool on)
     return n;
 }
 
-std::vector<std::string> loaded_bp_classes(const std::vector<std::string>& needles)
-{
-    // FindAllOf("BlueprintGeneratedClass") ne rend rien : parcours de tous les objets (lent, diagnostic seulement).
-    auto lower = [](std::string s) { for (auto& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); return s; };
-    std::vector<std::string> out;
-    UObjectGlobals::ForEachUObject([&](UObject* c, int32, int32) {
-        if (c && c->GetClassPrivate() && c->GetClassPrivate()->GetName() == STR("BlueprintGeneratedClass")) {
-            const std::string n = ue::to_utf8(c->GetName());
-            const std::string l = lower(n);
-            for (const auto& k : needles) if (l.find(k) != std::string::npos) { out.push_back(n); break; }
-        }
-        return LoopAction::Continue;
-    });
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
-    return out;
-}
-
 bool interact(UObject* target, bool instant)
 {
     UObject* pawn = explore_pawn();
@@ -1548,12 +1529,6 @@ bool in_dialogue()
     ue::Call c(dialogue_system(), STR("IsInDialogue"));
     if (!c || !c.invoke()) return false;
     return c.out_bool(STR("ReturnValue"));
-}
-
-int dialogue_choices()
-{
-    auto* a = ue::value_ptr<FScriptArray>(dialogue_system(), STR("CurrentChoices"));
-    return a ? a->Num() : 0;
 }
 
 bool choose_dialogue(int index)

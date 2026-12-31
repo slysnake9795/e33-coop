@@ -16,6 +16,7 @@ namespace e33::explore::detail::own {
 
 namespace {
 
+constexpr double kBeside = 180;          // units, about 1.8 m: how far from the leader a hero is put
 constexpr double kNear = 600;            // units, about 6 m: close enough for a scene
 constexpr double kLend = 3.0;            // the lead goes back that long after the last thing that needed it
 constexpr double kSettled = 6.0;         // enemies change sides only once a player has led that long
@@ -44,12 +45,10 @@ bool bring(const char* why, double off)
     game::PawnState me;
     if (!pawn || !s.last_pilot || !game::pawn_state(pawn, me)) return false;
     const auto& p = *s.last_pilot;
-    Rendered R;
-    R.pos[0] = p.x; R.pos[1] = p.y; R.pos[2] = p.z;
-    R.vel[0] = R.vel[1] = R.vel[2] = 0;
-    R.yaw = p.yaw;
-    trail(p, me.pos, R);
-    game::teleport_pawn(pawn, R.pos, R.yaw);
+    // Beside the leader, on the side this hero comes from; closer than that already: where this hero is.
+    const double dx = me.pos[0] - p.x, dy = me.pos[1] - p.y, d = std::hypot(dx, dy), k = d > kBeside ? kBeside / d : 1;
+    const double to[3] = {p.x + dx * k, p.y + dy * k, p.z};
+    game::teleport_pawn(pawn, to, p.yaw);
     w.brought_at = s.now;
     bump("free_brought");
     log().write("free_brought", JsonObj().add("why", why).add("off", std::round(off)));

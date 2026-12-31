@@ -52,7 +52,6 @@ void tick(double now);                              // game thread : envoi des a
 // action_key ("type|compétence" de la commande, vide pour la visée libre) : action exécutée dans la même image que la
 // fermeture du ciblage, sans rembobiner la roue (aucune ouverture / fermeture visible avant l'action, D29).
 bool mirror_release(double now, const std::string& action_key = std::string());
-bool mirror_enabled();
 
 // Visée libre d'un héros d'ici : caméra envoyée (appelé à chaque image tant que la visée est ouverte).
 void aim_owner_tick(double now, int spot, uint32_t t_ms);

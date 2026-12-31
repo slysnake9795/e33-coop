@@ -88,9 +88,6 @@ void follow_stats_rx(const proto::PilotState& p)
 
 void bump(const char* c, int n) { if (s.net.bump) s.net.bump(c, n); }
 
-// Corrections des changements de niveau (2026-10-23) : -e33zonefix=0 les coupe (mesure « avant » des scénarios p9).
-bool zone_fix() { static const bool v = cmdline::arg(L"e33zonefix") != L"0"; return v; }
-
 bool world_ready()
 {
     return game::controller() && !game::map_change_in_progress() && game::explore_pawn() && !game::in_battle();
@@ -320,7 +317,7 @@ bool handle(uint8_t from, const proto::Message& m)
         follow_stats_rx(*p);
         // Position de l'ancien niveau arrivée après le MapChange (non fiable, peut doubler le message fiable) : ignorée
         // jusqu'à la première position du pilote dans le nouveau niveau (30 s au plus).
-        if (zone_fix() && !s.expect_level.empty()) {
+        if (!s.expect_level.empty()) {
             if (p->level == s.expect_level || s.now - s.expect_level_at > 30.0) s.expect_level.clear();
             else { bump("pilot_states_old_level"); return true; }
         }
@@ -445,7 +442,6 @@ void tick(double now)
     if (!s.host) perturb_world_tick();
 }
 
-bool join_requested() { return s.want_join; }
 
 bool joined() { return !s.want_join || s.cj == S::ClientJoin::Joined; }
 
@@ -475,7 +471,6 @@ void request_pilot()
     else s.net.publish(proto::PilotRequest{s.me}, true);
 }
 
-bool narrative_active() { return s.local_narr; }
 
 bool choice_pending() { return s.choice_pending; }
 
@@ -506,6 +501,5 @@ std::string take_world_enemy()
     return e;
 }
 
-int last_world_engage() { return s.last_engage; }
 
 } // namespace e33::explore

@@ -863,62 +863,6 @@ void tick(double dt)
 bool pause_panel_shown() { return g_panel_shown; }
 bool shows_key_hints() { return coop::ready() && !g_panel_failed; }
 
-int panel_buttons() { return nav_alive(current_menu()) ? static_cast<int>(g_nav.rows.size()) : 0; }
-int focused_row() { return nav_alive(current_menu()) ? nav_focused() : -1; }
-bool menu_has_focus()
-{
-    for (UObject* b : menu_buttons(current_menu())) if (has_focus(b)) return true;
-    return false;
-}
-
-bool test_focus(int row)
-{
-    UObject* menu = current_menu();
-    if (!nav_alive(menu)) return false;
-    if (row < 0) { focus_menu(menu); return menu_has_focus(); }
-    NavRow* r = nav_row(row);
-    return r && set_focus(r->btn) && has_focus(r->btn);
-}
-
-bool test_click(int row)
-{
-    if (!nav_alive(current_menu())) return false;
-    NavRow* r = nav_row(row);
-    if (!r) return false;
-    ue::Call c(r->btn, L"HandleButtonClicked");   // comme le bouton interne (souris, Entrée, A)
-    return c && c.invoke();
-}
-
-bool test_nav(int row, int dir)
-{
-    if (!nav_alive(current_menu())) return false;
-    NavRow* r = nav_row(row);
-    FMulticastScriptDelegate* md = r ? nav_delegate(r->btn) : nullptr;
-    if (!md || !bound_to(md, r->helper)) return false;
-    // Comme le moteur à la navigation contrainte : chaque abonné reçoit Direction (un octet) par ProcessEvent.
-    std::vector<std::pair<UObject*, FName>> subs;
-    for (int32 i = 0; i < md->InvocationList.Num(); ++i) subs.emplace_back(md->InvocationList[i].GetUObject(), md->InvocationList[i].GetFunctionName());
-    for (auto& [o, n] : subs) {
-        if (!o) continue;
-        UFunction* f = o->GetFunctionByNameInChain(n);
-        if (!f) continue;
-        alignas(16) uint8_t parms[64] = {};
-        parms[0] = static_cast<uint8_t>(dir < 0 ? kNavLeft : kNavRight);
-        o->ProcessEvent(f, parms);
-    }
-    return true;
-}
-
-bool test_back()
-{
-    UObject* menu = current_menu();
-    if (!g_gates[0].installed || !nav_alive(menu) || nav_focused() < 0) return false;   // sinon l'appel fermerait le menu
-    ue::Call c(menu, kBackEvent);
-    if (!c) return false;
-    c.set_object(L"Button", ue::get_object(menu, L"WBP_CommonBoundActionButton_Back"));
-    return c.invoke();
-}
-
 int count(const std::string& name)
 {
     auto it = g_counts.find(name);

@@ -8,7 +8,6 @@ namespace e33::hero_menu {
 
 void tick(double dt);                 // game thread, after coop::tick
 bool open();
-bool test_key(const std::string& key);   // test runner: "open", "up", "down", "left", "right"
 int count(const std::string& name);   // opened, changes, refused, built, build_errors
 
 } // namespace e33::hero_menu

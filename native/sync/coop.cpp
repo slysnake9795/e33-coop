@@ -516,13 +516,6 @@ void bump_max(const char* name, int v) { int& c = s.counters[name]; c = std::max
 // image, celui du héros d'ici. Un appui pendant l'attente n'est lu par le jeu qu'à l'image suivante : la parade du héros
 // d'ici était jugée ratée. On lit donc la touche de parade nous-mêmes pendant l'attente (E au clavier, RB à la manette),
 // et le coup du héros d'ici qui suit lance sa parade (même chemin que l'imposition d'un résultat).
-// -e33waitparry=0 : ancien comportement.
-bool wait_parry_enabled()
-{
-    static const bool v = arg(L"e33waitparry") != L"0";
-    return v;
-}
-
 bool parry_key_down()
 {
     DWORD pid = 0;
@@ -1175,13 +1168,8 @@ void read_settings()
     s.gameplay_mods = read_gameplay_mods();
     s.session_id = GetTickCount();
     if (const std::wstring seed = arg(L"e33seed"); !seed.empty()) s.fixed_seed = std::wcstoull(seed.c_str(), nullptr, 0);
-    s.setup_draws = arg(L"e33setupdraws") != L"0";
-    s.defeat_sync = arg(L"e33defeatsync") != L"0";
-    s.defeat_abandon_resync = arg(L"e33defeatabandon") == L"resync";
-    if (const std::wstring d = arg(L"e33actiondelay"); !d.empty()) s.action_delay_s = std::wcstod(d.c_str(), nullptr);
     if (const std::wstring p = arg(L"e33perturb"); !p.empty()) s.perturb_turn = static_cast<uint32_t>(std::wcstoul(p.c_str(), nullptr, 10));
     if (const std::wstring p = arg(L"e33perturbend"); !p.empty()) s.perturb_end_turn = static_cast<uint32_t>(std::wcstoul(p.c_str(), nullptr, 10));
-    if (arg(L"e33lockinput") == L"0") s.lock_input = false;
     if (const std::wstring l = arg(L"e33replaylag"); !l.empty()) s.replay_lag_s = std::wcstod(l.c_str(), nullptr);
     s.turn_dep = arg(L"e33turndep") != L"0";   // attente sans figer le jeu, par défaut depuis le 2026-10-22 (-e33turndep=0 : attente bloquante)
     if (const std::wstring t = arg(L"e33turntimer"); !t.empty()) s.turn_timer_s = static_cast<uint16_t>(std::wcstoul(t.c_str(), nullptr, 10));
@@ -1198,11 +1186,6 @@ void read_settings()
     s.my_name = ue::to_utf8(arg(L"e33name"));
     s.name_from_arg = !s.my_name.empty();
     ui::init();
-    {
-        std::stringstream ds(ue::to_utf8(arg(L"e33draws")));
-        std::string part;
-        while (std::getline(ds, part, ',')) if (!part.empty()) s.draw_filter.push_back(part);
-    }
     {
         std::stringstream os(ue::to_utf8(arg(L"e33owners")));
         std::string part;

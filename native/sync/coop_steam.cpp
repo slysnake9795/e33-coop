@@ -260,7 +260,6 @@ void back_to_neutral(const char* why)
     s.end_key.clear();
     s.ended_at = -1;
     s.title_requested = false;
-    s.hello_at = 0;
     s.takeover = false;
     s.version_rejected.clear();
     s.tombstones.clear();

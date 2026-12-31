@@ -53,7 +53,6 @@ public:
     // est déclaré perdu après busy_max_s (jeu bloqué pour de bon).
     bool timed_out(double now, double timeout_s = 15.0, double busy_max_s = 300.0) const;
     bool busy(double now) const { return last_busy_ >= 0 && last_busy_ > last_heard_ && now - last_busy_ < 5.0; }
-    size_t unacked() const { return outbox_.size(); }
     int resets() const { return resets_; }
 
     // Époque de l'émetteur d'un datagramme (0 si ce n'est pas un paquet de notre format / version).

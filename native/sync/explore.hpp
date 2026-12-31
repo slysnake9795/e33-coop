@@ -38,7 +38,6 @@ bool handle(uint8_t from, const proto::Message& m);       // true si le message 
 void tick(double now);
 void subscribe();
 
-bool join_requested();        // client : -e33join=1
 // Client: the game wants to load the co-op game again (host gave up a battle, or a fight lost alone here). The file on disk is
 // the host's game as it was when this player joined, so a fresh one is asked for; it arrives and loads like a join.
 // false: not a player in the host's game (host, no session): the caller loads the file itself.
@@ -52,7 +51,6 @@ bool claim_lead(const char* why);   // free walking: this player starts somethin
 bool enemies_here();          // the world's enemies hunt in this player's game
 bool shared();                // exploration partagée (hôte : un client entré ; client : entré dans la partie)
 void request_pilot();         // demande la main (touche F8, test runner)
-bool narrative_active();      // dialogue ou cinématique en cours ici
 bool choice_pending();        // question de dialogue posée ici, sans réponse
 bool sequence_playing();      // séquence de cinématique en cours (OnSequenceStarted … OnSequenceFinished)
 double last_event_age();     // secondes depuis le dernier événement d'exploration (interaction, choix, transition, combat, narration)
@@ -65,6 +63,5 @@ bool motion_recent();         // pilote vu d'ici ou pion local en mouvement (> 5
 bool calm(double secs);       // point sûr sans événement d'exploration depuis secs (copie coop, coopsave)
 // Dernier ennemi du monde qui a lancé un combat ici (nom d'acteur, engagement), pour BattleStart.
 std::string take_world_enemy();   // vide si le combat n'a pas été lancé par un ennemi du monde à l'instant
-int last_world_engage();
 
 } // namespace e33::explore

@@ -334,15 +334,12 @@ struct State {
     // come while the window is open, so this only has to cover the network's ups and downs. It grows, up to 1.0, each time a result comes too late.
     double replay_lag_s = 0.5;
     std::optional<uint64_t> fixed_seed;                    // hôte : -e33seed=N
-    std::vector<std::string> draw_filter;                  // diagnostic : -e33draws=none | sous-chaînes
-    bool setup_draws = true;                               // -e33setupdraws=0 : ancien comportement (mise en place laissée au jeu)
     SetupDraws setup;
     std::optional<uint32_t> perturb_turn;                  // client : -e33perturb=N (test de resynchro)
     std::optional<uint32_t> perturb_end_turn;              // client : -e33perturbend=N (test de la fin imposée : ennemis increvables ici)
     bool lost_dodge = true;                                // -e33lostdodge=0: a hit without an answer from the hero's player counts as a hit, as before
     bool imposing = false;                                 // une défense imposée est en cours (pas une entrée parasite)
     bool repairing = false;                                // réparation d'état en cours : ses tirages (ActivateBuff…) ne prennent pas de rang du tour
-    bool lock_input = true;                                // -e33lockinput=0 : laisser les entrées pendant les tours des autres
     bool turn_dep = false;                                 // -e33turndep=1 : attente du TurnStart par dépendance de début de tour (essai)
     double ready_idle_s = kReadyIdleTimeout;               // hôte : -e33readyidle=N
     double stuck_turn_s = kStuckTurnTimeout;               // hôte : -e33stuckturn=N
@@ -355,8 +352,6 @@ struct State {
     double barrier_battle_since = -1;                      // diagnostic : barrière tenue pendant un combat engagé (depuis)
     bool want_join = false;                                // client : -e33join=1 (rejoindre la partie de l'hôte, D12)
     // Défaite (D33) : seul l'hôte choisit sur l'écran de défaite (« Réessayer » / « Abandonner »), les clients suivent.
-    bool defeat_sync = true;                               // -e33defeatsync=0 : ancien comportement (chacun choisit chez lui)
-    bool defeat_abandon_resync = false;                    // -e33defeatabandon=resync : abandon de l'hôte suivi par un instantané (pas d'abandon ici)
     struct Defeat {
         bool armed = false;                                // défaite vue ici (StartBattleEndFlow, résultat 2)
         uint32_t battle = 0;                               // n° (mod) du combat perdu
@@ -405,7 +400,6 @@ struct State {
     std::string end_key;                                   // texte affiché (clé de traduction)
     double ended_at = -1;
     bool title_requested = false;
-    double hello_at = 0;
     bool takeover = false;                                 // hôte : héros repris, entrées locales à rendre
     uint16_t turn_timer_s = 0;                             // hôte : -e33turntimer=N (0 = aucun, par défaut)
     bool duo_parry = true;                                 // hôte : -e33duoparry=0 coupe le bonus « parade en duo »
@@ -512,7 +506,6 @@ void sweep_peers();
 void pump_network();
 void advance_clock(double dt);
 void bump_max(const char* name, int v);
-bool wait_parry_enabled();
 bool parry_key_down();
 bool handle_battle_common(Peer& p, proto::Message& m);
 uint8_t free_player_id();
@@ -541,7 +534,6 @@ std::string gameplay_stream(HookCtx& ctx, const std::string& fname, bool setup =
 double next_setup_uniform(const std::string& stream, uint32_t& key, uint16_t& rank);
 void record_setup_draw(const std::string& stream, uint32_t key, uint16_t rank, double v, double a, double b);
 void replace_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string& stream, bool setup = false);
-bool draw_allowed(const std::string& stream);
 double natural_value(HookCtx& ctx, RandomKind kind);
 void compare_draws(uint32_t turn);
 void record_hit_target(int hero_spot, int enemy_spot, const std::string& frames = "[]");
@@ -609,7 +601,7 @@ bool wait_for(const char* site, Cond cond, double timeout_s)
     const double base = s.now;
     bool ok = true;
     // Attente d'un résultat de défense : appui de parade d'ici relevé (front montant, voir parry_key_down).
-    const bool watch_parry = wait_parry_enabled() && std::strcmp(site, "defense") == 0;
+    const bool watch_parry = std::strcmp(site, "defense") == 0;
     bool parry_was_down = watch_parry && parry_key_down();
     ULONGLONG next_poll = 0;
     while (!cond()) {

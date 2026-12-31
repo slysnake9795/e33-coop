@@ -85,7 +85,7 @@ void map_tick()
     // MapChange (sinon : passage par une autre sortie que le pilote, ou second déclenchement de la même pendant le
     // chargement). Rendues quand il redevient pilote. Une fois par niveau (FindAllOf parcourt tous les objets).
     {
-        const bool want_off = zone_fix() && sharing() && !own::may_leave();
+        const bool want_off = sharing() && !own::may_leave();
         if (!in && world_ready()) {
             const std::string lvl = game::current_level();
             // Reprise toutes les 10 s (seule tâche lourde de son image) : parties de niveau chargées ensuite.
@@ -204,8 +204,7 @@ void on_map_change(const proto::MapChange& mc)
     // Dernière position du pilote = ancienne zone : oubliée, sinon le suiveur arrivé avant lui y retournait au bout de 8 s.
     s.last_pilot.reset();
     s.level_mismatch_since = -1;
-    if (!zone_fix() && !sharing()) return;   // ancien comportement (mesure « avant ») : MapChange ignoré pendant la jonction
-    if (zone_fix() && (loading || game::in_battle() || !sharing() || !world_ready())) {
+    if (loading || game::in_battle() || !sharing() || !world_ready()) {
         s.pending_map = mc;
         mt.how = "deferred";
         bump("map_changes_deferred");

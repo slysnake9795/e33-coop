@@ -13,7 +13,6 @@ enum class Lang { Fr, En };
 
 void init();                 // langue : -e33lang=fr|en, sinon langue de l'interface Windows (français -> Fr, sinon En)
 Lang lang();
-void set_lang(Lang l);
 // Texte traduit ; {0}, {1}… remplacés par args. Clé inconnue : la clé elle-même.
 std::string text(const std::string& key, const std::vector<std::string>& args = {});
 
@@ -27,7 +26,6 @@ void set_status_text(const std::string& slot, const std::string& key, const std:
 void toast(const std::string& key, const std::vector<std::string>& args = {}, double seconds = 6.0);
 void tick(double now);       // game thread : affichage
 const std::map<std::string, std::string>& statuses();   // textes affichés (slot -> texte)
-int toasts_shown();
 int count(const std::string& key);   // nombre d'affichages de ce texte (indicateur ou message), pour les tests
 
 } // namespace e33::ui

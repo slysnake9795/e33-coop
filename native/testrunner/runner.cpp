@@ -1,5 +1,5 @@
 #include "runner.hpp"
-#include "follower_test.hpp"
+#include "hero_walk.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -232,7 +232,6 @@ struct State {
     double end_at = -1;
     bool card_open = false;               // carte de tutoriel affichée : comme un vrai joueur, aucune action avant sa fermeture
     bool rewards_rolled = false;
-    std::string fail_reason;
     // Exploration
     size_t step = 0;
     double step_t = 0;
@@ -452,7 +451,6 @@ std::string state_json()
 
 struct Check { std::string name, expected, actual; bool ok; };
 
-HWND game_window();
 
 int metric(const std::string& name)
 {
@@ -462,13 +460,7 @@ int metric(const std::string& name)
     if (name.rfind("owners_ui:", 0) == 0) return owners_ui::count(name.substr(10));   // losanges, panneau Coop
     if (name.rfind("options:", 0) == 0) return options::count(name.substr(8));       // panneau Coop au clavier, options
     // État du panneau navigable (valeurs, pas des compteurs) : ligne qui a le focus (-1 : aucune), ligne choisie, etc.
-    if (name == "panel:focused_row") return owners_ui::focused_row();
-    if (name == "panel:selected") return options::selected();
-    if (name == "panel:buttons") return owners_ui::panel_buttons();
-    if (name == "panel:menu_focus") return owners_ui::menu_has_focus() ? 1 : 0;
-    if (name == "panel:menu_visible") return game::pause_menu_visible() ? 1 : 0;
-    if (name == "game:foreground") return game_window() && GetForegroundWindow() == game_window() ? 1 : 0;   // avant de vraies entrées
-    if (name.rfind("follower:", 0) == 0) return follower_test::count(name.substr(9));   // the game's own followers
+    if (name.rfind("hero_walk:", 0) == 0) return hero_walk::count(name.substr(10));
     if (name.rfind("mount:", 0) == 0) return mount::count(name.substr(6));            // banc d'essai de la monture (Esquie)
     if (auto it = g.metrics.find(name); it != g.metrics.end()) return it->second;
     return coop::counter(name);
@@ -1759,7 +1751,6 @@ void subscribe()
 //   {"do":"wait_dialogue_end"}
 //   {"do":"change_map","level":"Level_Camp_Main","spawn":"<tag>"}
 //   {"do":"map_exit","match":"<morceau>","how":"walk|call","approach":500,"call_after":10}   vrai passage du jeu (MapTeleportPoint)
-//   {"do":"find_classes","needles":[..],"functions":[..]}   diagnostic : classes Blueprint chargées, instances, fonctions
 //   {"do":"call_fn","target":"gi|controller|pawn|camp_manager|<classe>","fn":"<nom>","optional":true}   appel sans paramètre
 //   {"do":"world_battle"}                  pilote : combat avec l'ennemi du monde le plus proche (actions du scénario)
 //   {"do":"battle"}                        attend un combat lancé par un autre joueur, puis le joue
@@ -1770,11 +1761,8 @@ void subscribe()
 //   {"do":"wait_key"}                     validation en jeu : attend la touche F9
 //   {"do":"trigger","players":1}          combat du scénario (encounter, party) dès que "players" clients sont connectés
 //   {"do":"build","character":"Verso","op":"reset_attributes"}   modifie un build (comme un menu)
-//   {"do":"panel_focus","row":1} | {"do":"panel_click","row":2} | {"do":"panel_nav","row":2,"dir":"left"} | {"do":"panel_back"}
-//                                         panneau Coop navigable par les fonctions du jeu (row -1 : menu du jeu) ;
-//                                         état lisible par "panel:focused_row", "panel:selected", "panel:menu_focus"…
-//   {"do":"mount","op":"diag|trace|interact|call|move|watch|wait_mount",…}   monture d'Esquie (mount.cpp)
-//   {"do":"follower","op":"dump|scout|play|show|watch|walk|release|home"}   the game's own followers (follower_test.hpp)
+//   {"do":"mount","op":"call|move|watch|wait_mount",…}   monture d'Esquie (mount.cpp)
+//   {"do":"hero_walk","op":"scout|run|home|watch|keys|claim|enemies_on|fight"}   a script moves this player's hero (hero_walk.hpp)
 //   {"do":"request_pilot"} | {"do":"end"}
 // "check" (facultatif, sur toute étape) : {"<compteur>":"<attente>"} vérifié à la fin de l'étape.
 UObject* find_interactable(const std::string& prefix)
@@ -1980,163 +1968,6 @@ void to_next_cutscene(UObject* pawn, const double me[3], bool go)
     say(meadows ? "TEST: that was the last cutscene, F9 starts over" : "TEST: no cutscene in this area, going to Spring Meadows. Press F9 again there");
 }
 
-// {"do":"find_spots"}: the places for climbing in this area. Only what is near the hero is loaded, so the hero is flown over the area once.
-// The points are where the leader walked in the two-PC session of 2026-12-29.
-struct Spot { std::string what, name; double pos[3]{}; double yaw = 0; bool exact = false; };
-std::vector<Spot> spots;
-
-bool find_spots(bool first)
-{
-    static const double kOver[][3] = {{-3960, 6470, -42}, {-5852, 9999, -522}, {-9370, 11933, -697}, {-13240, 13014, -697}, {-17169, 13869, 510}, {-18287, 17726, -721},
-                                      {-21275, 15046, -734}, {-23904, 11993, -722}, {-25088, 16255, -702}, {-29063, 15783, 228}, {-28201, 11849, 12}};
-    static size_t at = 0;
-    static double since = 0, start[3]{};
-    UObject* pawn = game::explore_pawn();
-    if (!pawn) return false;
-    if (first) {
-        at = 0;
-        since = -1;
-        spots.clear();
-        game::location(pawn, start);
-        game::passive_world_enemies();
-        say("TEST: looking for the climbing spots, about 25 seconds. Nothing to press yet");
-    }
-    if (since < 0) {
-        const double p[3] = {kOver[at][0], kOver[at][1], kOver[at][2] + 1500};
-        game::set_movement_mode(pawn, 5);
-        game::teleport_pawn(pawn, p, 0);
-        since = g.step_t;
-        return false;
-    }
-    if (g.step_t - since < 2) return false;
-    if (at >= std::size(kOver)) {   // back over the start, and its ground is there again
-        double g3[3]{};
-        if (!walkable(start, g3, 400) && g.step_t - since < 8) return false;
-        game::teleport_pawn(pawn, start, 0);
-        game::set_movement_mode(pawn, 3);
-        return true;
-    }
-    int found = 0;
-    for (const wchar_t* cls : {STR("BP_GPE_Rope_C"), STR("BP_Holds_C"), STR("BP_GrapplePoint_C")})
-        for (UObject* o : game::actor_instances(cls)) {
-            Spot s;
-            s.what = ue::to_utf8(cls);
-            s.name = ue::short_name(o);
-            if (!game::location(o, s.pos) || std::any_of(spots.begin(), spots.end(), [&](const Spot& x) { return x.name == s.name; })) continue;
-            log().write("tr_spot", JsonObj().add("what", s.what).add("name", s.name).add("path", ue::full_name(o)).add("x", std::round(s.pos[0])).add("y", std::round(s.pos[1])).add("z", std::round(s.pos[2]))
-                                            .add("hidden", ue::get_bool(o, STR("bHidden"))).add("from", static_cast<int64_t>(at)));
-            spots.push_back(s);
-            ++found;
-        }
-    log().write("tr_spots_look", JsonObj().add("at", static_cast<int64_t>(at)).add("new", found));
-    since = -1;
-    if (++at < std::size(kOver)) return false;
-    const double over[3] = {start[0], start[1], start[2] + 400};
-    game::teleport_pawn(pawn, over, 0);
-    since = g.step_t;
-    // What a person tries, in this order: the rope and the ledge from that session, exact places, then what was found.
-    std::vector<Spot> list = {{"rope", "", {-16098, 13090, -112}, -94, true}, {"ledge", "", {-24319, 13943, -790}, 134, true}};
-    for (const char* what : {"BP_GrapplePoint_C", "BP_Holds_C", "BP_GPE_Rope_C"}) {
-        int n = 0;
-        for (const auto& s : spots) {
-            if (s.what != what || n >= 3) continue;
-            if (std::any_of(list.begin(), list.end(), [&](const Spot& x) { return std::hypot(x.pos[0] - s.pos[0], x.pos[1] - s.pos[1]) < 800; })) continue;   // the same place
-            list.push_back(s);
-            ++n;
-        }
-    }
-    spots = std::move(list);
-    log().write("tr_spots", JsonObj().add("spots", static_cast<int64_t>(spots.size())));
-    say("TEST: ready in a moment. Then F9 puts you at the first spot");
-    return false;
-}
-
-// F9: beside the next of them, then the camp, then the test ends (true). Home: back to the one before.
-// Only what is near the hero is loaded, the ground too: the hero waits in the air over the spot until there is ground to stand on.
-size_t spot_next = 0, spot_going = 0;
-double spot_at = -1;                     // when the hero was put over it, -1: not on the way
-double spot_back[4]{};
-bool spot_have = false, spot_camp = false;
-
-void go_to_spot(UObject* pawn)
-{
-    const Spot& s = spots[spot_going = spot_next++];
-    const double over[3] = {s.pos[0], s.pos[1], s.pos[2] + 400};
-    game::passive_world_enemies();
-    game::set_movement_mode(pawn, 5);
-    game::teleport_pawn(pawn, over, s.yaw);
-    spot_at = g.step_t;
-    say("TEST: going to the next spot, a few seconds");
-}
-
-bool spot_ground(const Spot& s, double out[3], double& yaw)
-{
-    yaw = s.yaw;
-    if (s.exact) { if (!walkable(s.pos, out, 400)) return false; out[2] += 95; return true; }
-    for (int ring = 0; ring < 6; ++ring)   // the ground closest to it, below rather than above
-        for (int i = 0; i < 12; ++i) {
-            const double a = i * 3.14159265358979 / 6, r = 150 + ring * 250;
-            const double want[3] = {s.pos[0] + r * std::cos(a), s.pos[1] + r * std::sin(a), s.pos[2] - 300};
-            if (!walkable(want, out, 700)) continue;
-            out[2] += 95;
-            yaw = std::atan2(s.pos[1] - out[1], s.pos[0] - out[0]) * 180.0 / 3.14159265358979;
-            return true;
-        }
-    return false;
-}
-
-void to_camp()
-{
-    spot_camp = true;
-    const bool ok = game::change_map(L"Level_Camp_Main", L"");
-    log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", "camp"));
-    say("TEST: the last one, the camp. Run and jump around, F9 ends the test");
-}
-
-void spot_tick(UObject* pawn)
-{
-    if (spot_at < 0 || g.step_t - spot_at < 2.5) return;
-    const Spot& s = spots[spot_going];
-    double g3[3]{}, yaw = 0;
-    if (!spot_ground(s, g3, yaw)) {
-        if (g.step_t - spot_at < 9) return;
-        log().write("tr_spot_key", JsonObj().add("ok", false).add("what", s.what).add("name", s.name).add("why", "no ground near it"));
-        if (spot_next < spots.size()) go_to_spot(pawn);
-        else { spot_at = -1; to_camp(); }
-        return;
-    }
-    spot_at = -1;
-    const bool ok = game::teleport_pawn(pawn, g3, yaw);
-    game::set_movement_mode(pawn, 3);
-    std::copy(g3, g3 + 3, spot_back);
-    spot_back[3] = yaw;
-    spot_have = true;
-    ue::Call look(game::controller(), STR("SetControlRotation"));
-    if (look && look.param_size(STR("NewRotation")) == 24) { const double r[3] = {0, yaw, 0}; look.set_raw(STR("NewRotation"), r).invoke(); }
-    log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", s.what).add("name", s.name).add("x", std::round(g3[0])).add("y", std::round(g3[1])).add("z", std::round(g3[2])));
-    const std::string n = " (" + std::to_string(spot_going + 1) + " of " + std::to_string(spots.size() + 1) + ")";
-    say(s.what == "rope" ? "TEST: a rope in front of you. Climb up, step aside and watch Gustave" + n
-        : s.what == "ledge" ? "TEST: a ledge ahead of you. Pull yourself up, then jump around" + n
-        : s.what == "BP_GrapplePoint_C" ? "TEST: a grapple point near you. Use it, step aside and watch Gustave" + n
-        : s.what == "BP_Holds_C" ? "TEST: a wall to climb near you. Climb it, step aside and watch Gustave" + n
-                                 : "TEST: another rope. Climb it, step aside and watch Gustave" + n);
-}
-
-bool to_next_spot(UObject* pawn, bool again)
-{
-    if (spot_at >= 0) return false;   // on the way
-    if (again) {
-        const bool ok = spot_have && !spot_camp && game::teleport_pawn(pawn, spot_back, spot_back[3]);
-        if (ok) game::set_movement_mode(pawn, 3);
-        log().write("tr_spot_key", JsonObj().add("ok", ok).add("what", "again").add("n", static_cast<int64_t>(spot_next)));
-        return false;
-    }
-    if (spot_camp) return true;
-    if (spot_next < spots.size()) go_to_spot(pawn);
-    else to_camp();
-    return false;
-}
-
 void person_keys(bool first, const std::string& kind)
 {
     const bool scenes = kind == "scenes";
@@ -2151,14 +1982,10 @@ void person_keys(bool first, const std::string& kind)
         was[i] = down;
     }
     UObject* pawn = game::explore_pawn();
-    if (kind == "spots" && pawn && !game::in_battle() && !game::map_change_in_progress()) spot_tick(pawn);
     if ((!first && !hit[0] && !hit[1]) || !pawn || game::in_battle() || game::map_change_in_progress()) return;
     double me[3]{};
     if (!game::location(pawn, me)) return;
-    if (kind == "spots") {
-        if (first || game::in_dialogue() || game::playing_cinematic()) return;
-        if (to_next_spot(pawn, hit[1])) next_step("the person is done");
-    } else if (scenes) {
+    if (scenes) {
         if (game::in_dialogue() || game::playing_cinematic()) return;
         if (hit[1]) to_next_talk(pawn, me);
         else to_next_cutscene(pawn, me, hit[0]);
@@ -2222,8 +2049,6 @@ void run_explore_step(float dt)
             if (satisfies(metric(st["until"].as_string()), expect_string(st["is"]))) { next_step("condition"); return; }
             if (st["exit_key"].as_bool(false)) person_keys(first, st["keys"].as_string(""));
         } else if (g.step_t >= st["s"].as_number(1)) next_step("time");
-    } else if (what == "find_spots") {
-        if (find_spots(first)) next_step("spots");
     } else if (what == "wait_world") {
         if (world_stable(st["s"].as_number(3))) next_step("world ready");
     } else if (what == "wait_join") {
@@ -2327,23 +2152,6 @@ void run_explore_step(float dt)
                 if (d > 1) game::move_pawn(pawn, dx / d, dy / d, 1.0);
             }
         }
-    } else if (what == "find_classes") {
-        // Diagnostic : classes Blueprint chargées (mots de "needles"), leurs instances et leurs fonctions (mots de "functions").
-        std::vector<std::string> needles, fns;
-        for (size_t i = 0; i < st["needles"].size(); ++i) needles.push_back(st["needles"][i].as_string(""));
-        for (size_t i = 0; i < st["functions"].size(); ++i) fns.push_back(st["functions"][i].as_string(""));
-        for (const std::string& cls : game::loaded_bp_classes(needles)) {
-            const auto inst = game::actor_instances(ue::from_utf8(cls));
-            std::string f = "[";
-            if (!inst.empty())
-                for (const auto& n : game::function_names(inst.front(), fns, 60)) { if (f.size() > 1) f += ","; f += "\"" + n + "\""; }
-            double p[3]{};
-            if (!inst.empty()) game::location(inst.front(), p);
-            log().write("tr_class", JsonObj().add("class", cls).add("instances", static_cast<int64_t>(inst.size()))
-                                      .add("first", inst.empty() ? std::string() : ue::short_name(inst.front())).add("x", p[0]).add("y", p[1]).add("z", p[2])
-                                      .raw("functions", f + "]"));
-        }
-        next_step("done");
     } else if (what == "call_fn") {
         // Appel sans paramètre d'une fonction du jeu : "target" = gi | controller | pawn | camp_manager | <classe> (1re instance).
         const std::string tg = st["target"].as_string("controller");
@@ -2449,77 +2257,10 @@ void run_explore_step(float dt)
     } else if (what == "reassign") {   // réattribution d'un personnage (as in the host's menu, F5)
         coop::reassign_character(static_cast<size_t>(st["index"].as_int(0)));
         next_step("done");
-    } else if (what == "hero_menu") {   // the mod's own menu, by the same code as its keys: {"key":"open|up|down|left|right"}
-        const std::string k = st["key"].as_string("open");
-        const bool ok = hero_menu::test_key(k);
-        log().write("tr_hero_menu", JsonObj().add("key", k).add("ok", ok).add("open", hero_menu::open()));
-        next_step("done");
     } else if (what == "pause_menu") {   // ouvre / referme le menu pause (panneau Coop)
         if (st["open"].as_bool(true)) { ue::Call c(game::controller(), STR("OpenPauseMenu")); if (c) c.invoke(); }
         else { ue::Call c(ue::get_object(game::controller(), STR("PauseMenuWidget")), STR("OnResumeClicked")); if (c) c.invoke(); }
         log().write("tr_pause_menu", JsonObj().add("open", st["open"].as_bool(true)).add("visible", game::pause_menu_visible()));
-        next_step("done");
-    } else if (what == "panel") {   // panneau Coop au clavier (F9 : ligne, Maj+F9 : changer), par le même code que les touches
-        options::select(static_cast<int>(st["row"].as_int(0)));
-        bool ok = true;
-        if (st["change"].as_bool(false)) ok = options::change();
-        ++g.metrics[ok ? "panel_ops" : "panel_refused"];
-        log().write("tr_panel", JsonObj().add("row", options::selected()).add("change", st["change"].as_bool(false)).add("ok", ok));
-        next_step("done");
-    } else if (what == "panel_focus" || what == "panel_click" || what == "panel_nav" || what == "panel_back") {
-        // Panneau navigable par les fonctions du jeu, sans vraies touches : SetFocus (comme la navigation), clic
-        // (HandleButtonClicked : souris, Entrée, A), gauche / droite (diffusion de la navigation contrainte), Retour.
-        const int row = static_cast<int>(st["row"].as_int(0));
-        bool ok = false;
-        if (what == "panel_focus") ok = owners_ui::test_focus(row);
-        else if (what == "panel_click") ok = owners_ui::test_click(row);
-        else if (what == "panel_nav") ok = owners_ui::test_nav(row, st["dir"].as_string("right") == "left" ? -1 : 1);
-        else ok = owners_ui::test_back();
-        ++g.metrics[what + (ok ? "_ok" : "_failed")];
-        log().write("tr_panel_nav", JsonObj().add("do", what).add("row", row).add("ok", ok).add("focused", owners_ui::focused_row())
-                                        .add("buttons", owners_ui::panel_buttons()));
-        next_step("done");
-    } else if (what == "input") {
-        // VRAIES entrées dans la fenêtre du jeu (SendInput au premier plan, sinon messages postés), comme spam_local_input :
-        // seulement dans les scénarios marqués « injecte des entrées », lancés avec l'accord de Killian.
-        // {"key":"down"} (left, right, up, down, enter, escape, f9) | {"click":[fx,fy]} | {"move":[fx,fy]} (fractions de la fenêtre)
-        HWND w = game_window();
-        if (!w) { fail("input: no game window"); return; }
-        // Fenêtre du jeu pas au premier plan : rien n'est envoyé (les touches iraient à une autre application ou
-        // passeraient par des messages postés, autre chemin que le joueur), échec propre.
-        if (GetForegroundWindow() != w) { fail("input: game window not in foreground, nothing sent"); return; }
-        static const std::map<std::string, unsigned> keys = {{"left", VK_LEFT}, {"right", VK_RIGHT}, {"up", VK_UP}, {"down", VK_DOWN},
-                                                             {"enter", VK_RETURN}, {"escape", VK_ESCAPE}, {"f9", VK_F9}};
-        // Appui précédent encore tenu : relâché d'abord.
-        if (g.spam.up_kind) {
-            if (g.spam.up_kind == 1) send_key(w, g.spam.up_vk, true);
-            else send_click(w, g.spam.up_fx, g.spam.up_fy, false, true);
-            g.spam.up_kind = 0;
-        }
-        // Appui maintenant, relâchement ~0,1 s plus tard (dans tick) : appuyer et relâcher dans la même image passe
-        // inaperçu du jeu (Échap n'ouvrait pas le menu, 2026-10-23).
-        if (st["key"].is_string()) {
-            auto k = keys.find(st["key"].as_string(""));
-            if (k == keys.end()) { fail("input: unknown key " + st["key"].as_string("")); return; }
-            send_key(w, k->second, false);
-            g.spam.up_kind = 1;
-            g.spam.up_vk = k->second;
-            g.spam.up_at = g.t + 0.1;
-        } else if (st["click"].is_array()) {
-            g.spam.up_fx = st["click"][0].as_number(0.5);
-            g.spam.up_fy = st["click"][1].as_number(0.5);
-            send_click(w, g.spam.up_fx, g.spam.up_fy, false, false);
-            g.spam.up_kind = 2;
-            g.spam.up_at = g.t + 0.1;
-        } else if (st["move"].is_array()) {
-            RECT rc{};
-            GetClientRect(w, &rc);
-            POINT p{static_cast<LONG>(st["move"][0].as_number(0.5) * rc.right), static_cast<LONG>(st["move"][1].as_number(0.5) * rc.bottom)};
-            if (GetForegroundWindow() == w) { POINT sp = p; ClientToScreen(w, &sp); SetCursorPos(sp.x, sp.y); }
-            else PostMessageW(w, WM_MOUSEMOVE, 0, MAKELPARAM(p.x, p.y));
-        }
-        ++g.metrics["inputs_injected"];
-        log().write("tr_input", JsonObj().add("key", st["key"].as_string("")).add("focused", owners_ui::focused_row()));
         next_step("done");
     } else if (what == "economy") {   // dépense / gain local, comme un achat ou une amélioration dans un menu (phase 5)
         std::string e1;
@@ -2625,8 +2366,8 @@ void run_explore_step(float dt)
     } else if (what == "mount") {   // banc d'essai de la monture : diagnostic, appels, déplacement du pion possédé (mount.cpp)
         if (mount::test_step(st, g.step_t, first, err)) next_step("done");
         else if (!err.empty()) { fail(err); return; }
-    } else if (what == "follower") {   // the game's own followers (follower_test.hpp)
-        const bool over = follower_test::step(st, first, g.step_t, dt, err);
+    } else if (what == "hero_walk") {
+        const bool over = hero_walk::step(st, first, g.step_t, dt, err);
         if (!err.empty()) { fail(err); return; }
         if (over) next_step("done");
     } else if (what == "request_pilot") {
