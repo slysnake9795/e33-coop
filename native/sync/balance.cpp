@@ -211,7 +211,9 @@ constexpr const char* kTemplate =
     "# pierce Percee on\r\n"
     "# Armor of a picto in percent of its Defense, armor on top, and how hard it is for armor to stop a big hit:\r\n"
     "# picto_armor = 50, 2, 40\r\n"
-    "# No plates and no armor, Defense against every hit as in the game:\r\n"
+    "# Heroes without armor, Defense against every hit as in the game (plates stay):\r\n"
+    "# hero_armor off\r\n"
+    "# No plates, no armor and nothing extra on a broken enemy, all as in the game:\r\n"
     "# armor off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
