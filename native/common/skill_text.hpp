@@ -1,6 +1,7 @@
 // Puts a co-op effect into the game's own description of a skill, without the game, so that it can be tested alone. Used by ui/skill_texts.cpp.
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -27,6 +28,14 @@ inline bool replace(std::string& game, std::string_view from, std::string_view t
     if (at == std::string::npos) return false;
     game.replace(at, from.size(), to);
     return true;
+}
+
+// One more short sentence at the end of the first paragraph: the box in a fight shows only a few lines, so a paragraph of its own could fall off.
+inline std::string in_first_paragraph(std::string game, std::string_view sentence)
+{
+    size_t at = std::min(game.find_first_of("\r\n"), game.size());
+    while (at > 0 && game[at - 1] == ' ') --at;
+    return game.insert(at, (at ? " " : "") + std::string(sentence));
 }
 
 } // namespace e33::skill_text

@@ -16,6 +16,8 @@ bool duo_on();
 // This fight: may bosses' own skills do more (sync/skills.cpp)?
 bool skills_planned();   // changed skills in a fight, or outside one by this PC's own rules: for the texts in the menus
 bool skills_on();
+bool bleed_planned();    // the same for bleed
+const Rules& planned();  // this fight's rules, outside one this PC's own
 const Rules& now();      // this fight's rules
 int fight_level();        // level of the enemies, 0: not known
 

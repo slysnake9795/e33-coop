@@ -23,28 +23,29 @@ struct Numbers {
     double curve = 40;                        // a hit that has this many percent of its power equal to the armor is halved
     double broken_bonus = 20;                 // while the enemy is broken its plates are ignored, and physical hits do this many percent more
     double broken_limit = 25;                 // and one attack can take this many percent of the health; 0: no limit
+    double twilight_plates = 50;              // percent of the plates that count against Sciel's own hits in Twilight, for the block and the limit
 };
 inline bool operator==(const Numbers& a, const Numbers& b)
 {
-    return a.plate == b.plate && a.limit_one == b.limit_one && a.limit_ten == b.limit_ten && a.picto_share == b.picto_share && a.picto_flat == b.picto_flat && a.curve == b.curve && a.broken_bonus == b.broken_bonus && a.broken_limit == b.broken_limit;
+    return a.plate == b.plate && a.limit_one == b.limit_one && a.limit_ten == b.limit_ten && a.picto_share == b.picto_share && a.picto_flat == b.picto_flat && a.curve == b.curve && a.broken_bonus == b.broken_bonus && a.broken_limit == b.broken_limit && a.twilight_plates == b.twilight_plates;
 }
 
-// Share of a hit that gets through.
-inline double plates_let_through(const Numbers& n, int plates)
+// Share of a hit that gets through. Halves count: Sciel in Twilight.
+inline double plates_let_through(const Numbers& n, double plates)
 {
-    return 1 - std::clamp(n.plate * std::clamp(plates, 0, kMaxPlates) / 100, 0.0, 0.99);
+    return 1 - std::clamp(n.plate * std::clamp<double>(plates, 0, kMaxPlates) / 100, 0.0, 0.99);
 }
 
 // The most health one attack can take. No plates: no limit (-1).
-inline double attack_limit(const Numbers& n, int plates, double max_hp)
+inline double attack_limit(const Numbers& n, double plates, double max_hp)
 {
     if (plates <= 0) return -1;
-    const double at = (std::min(plates, kMaxPlates) - 1) / double(kMaxPlates - 1);
+    const double at = (std::min<double>(plates, kMaxPlates) - 1) / double(kMaxPlates - 1);
     return std::max(1.0, std::floor(max_hp * (n.limit_one + (n.limit_ten - n.limit_one) * at) / 100));
 }
 
 // The same while the enemy is broken. Never less than without the Break.
-inline double broken_attack_limit(const Numbers& n, int plates, double max_hp)
+inline double broken_attack_limit(const Numbers& n, double plates, double max_hp)
 {
     if (plates <= 0 || n.broken_limit <= 0) return -1;
     return std::max(attack_limit(n, plates, max_hp), std::floor(max_hp * n.broken_limit / 100));

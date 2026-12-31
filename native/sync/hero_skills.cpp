@@ -1,6 +1,7 @@
 // Co-op effects of the starting skills, Wildfire, Rockslide, Rebirth, Healing Light, Thunderfall, Electrify, Earth Rising, Thermal Transfer and Mayhem (Dan's choices, 2026-12-29):
 //  - Lumière Assault: every critical hit gives a random ally a shield;
-//  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel the card she lacks;
+//  - Overcharge: when it breaks an enemy, each ally gets something of their own: Lune a Light Stain, Maelle Virtuose, Sciel one more of the card she holds,
+//    or a Sun; nothing in Twilight, where the game most likely doesn't count new cards;
 //  - Gustave's Powerful: reaches every hero, and enemies that attack one hero attack Gustave until his next turn, whatever his health;
 //  - Marking Shot: the first ally to hit the enemy while it is Marked gets 1 AP, and Gustave a Charge;
 //  - Recovery: a random ally gets the game's own Regen for three turns;
@@ -53,6 +54,7 @@
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
 #include "armor.hpp"
+#include "bleed.hpp"
 #include "frost.hpp"
 #include "balance.hpp"
 #include "coop_internal.hpp"
@@ -106,7 +108,7 @@ struct Fight {
     std::wstring builder;           // path of the damage they repeat: the game may have thrown it away in between
     double next_hit = 0;
     int adding = 0;                 // inside a hit that Mayhem added: 1, or 2 for one that a critical hit brought
-    std::set<int> raised;           // spots of the fallen heroes that Mayhem raised, until the next turn starts
+    std::set<int> raised;           // spots of the fallen heroes that Mayhem or Harvest raised, until the next turn starts
     bool burned = false;            // Mayhem gave its Burn
     bool doubled = false;           // Burn doubled by this skill
     UObject* risen = nullptr;       // the hero (stats) that Rebirth revived
@@ -307,12 +309,15 @@ void virtuose(UObject* hero, const char* event = "hs_break_gift")
     log().write(event, JsonObj().add("hero", "Maelle").add("before", before).add("after", after).add("buff", buff).add("ok", after == Virtuose), turn());
 }
 
-void missing_card_for(UObject* hero)
+bool in_twilight(UObject* hero);
+
+void held_card_for(UObject* hero)
 {
+    if (in_twilight(hero)) { log().write("hs_break_no_card", JsonObj().add("hero", "Sciel").add("why", "Twilight"), turn()); ui::toast("twilight_no_card", {}, 3); return; }
     UObject* st = game::stats(hero);
     UObject* c = component(hero, "UniqueMechanic_Foretell");
     const int sun = cards(st, kSun), moon = cards(st, kMoon);
-    const std::string want(missing_card(sun, moon));
+    const std::string want(held_card(sun, moon));
     std::string info;
     game::add_card(c, want, info);
     const int sun2 = cards(st, kSun), moon2 = cards(st, kMoon);
@@ -331,7 +336,7 @@ void overcharge_break(UObject* enemy)
         if (game::is_dead_fast(h) || game::spot(h) == g.actor) continue;
         if (is(h, "Lune")) light_stain(h);
         else if (is(h, "Maelle")) virtuose(h);
-        else if (is(h, "Sciel")) missing_card_for(h);
+        else if (is(h, "Sciel")) held_card_for(h);
     }
 }
 
@@ -1223,7 +1228,9 @@ void show_twilight()
     g.twilight_shown = now;
     const double bonus = now ? twilight_bonus(she) : 0;
     log().write("hs_twilight", JsonObj().add("on", now).add("bonus", bonus).add("cards", now ? twilight_cards(she) : 0), turn());
-    if (now) ui::toast("twilight_start", {std::to_string(std::lround(100 * bonus))}, 5);
+    if (!now) return;
+    ui::toast("twilight_start", {std::to_string(std::lround(100 * bonus))}, 5);
+    if (balance::now().bleed_on) ui::toast("twilight_bleed", {std::to_string(own_twilight(she))}, 5);
 }
 
 void sciel_begins(UObject* she)
@@ -1305,13 +1312,14 @@ void stains_spent(UObject* hero)
 
 } // namespace
 
-bool from_burn(HookCtx& ctx) { return frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
+bool from_burn(HookCtx& ctx) { return bleed::paying() || frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
 bool full_charge(UObject* gustave)
 {
     UObject* c = component(gustave, "UniqueMechanic_Charge");
     const int64_t have = ue::get_int(c, STR("ChargeCount"), -1), most = ue::get_int(c, STR("MaxChargeCount"), -1);
     return most > 0 && have >= most;
 }
+int own_twilight(UObject* hero) { return hero && is(hero, "Sciel") && in_twilight(hero) ? static_cast<int>(std::max<int64_t>(2, twilight_cards(hero))) : 0; }
 bool stain_spent() { return g.stain_effect; }
 bool parries_spent() { return g.cashed; }
 int foretell_on(UObject* enemy_stats) { return cards(enemy_stats, kForetell); }
@@ -1320,6 +1328,15 @@ void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
 void gift_shell(UObject* hero) { give_shell(hero); }
 void gift_powerful(UObject* hero) { give_status(game::stats(hero), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful"); }
 void gift_heal(UObject* hero, UObject* by, double share, const char* event) { ally_heal(hero, by, share, event); }
+
+void gift_raise(UObject* hero, UObject* by, double share, const char* event)
+{
+    game::ModCall mod;
+    ue::Call c(game::stats(hero), STR("Resurrect"));   // source: the stats, see mayhem_light
+    if (c) c.set_double(STR("HP Amount"), std::max(1.0, std::floor(share * game::max_hp(hero)))).set_object(STR("SourceCharacter"), game::stats(by)).invoke();
+    g.raised.insert(game::spot(hero));
+    log().write(event, JsonObj().add("hero", game::char_class(hero)).add("spot", game::spot(hero)).add("share", share).add("found", static_cast<bool>(c)).add("down", game::is_dead_fast(hero)), turn());
+}
 
 void test_sure_crits(const std::vector<std::string>& skills) { g_sure_crits = skills; }
 
@@ -1377,6 +1394,7 @@ std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
     auto out = skill_fields(character);
     for (auto& f : armor::shared_fields(character)) out.push_back(std::move(f));
     for (auto& f : frost::shared_fields(character)) out.push_back(std::move(f));
+    for (auto& f : bleed::shared_fields(character)) out.push_back(std::move(f));
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -1386,6 +1404,7 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
     if (!character) return;
     armor::set_shared(character, wanted);
     frost::set_shared(character, wanted);
+    bleed::set_shared(character, wanted);
     if (g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) { g = {}; g.id = coop::s.battle.id; }
     auto value = [&](const char* name) { for (const auto& [n, v] : wanted) if (n == name) return static_cast<int>(v); return 0; };
     const int spot = game::spot(character);

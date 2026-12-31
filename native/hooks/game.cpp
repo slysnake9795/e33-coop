@@ -494,18 +494,19 @@ std::string function_signature(UObject* o, const std::string& name)
 namespace {
 
 // The value of an enumeration whose label in the game holds this text, -1 if none. labels: all of them, for the log.
-int enum_value(FProperty* p, const char* wanted, std::string& labels)
+int enum_value(FProperty* p, const char* wanted, std::string& labels, int most = 6)
 {
     UObject* en = nullptr;
     if (auto* ep = CastField<FEnumProperty>(p)) { auto&& e = ep->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
     else if (auto* bp = CastField<FByteProperty>(p)) { auto&& e = bp->GetEnum(); en = *reinterpret_cast<UObject* const*>(&e); }
     int found = -1;
-    for (int v = 0; en && v < 6; ++v) {
+    for (int v = 0; en && v < most; ++v) {
         ue::Call l(ue::find_object(STR("/Script/Engine.Default__KismetNodeHelperLibrary")), STR("GetEnumeratorUserFriendlyName"));
         if (!l || !l.set_object(STR("Enum"), en).set_int(STR("EnumeratorValue"), v).invoke()) break;
         const auto* s = static_cast<const FString*>(l.param_ptr(STR("ReturnValue")));
         const wchar_t* t = s ? **s : nullptr;
         const std::string label = t ? ue::to_utf8(t) : std::string();
+        if (label.empty() && most > 6) break;
         labels += (labels.empty() ? "" : ", ") + label;
         if (found < 0 && label.find(wanted) != std::string::npos) found = v;
     }
@@ -549,6 +550,26 @@ bool add_card(UObject* c, const std::string& card, std::string& info)
     if (!at) return false;
     std::memcpy(at, &map, sizeof map);
     return call.set_int(STR("Reason"), reason).invoke();
+}
+
+// The game's own Burn arrives the same way: no attack (multiplier 0), only the fixed number.
+bool fixed_damage(UObject* st, UObject* source, double amount, std::string& info)
+{
+    ModCall mod;
+    ue::Call c(st, STR("ReceiveDamage"));
+    FProperty* from = c ? c.param_property(STR("DamageSourceCharacter")) : nullptr;
+    FProperty* reason = c ? c.param_property(STR("DamageReason")) : nullptr;
+    if (!from || !reason || from->GetSize() != 16 || !c.param_property(STR("Straight Damage (ignores calculation)"))) { info = "ReceiveDamage not as expected"; return false; }
+    // The game takes whatever can name the character behind the damage: the fighter, or its stats.
+    UObject* by = nullptr;
+    for (UObject* o : {source, stats(source)}) if (!by && o && o->GetFunctionByNameInChain(STR("GetDamageSourceCharacter"))) by = o;
+    int why = -1;
+    std::string labels;
+    for (const char* name : {"Burn", "Status", "Buff"}) if (why < 0) { labels.clear(); why = enum_value(reason, name, labels, 40); }
+    info = "reasons: " + labels + "; reason " + std::to_string(why) + "; source " + (by ? ue::to_utf8(by->GetName()) : "none");
+    UObject* both[2] = {by, by};   // an interface made in Blueprint: the object, twice
+    return c.set_double(STR("FinalDamageMultiplier"), 0).set_raw(STR("DamageSourceCharacter"), both).set_int(STR("AttackType"), 1)
+            .set_double(STR("Straight Damage (ignores calculation)"), amount).set_int(STR("DamageReason"), std::max(why, 0)).invoke();
 }
 
 std::string param_text(UnrealScriptFunctionCallableContext& ctx, UFunction* fn, const wchar_t* name)

@@ -228,6 +228,17 @@ constexpr const char* kTemplate =
     "# thaw = any, on\r\n"
     "# No frost, ice as in the game:\r\n"
     "# frost off\r\n"
+    "# Bleed of Sciel's skills in Twilight, one stack for each Sun and Moon card in it: percent of the skill's damage that each stack does, turns, most stacks on one enemy:\r\n"
+    "# bleed = 10, 3, 12\r\n"
+    "# Fewer stacks from one skill, in percent (0: no bleed), by the game's inner name:\r\n"
+    "# bleeds SealedFate = 50\r\n"
+    "# Harvest uses the stacks up: percent of health that each one heals all heroes by, at most, stacks that raise one fallen hero, all of them (0: never), and their health:\r\n"
+    "# harvest = 5, 30, 4, 8, 30\r\n"
+    "# End Slice uses them up: percent of the damage that was left, at once:\r\n"
+    "# end_slice = 200\r\n"
+    "# bleed off\r\n"
+    "# Percent of the plates that count against Sciel's own hits in Twilight (100: all, as for everyone):\r\n"
+    "# twilight_plates = 50\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 
@@ -263,8 +274,10 @@ void load()
 const std::string& mine() { return g_text; }
 bool duo_on() { return g_mine.on && g_mine.duo; }
 const Rules& now() { return g_now; }
+const Rules& planned() { return game::in_battle() ? g_now : g_mine; }
 int fight_level() { return g_level; }
 bool skills_on() { return g_now.on && g_now.skills; }
+bool bleed_planned() { return planned().on && planned().bleed_on; }
 bool skills_planned() { return game::in_battle() ? skills_on() : g_mine.on && g_mine.skills; }
 
 void init(HookBus& bus)

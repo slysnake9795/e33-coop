@@ -943,3 +943,17 @@ whoever that is meant for. Burn, counterattacks and basic attacks don't.
 **How** (`common/frost.hpp`, `sync/frost.cpp`): own counters; the lowered speed is written where the game keeps it (it works it out anew when its own statuses change), the missed turn
 is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
 **Open**: never run in the game. No icon at the health bar yet, only a line of text and short notes. A frozen hero can still parry and dodge.
+
+## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
+
+**Bleed**: in Twilight a skill of Sciel's leaves one stack for each Sun and Moon card that went into it (dark magic on several enemies and the card skills half as many, rounded up).
+Each stack counts by itself: 10% of what that skill took from the enemy in all, spread over three of its own turns, past plates and the limit per attack. At most 12 on one enemy; over that, the weakest go.
+Full: Twilight Slash, Plentiful Harvest, Delaying Slash, Sealed Fate, Phantom Blade, Spectral Sweep, Twilight Dance. Half: Bad Omen, Dark Wave, Firing Shadow, Our Sacrifice, Shadow Bringer, Focused Foretell,
+Marking Card, Searing Bond, Card Weaver, Dark Absorption, Doom, Final Path. None: the support skills, basic attacks, counterattacks.
+**Using it up** (Twilight only, no new bleed from these two): Harvest heals every living hero by 5% per stack, 30% at most, raises one fallen hero with 4 stacks and all with 8, at 30% health. End Slice deals double
+the damage that was left. Both at the end of Sciel's turn. The numbers are a starting point that Dan hasn't confirmed.
+**Plates**: against Sciel's own hits in Twilight only half of them count, for the block and for the limit per attack (which can so go a little above the one for a single plate). Not for the other heroes.
+**The card** from Overcharge and Shatter: the kind Sciel holds more of; as many of each, or none: Sun. In Twilight none, since the game seemed not to count cards given then (logs of 2026-12-30).
+**How** (`common/bleed.hpp`, `sync/bleed.cpp`): own counters like frost. Burn keeps every application as its own status; bleed does the same with its own list, because the game has no status of its own for it.
+The damage goes through the game's `ReceiveDamage` with multiplier 0 and a fixed number, as Burn's does, at the end of the enemy's turn, before the game looks who has died. Numbers in balance.txt (`bleed`, `bleeds`, `harvest`, `end_slice`, `twilight_plates`, `bleed off`).
+**Open**: never run in the game. Whether Twilight lasts long enough for a slash and then Harvest, which `DamageReason` the game has for Burn (in the log: `info`), and no icon at the health bar yet.
