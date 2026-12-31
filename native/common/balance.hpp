@@ -4,6 +4,7 @@
 // (common/lineups.hpp): smaller numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or
 // "none"): another one there, or several enemies. "duo off": one hero against a merchant, as in the game. "skills off": bosses' own skills as in the game.
 // "plates <enemy> 3": that enemy starts with three plates (also "plates boss 3"). "plate 9.5 20 5" and "picto_armor 50 2 40": the numbers of common/armor.hpp.
+// "breaker UnleashCharge 1 2": plates that a skill takes off, and how many when it has what it is built around. "pierce Percee on": not blocked by plates.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
 
@@ -33,11 +34,13 @@ struct Rules {
     bool armor_on = false;                        // plates and armor (sync/armor.cpp)
     std::map<std::string, int> plates;
     armor::Numbers armor_numbers;
+    armor::Breakers breakers;
+    std::set<std::string> piercing;             // skills that go past the plates, though not past the limit per attack
 };
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, {{"SM_Boss_Eveque", 3}}, {}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, {{"SM_Boss_Eveque", 3}}, {}, armor::default_breakers(), {std::string(hero_skills::kPercee)}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -62,6 +65,10 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.size() == 2 && w[0] == "skills" && (w[1] == "on" || w[1] == "off")) { base.skills = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "duo" && (w[1] == "on" || w[1] == "off")) { base.duo = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "armor" && (w[1] == "on" || w[1] == "off")) { base.armor_on = w[1] == "on"; continue; }
+        if (w.size() == 3 && w[0] == "pierce" && w[1].size() <= 60 && (w[2] == "on" || w[2] == "off")) {
+            if (w[2] == "on") base.piercing.insert(hero_skills::skill_name(w[1])); else base.piercing.erase(hero_skills::skill_name(w[1]));
+            continue;
+        }
         auto number = [&w](size_t i, double most, double& out) {
             char* stop = nullptr;
             const double x = std::strtod(w[i].c_str(), &stop);
@@ -69,10 +76,11 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             out = x;
             return true;
         };
-        if (w[0] == "plates" || w[0] == "plate" || w[0] == "picto_armor") {
+        if (w[0] == "plates" || w[0] == "plate" || w[0] == "picto_armor" || w[0] == "breaker") {
             double a = 0, b = 0, c = 0;
             auto& n = base.armor_numbers;
             if (w[0] == "plates" && w.size() == 3 && w[1].size() <= 100 && number(2, armor::kMaxPlates, a)) base.plates[w[1]] = static_cast<int>(a);
+            else if (w[0] == "breaker" && w.size() == 4 && w[1].size() <= 60 && number(2, armor::kMaxPlates, a) && number(3, armor::kMaxPlates, b)) base.breakers[hero_skills::skill_name(w[1])] = {static_cast<int>(a), static_cast<int>(b)};
             else if (w[0] == "plate" && w.size() == 4 && number(1, 99, a) && number(2, 100, b) && number(3, 100, c)) { n.plate = a; n.limit_one = b; n.limit_ten = c; }
             else if (w[0] == "picto_armor" && w.size() == 4 && number(1, 10000, a) && number(2, 10000, b) && number(3, 1000, c)) { n.picto_share = a; n.picto_flat = b; n.curve = c; }
             else if (bad) bad->push_back(line.substr(0, 100));
@@ -117,6 +125,8 @@ inline std::string text(const Rules& r)
     out += r.armor_on ? ";armor on" : ";armor off";
     out += ";plate " + num(a.plate) + " " + num(a.limit_one) + " " + num(a.limit_ten) + ";picto_armor " + num(a.picto_share) + " " + num(a.picto_flat) + " " + num(a.curve);
     for (const auto& [n, c] : r.plates) out += ";plates " + n + " " + std::to_string(c);
+    for (const auto& [n, c] : r.breakers) out += ";breaker " + n + " " + std::to_string(c.plates) + " " + std::to_string(c.more);
+    for (const auto& n : r.piercing) out += ";pierce " + n + " on";
     for (const auto& [enc, e] : r.extra_by_encounter) out += ";extra " + enc + " " + e;
     return out;
 }

@@ -805,7 +805,9 @@ still does.
 **Decision**: the damage of a hit is changed in `ReceiveDamageFromObject`, by the hit's own `FinalDamageMultiplier`, put back right after (`native/sync/armor.cpp`,
 numbers in `native/common/armor.hpp` and `balance.txt`).
 - Enemies have plates; only Évêque for now, 3. Each blocks 9.5% of every hit, whatever its kind (10 plates: 95%). While one is up, an attack takes at most 20% of
-  the health with one plate, down to 5% with ten; that is applied in `ReduceHP`. A skill that can Break or a counterattack takes one off, at most one per attack.
+  the health with one plate, down to 5% with ten; that is applied in `ReduceHP`. What takes plates off is a list in the rules, once per use of a skill
+  (a proposal, Dan hasn't agreed yet): Overcharge 1 or 2 with full charges, Immolation 1 when it spends an Ice Stain, Maelle's counterattack 1, Twilight Slash 1 on an
+  enemy with Foretell, Shatter and Rockslide 2. Percée isn't blocked by plates, but keeps to the limit.
 - Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap. Defense is taken
   out of physical hits and counts for all the others.
 - Plates left and armor are part of what the two PCs compare each turn (`Coop.Plates`, `Coop.Armor`).

@@ -5,7 +5,8 @@
 //    are left alone: there Defense works as in the game, as magic defense.
 // The limit per attack needs the finished damage (critical hits, weakness, statuses), so it is applied where the game takes the health (ReduceHP).
 // Damage that skips the multiplier (Burn and the like) gets its plates there too. One attack: everything that hits an enemy within one turn, a counterattack counts on its own.
-// A plate comes off, one per attack, when a hero's skill that can Break lands, or a counterattack.
+// What takes plates off is a list in the rules (common/armor.hpp): some skills, and Maelle's counterattack. Once per use, when it lands or, if what it needs is only
+// spent later, at the end of the turn. A piercing skill isn't blocked by plates, but keeps to the limit.
 // Both PCs work this out from the same hits, so nothing is sent; what the host has at the start of a turn wins (shared_fields).
 #include "armor.hpp"
 
@@ -36,7 +37,7 @@ constexpr int kAttackStat = 3, kDefenseStat = 6;   // E_jRPG_StatType
 constexpr int kPictoPlace = 2;                     // kind of place in what a hero wears
 
 struct Plates { int start = 0, left = 0; };
-struct Attack { int number = -1; bool counter = false; double left = 0; bool broke = false; };   // what one attack may still take from an enemy
+struct Attack { int number = -1; bool counter = false; double left = 0; bool broke = false, struck = false; };   // what one attack may still take from an enemy
 struct Fight {
     uint64_t id = 0;
     uint32_t turn = 0;
@@ -47,6 +48,8 @@ struct Fight {
     std::map<UObject*, Attack> attacks;
     int actor = -1;                     // spot of the hero whose skill runs
     std::string skill;
+    bool full_charge = false;
+    std::map<UObject*, int> foretold;   // cards on each enemy when the skill was chosen
 };
 Fight g;
 
@@ -54,7 +57,7 @@ struct Blow {
     UObject* target = nullptr;
     UObject* builder = nullptr;
     double had = 0, times = 1, hp = 0, allowed = -1;
-    bool enemy = false, physical = false, armored = false, plates_done = false, reduced = false, cut = false;
+    bool enemy = false, physical = false, armored = false, plates_done = false, reduced = false, cut = false, pierced = false;
     double attack = 0, defense = 0, power = 0;
     int element = 0, plates = 0;
 };
@@ -133,18 +136,22 @@ Attack* attack_on(UObject* stats, UObject* enemy)
 {
     const bool counter = countering();
     Attack& a = g.attacks[stats];
-    if (a.number != g.number || a.counter != counter) a = {g.number, counter, attack_limit(numbers(), plates_of(stats, enemy).left, game::max_hp(enemy)), false};
+    if (a.number != g.number || a.counter != counter) a = {g.number, counter, attack_limit(numbers(), plates_of(stats, enemy).left, game::max_hp(enemy)), false, false};
     return a.left < 0 ? nullptr : &a;
 }
 
-void hit_on_enemy(Blow& b, UObject* enemy)
+// The skill that runs is this hero's, and not a counterattack.
+bool own_skill(UObject* hero) { return hero && !g.skill.empty() && game::is_player(hero) && game::spot(hero) == g.actor && !countering(); }
+
+void hit_on_enemy(Blow& b, UObject* enemy, UObject* hero)
 {
     const Plates& p = plates_of(b.target, enemy);
     const Attack* a = attack_on(b.target, enemy);
     b.enemy = true;
     b.plates = p.left;
     b.allowed = a ? a->left : -1;
-    if (p.left > 0 && b.had > 0) { b.times = plates_let_through(numbers(), p.left); b.plates_done = true; }
+    b.pierced = balance::now().piercing.count(g.skill) && own_skill(hero);
+    if (p.left > 0 && b.had > 0) { b.times = b.pierced ? 1 : plates_let_through(numbers(), p.left); b.plates_done = true; }
 }
 
 void hit_on_hero(Blow& b, UObject* hero, UObject* attacker_stats, double straight)
@@ -160,14 +167,26 @@ void hit_on_hero(Blow& b, UObject* hero, UObject* attacker_stats, double straigh
     b.armored = true;
 }
 
-void take_plate(UObject* stats, UObject* enemy, UObject* hero, const char* why)
+void take_plates(UObject* stats, UObject* enemy, const std::string& why, int n)
 {
     Plates& p = plates_of(stats, enemy);
-    if (p.left <= 0) return;
-    --p.left;
-    log().write("armor_plate_broken", JsonObj().add("enemy", game::hardcoded_name(enemy)).add("spot", game::spot(enemy)).add("by", game::hardcoded_name(hero)).add("why", why).add("skill", g.skill).add("left", p.left), turn());
+    if (p.left <= 0 || n <= 0) return;
+    p.left = std::max(0, p.left - n);
+    log().write("armor_plate_broken", JsonObj().add("enemy", game::hardcoded_name(enemy)).add("spot", game::spot(enemy)).add("why", why).add("plates", n).add("full_charge", g.full_charge).add("stain", hero_skills::stain_spent()).add("foretell", g.foretold.count(stats) ? g.foretold[stats] : 0).add("left", p.left), turn());
     if (p.left > 0) ui::toast("plate_broken", {std::to_string(p.left)}, 3.0);
     else ui::toast("plates_gone", {}, 3.0);
+}
+
+// The skill has hit this enemy. last: at the end of the turn, when nothing can be spent any more.
+void skill_breaks(UObject* stats, UObject* enemy, Attack& a, bool last)
+{
+    const Breaks n = breaks(balance::now().breakers, g.skill);
+    if (a.broke || (n.plates <= 0 && n.more <= 0)) return;
+    const auto cards = g.foretold.find(stats);
+    const bool more = g.skill == hero_skills::kOvercharge ? g.full_charge : hero_skills::stain_spent() || (cards != g.foretold.end() && cards->second > 0);
+    if (!more && !last && n.plates != n.more && g.skill != hero_skills::kOvercharge) return;
+    a.broke = true;
+    take_plates(stats, enemy, g.skill, more ? n.more : n.plates);
 }
 
 void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
@@ -194,9 +213,12 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
             if (out && *out > lost) *out = std::max(0.0, lost);
         }
         UObject* hero = damages ? ue::component_owner(ue::get_object(damages, STR("SourceCharacter"))) : nullptr;
-        if (landed && !shield && hero && game::is_player(hero) && b.plates > 0 && at != g.attacks.end() && !at->second.broke && !game::is_dead_fast(who) && !hero_skills::from_burn(ctx)) {
-            const char* why = countering() ? "counter" : game::spot(hero) == g.actor && breaks_plate(g.skill, hero_skills::full_stains()) ? "skill" : nullptr;
-            if (why) { at->second.broke = true; take_plate(b.target, who, hero, why); }
+        if (landed && !shield && hero && game::is_player(hero) && b.plates > 0 && at != g.attacks.end() && !game::is_dead_fast(who) && !hero_skills::from_burn(ctx)) {
+            if (own_skill(hero)) { at->second.struck = true; skill_breaks(b.target, who, at->second, false); }
+            else if (countering() && !at->second.broke) {
+                const std::string why = "counter:" + game::hardcoded_name(hero);
+                if (const int n = breaks(balance::now().breakers, why).plates; n > 0) { at->second.broke = true; take_plates(b.target, who, why, n); }
+            }
         }
     }
     if (!b.enemy && !b.armored && !landed) return;
@@ -205,7 +227,7 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
     JsonObj o;
     o.add("on", game::hardcoded_name(who)).add("spot", game::spot(who)).add("enemy", b.enemy).add("skill", b.enemy ? g.skill : std::string()).add("times", b.times).add("mult", b.had)
      .add("dealt", out && std::isfinite(*out) ? *out : -1.0).add("lost", b.hp - ue::get_double(b.target, STR("CurrentHP"))).add("landed", landed).add("element", b.element).add("final_element", element);
-    if (b.enemy) o.add("plates", b.plates).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
+    if (b.enemy) o.add("plates", b.plates).add("pierced", b.pierced).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
     else {
         const auto it = g.armor.find(game::spot(who));
         o.add("armored", b.armored).add("armor", it == g.armor.end() ? 0 : it->second).add("attack", b.attack).add("defense", b.defense).add("power", b.power)
@@ -272,11 +294,21 @@ void init(HookBus& bus)
         if (!on()) return;
         g.actor = -1;
         g.skill.clear();
+        g.foretold.clear();
         UObject* bm = game::battle_manager();
         UObject* cur = game::current_character();
         if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;
         g.actor = game::spot(cur);
         g.skill = hero_skills::skill_name(ue::get_name_string(bm, STR("SelectedSecondaryAction")));
+        g.full_charge = hero_skills::full_charge(cur);
+        for (UObject* e : game::enemies()) g.foretold[game::stats(e)] = hero_skills::foretell_on(game::stats(e));
+    });
+    bus.pre(fn(game::path::BattleChar, L"OnTurnEnded"), [](HookCtx& ctx, UFunction*) {
+        if (g.skill.empty() || !on() || g.skill.empty() || !own_skill(ctx.Context)) return;   // on() clears what an earlier fight left
+        for (UObject* e : game::enemies()) {
+            const auto it = g.attacks.find(game::stats(e));
+            if (it != g.attacks.end() && it->second.number == g.number && !it->second.counter && it->second.struck && !game::is_dead_fast(e)) skill_breaks(it->first, e, it->second, true);
+        }
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
         if (!on()) return;
@@ -294,7 +326,10 @@ void init(HookBus& bus)
         const auto* straight = static_cast<const double*>(ue::param_address(ctx, f, STR("Straight Damage (ignores calculation)"), &size));
         const double flat = (straight && size == sizeof(double) ? *straight : 0) + ue::get_double(builder, STR("StraightDamage"));
         if (game::is_player(who)) hit_on_hero(b, who, game::damage_source_character(builder), flat);
-        else hit_on_enemy(b, who);
+        else {
+            UObject* by = game::damage_source_character(builder);
+            hit_on_enemy(b, who, by ? ue::component_owner(by) : nullptr);
+        }
         if (b.times != 1) ue::set_double(builder, STR("FinalDamageMultiplier"), b.had * b.times);
         g_blows.push_back(b);
     });

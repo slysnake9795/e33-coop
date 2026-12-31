@@ -1,14 +1,15 @@
-# First version of plates (Eveque) and hero armor (pictos with Defense), see docs/DECISIONS.md D46. Three fights against Eveque with Gustave and Lune:
-#   host     by itself: the game hosts, fakepeer.exe plays Lune and records what the host sends. Gustave is far too strong on purpose, so that the limit per attack shows.
-#   client   by itself: the game joins that recorded fight and plays Lune. Both sides must count the same plates and the same damage.
-#   play     by hand: both heroes, one player, level 4, three pictos each. Ends when the fight is won or lost.
+# First version of plates (Eveque) and hero armor (pictos with Defense), see docs/DECISIONS.md D46. Three fights against Eveque with all four heroes:
+#   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Eveque has 10 plates, so that every breaker
+#            shows, and Gustave is far too strong, so that the limit per attack does.
+#   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must count the same plates and the same damage.
+#   play     by hand: all four heroes, one player, level 4, their starting skills, two pictos each, Eveque with the normal 3 plates. Ends when the fight is won or lost.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [string]$Stages = "host,client,play",
     [int]$Seed = 1234,
-    [int]$MaxTurns = 30,
+    [int]$MaxTurns = 45,
     [int]$SettleSec = 8,
     [int]$PlaySec = 3000,
     [switch]$NoWait,           # don't wait for Enter before the fight by hand (simulate-armor-test.ps1)
@@ -71,36 +72,37 @@ function Asset($hero, $name) {
 }
 function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill; combo = @("perfect", "success"); "else" = @{ type = "attack"; combo = @("perfect", "success") } } }
 
-$pictos = @{ Frey = @("rewardingmark", "healingparry", "cleansingtint"); Lune = @("healingmark", "sosshell", "teamwork") }
+$party = @("Frey", "Lune", "Maelle", "Sciel")
+$pictos = @{ Frey = @("rewardingmark", "healingparry"); Lune = @("healingmark", "sosshell"); Maelle = @("teamwork", "burningmark"); Sciel = @("cleansingtint", "weakeningmark") }
 function New-Scenario($stage) {
-    $level = @{ Frey = $(if ($stage -eq "play") { 4 } else { 30 }); Lune = 4 }
+    $play = $stage -eq "play"
     $sc = [ordered]@{
-        name = "armor_$stage"; save = "e33coop-test/REPEAT"; party = @("Frey", "Lune"); encounter = "SM_Eveque*1"; enemy_level = 4
+        name = "armor_$stage"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = $party; encounter = "SM_Eveque*1"; enemy_level = 4
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{}
-        learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"))
     }
-    foreach ($h in "Frey", "Lune") { $sc.builds[$h] = @{ level = $level[$h]; weapon = $(if ($level[$h] -gt 9) { 10 } else { 2 }); attributes = $(if ($level[$h] -gt 9) { "damage" } else { "mixed" }); pictos = $pictos[$h]; picto_level = 1 } }
-    if ($stage -eq "play") {
+    foreach ($h in $party) { $big = $h -eq "Frey" -and -not $play; $sc.builds[$h] = @{ level = $(if ($big) { 40 } else { 4 }); weapon = $(if ($big) { 25 } else { 2 }); attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
+    if ($play) {
         $sc.manual = $true; $sc.defense = @("manual"); $sc.max_turns = 1000; $sc.timeout_s = $PlaySec - 60
         $sc.launch_args = @("-e33solo=1", "-e33updates=off")
         return $sc
     }
+    $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike")); $sc.target_hero = "Maelle"; $sc.full_charge = @(3)   # for Gustave's second Overcharge
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 840; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
     $sc.defense_turns = $defPlan; $sc.actions = $acts
     $sc.max_turns = $MaxTurns + $(if ($stage -eq "host") { 3 } else { 0 })   # the host goes further, so that the recording never ends first
-    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off") }
+    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=plates=SM_Boss_Eveque=10") }
     else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off") }
     $sc
 }
-$defPlan = @(@("fail"), @("parry"), @("dodge", "fail"), @("parry"))
-# First the limit with all plates up, then plates off by Shatter. Lune's Immolation burns (damage without a multiplier).
-$acts = @((Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "PerfectBreak_Gustave"), (Skill "Frey" "Combo1_Gustave"), (Skill "Lune" "Immolation"), (Skill "Lune" "IceGust"))
+$defPlan = @(@("parry"), @("parry"), @("fail"), @("dodge", "fail"))   # Maelle is the target on every second enemy turn: they parry everything on half of those
+$acts = @((Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "PerfectBreak_Gustave"), (Skill "Lune" "IceGust"), (Skill "Lune" "Immolation"), (Skill "Lune" "RockSlide"),
+          (Skill "Maelle" "Spark"), (Skill "Maelle" "Percee"), (Skill "Sciel" "Foretelling2"), (Skill "Sciel" "GrimPrediction"))
 
 # What the logs say about plates and armor.
 function Show-Armor($ev, $stage) {
     foreach ($h in @(& $ev '"ev":"armor_hero"')) { Say ($h.data.armor -gt 0 -and $h.data.read -and $h.data.pictos -notlike "*not found*") "armor of $($h.data.hero -replace '^Frey$', 'Gustave'): $($h.data.armor), Defense $($h.data.defense) ($($h.data.pictos))" }
-    $first = @(& $ev '"ev":"armor_plates"'); Say (@($first | Where-Object { $_.data.plates -eq 3 }).Count -eq 1) "enemies with plates: $(@($first | ForEach-Object { "$($_.data.enemy) $($_.data.plates)" }) -join ', ')"
+    $first = @(& $ev '"ev":"armor_plates"'); Say (@($first | Where-Object { $_.data.plates -eq $(if ($stage -eq "play") { 3 } else { 10 }) }).Count -eq 1) "enemies with plates: $(@($first | ForEach-Object { "$($_.data.enemy) $($_.data.plates)" }) -join ', ')"
     $hits = @(& $ev '"ev":"armor_hit"'); $onEnemy = @($hits | Where-Object { $_.data.enemy }); $onHero = @($hits | Where-Object { -not $_.data.enemy -and $_.data.armored })
     Say ($onEnemy.Count) "hits on plates: $($onEnemy.Count), let through $(@($onEnemy | ForEach-Object { [math]::Round(100 * $_.data.times, 1) } | Sort-Object -Unique) -join '%, ')%"
     $cut = @(& $ev '"ev":"armor_reduce"'); $hard = @($cut | Where-Object { $_.data.taken -lt $_.data.asked })
@@ -109,7 +111,12 @@ function Show-Armor($ev, $stage) {
     Say (-not $over -and ($hard.Count -or $stage -eq "play")) "limit per attack: $($over.Count) hits over it, largest loss in one hit $(@($onEnemy | ForEach-Object { [math]::Round($_.data.lost) } | Measure-Object -Maximum).Maximum)"
     $miss = @(& $ev '"ev":"armor_(limit_missed|error)"'); Say (-not $miss) "problems reported by the mod: $($miss.Count)$(if ($miss) { ' (' + ($miss[0].data | ConvertTo-Json -Compress) + ')' })"
     $broken = @(& $ev '"ev":"armor_plate_broken"')
-    Say ($broken.Count -or $stage -eq "play") "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why) $($_.data.skill)".Trim() }) -join ', '))"
+    Say ($broken.Count -or $stage -eq "play") "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
+    if ($stage -ne "play") {
+        $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, not full"; "UnleashCharge 2" = "Overcharge, full"; "Immolation 1" = "Immolation with an Ice Stain"; "counter:Maelle 1" = "Maelle's counterattack"; "GrimPrediction 1" = "Twilight Slash on Foretell"; "PerfectBreak_Gustave 2" = "Shatter"; "RockSlide 2" = "Rockslide" }
+        foreach ($k in $want.Keys) { Say (@($broken | Where-Object { "$($_.data.why) $($_.data.plates)" -eq $k }).Count) "   seen: $($want[$k]), $($k.Split(' ')[1]) off" }
+    }
+    $through = @($onEnemy | Where-Object { $_.data.pierced }); Say ($through.Count -or $stage -eq "play") "hits of Percee past the plates: $($through.Count)"
     $land = @($onHero | Where-Object { $_.data.landed }); $bad = @($land | Where-Object { -not $_.data.ok })
     Say (($land.Count -or $stage -eq "play") -and -not $bad) "physical hits on heroes: $($land.Count) landed, $($bad.Count) of another kind than expected$(if ($land) { ", with armor and without Defense they do $([math]::Round(100 * ($land | ForEach-Object { $_.data.times } | Measure-Object -Average).Average))% of the game's damage" })"
 }
@@ -135,7 +142,7 @@ try {
         $peerArgs = $null
         if ($stage -eq "host") {
             $script = Join-Path $dir "fakeclient.json"
-            Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); actions = @($acts | Where-Object { $_.hero -eq "Lune" }); defense_turns = $defPlan })
+            Save-Json $script ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); actions = @($acts | Where-Object { $_.hero -in "Lune", "Sciel" }); defense_turns = $defPlan })
             $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", $script, "--record", $rec)
         } elseif ($stage -eq "client") {
             $replay = Join-Path $dir "replay.jsonl"
@@ -147,7 +154,7 @@ try {
         if ($stage -eq "play") {
             try { [console]::Beep(880, 400); [console]::Beep(1175, 600) } catch { }
             Write-Host ""
-            Write-Host "YOUR TURN: the game opens now. You play both heroes against Eveque. Play until you win or lose, the game then closes by itself." -ForegroundColor Green
+            Write-Host "YOUR TURN: the game opens now. You play all four heroes against Eveque. Play until you win or lose, the game then closes by itself." -ForegroundColor Green
             if (-not $NoWait) { Read-Host "Press Enter when you are back at the PC" | Out-Null }
         } else { Write-Host "Fight '$stage': by itself, hands off." }
         $size = $(if ($stage -eq "play") { @() } else { @("-windowed", "-ResX=1280", "-ResY=720") })

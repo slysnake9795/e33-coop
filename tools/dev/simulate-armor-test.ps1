@@ -17,15 +17,15 @@ $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 $client = $sc.name -like "*client"
 $l = @()
 $l += '{"ev":"armor_hero","turn":1,"data":{"hero":"Frey","spot":2,"armor":16,"pictos":"RewardingMark 9:7","defense":18,"read":true}}'
-$l += '{"ev":"armor_plates","turn":1,"data":{"enemy":"SM_Boss_Eveque","spot":0,"plates":3,"max_hp":6357}}'
+$l += '{"ev":"armor_plates","turn":1,"data":{"enemy":"SM_Boss_Eveque","spot":0,"plates":' + $(if ($sc.name -like "*play") { 3 } else { 10 }) + ',"max_hp":6357}}'
 foreach ($t in 1..9) {
     $lost = $(if ($env:SPOIL -and $client -and $t -eq 4) { 1500 } else { 1059 })
     $l += '{"ev":"tr_turn","turn":' + $t + ',"data":{"actor":"A"}}'
     $l += '{"ev":"armor_reduce","turn":' + $t + ',"data":{"asked":2000,"taken":1059}}'
-    $l += '{"ev":"armor_hit","turn":' + $t + ',"data":{"on":"SM_Boss_Eveque","enemy":true,"times":0.715,"lost":' + $lost + ',"allowed":1059,"landed":true}}'
+    $l += '{"ev":"armor_hit","turn":' + $t + ',"data":{"on":"SM_Boss_Eveque","enemy":true,"times":0.715,"lost":' + $lost + ',"allowed":1059,"landed":true,"pierced":true}}'
     $l += '{"ev":"armor_hit","turn":' + $t + ',"data":{"on":"Frey","enemy":false,"armored":true,"times":0.8,"lost":30,"landed":true,"ok":true}}'
 }
-$l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"counter","skill":"","left":2}}'
+foreach ($b in "UnleashCharge 1", "UnleashCharge 2", "Immolation 1", "counter:Maelle 1", "GrimPrediction 1", "PerfectBreak_Gustave 2", "RockSlide 2") { $l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"' + $b.Split(" ")[0] + '","plates":' + $b.Split(" ")[1] + ',"left":2}}' }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 if ($sc.name -like "*host") { Set-Content (Join-Path $dir "recording.jsonl") '{"type": "TurnStart"}' }
 Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"battle ended"}'

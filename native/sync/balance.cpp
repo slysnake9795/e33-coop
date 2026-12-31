@@ -195,6 +195,16 @@ constexpr const char* kTemplate =
     "# plates SM_Boss_Eveque = 3\r\n"
     "# Percent of a hit that each plate blocks, and percent of an enemy's health that one attack can take at most, with one plate and with ten:\r\n"
     "# plate = 9.5, 20, 5\r\n"
+    "# Plates that a skill takes off, and with full charges (Overcharge), the right Stain spent (Lune) or Foretell on the enemy (Sciel). 0, 0: none.\r\n"
+    "# Overcharge, Immolation, Maelle's counterattack, Twilight Slash, Shatter, Rockslide:\r\n"
+    "# breaker UnleashCharge = 1, 2\r\n"
+    "# breaker Immolation = 0, 1\r\n"
+    "# breaker counter:Maelle = 1, 1\r\n"
+    "# breaker GrimPrediction = 0, 1\r\n"
+    "# breaker PerfectBreak_Gustave = 2, 2\r\n"
+    "# breaker RockSlide = 2, 2\r\n"
+    "# Skills that plates don't block, on or off:\r\n"
+    "# pierce Percee on\r\n"
     "# Armor of a picto in percent of its Defense, armor on top, and how hard it is for armor to stop a big hit:\r\n"
     "# picto_armor = 50, 2, 40\r\n"
     "# No plates and no armor, Defense against every hit as in the game:\r\n"
@@ -209,7 +219,9 @@ void load()
     std::string from = "defaults";
     const std::string arg = ue::to_utf8(cmdline::arg(L"e33balance"));
     if (arg == "0") { g_mine.on = false; from = "option"; }
-    else if (!cmdline::test_mode()) {   // a test always has the same numbers
+    else if (cmdline::test_mode()) {   // a test always has the same numbers, but for what its scenario changes: "-e33rules=plates=SM_Boss_Eveque=10"
+        if (const std::string rules = ue::to_utf8(cmdline::arg(L"e33rules")); !rules.empty()) { g_mine = parse(rules, g_mine, &bad); from = "scenario"; }
+    } else {
         const auto path = cmdline::mod_dir_path() / L"balance.txt";
         std::error_code ec;
         if (std::ifstream f(path, std::ios::binary); f) {

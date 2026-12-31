@@ -1303,7 +1303,14 @@ void stains_spent(UObject* hero)
 } // namespace
 
 bool from_burn(HookCtx& ctx) { return frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
-bool full_stains() { return g.stains_at_start.size() >= 4; }
+bool full_charge(UObject* gustave)
+{
+    UObject* c = component(gustave, "UniqueMechanic_Charge");
+    const int64_t have = ue::get_int(c, STR("ChargeCount"), -1), most = ue::get_int(c, STR("MaxChargeCount"), -1);
+    return most > 0 && have >= most;
+}
+bool stain_spent() { return g.stain_effect; }
+int foretell_on(UObject* enemy_stats) { return cards(enemy_stats, kForetell); }
 int parry_stance_ap(UObject* hero) { return hero && is(hero, "Maelle") && stance_of(hero) == Defensive ? 1 : 0; }
 void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
 void gift_shell(UObject* hero) { give_shell(hero); }

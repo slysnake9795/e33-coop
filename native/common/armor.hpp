@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -58,15 +59,22 @@ inline double without_defense(double attack, double defense)
     return attack > 0 && defense > 0 ? (attack + 2 * defense) / attack : 1;
 }
 
-// Skills that say "Can Break" in the game. full_stains: Mayhem only does with 4 Stains.
-inline bool breaks_plate(std::string_view skill, bool full_stains)
+// What takes plates off, by the game's name of the skill, or "counter:<hero>" for that hero's counterattack. more: when the skill has what it is built around:
+// Overcharge with full charges, a skill of Lune's that spends the Stain it asks for, a skill of Sciel's on an enemy with Foretell. Once per use, however many hits.
+struct Breaks { int plates = 0, more = 0; };
+inline bool operator==(const Breaks& a, const Breaks& b) { return a.plates == b.plates && a.more == b.more; }
+using Breakers = std::map<std::string, Breaks>;
+
+inline Breakers default_breakers()   // every hero has one from the start
 {
     using namespace hero_skills;
-    if (skill == kMayhem) return full_stains;
-    for (std::string_view s : {kOvercharge, kShatter, kRockslide, std::string_view("SkyBreak"), std::string_view("Revenge"), kPayback, kFleuretFury, std::string_view("FinalPath"),
-                               std::string_view("ShadowDrop"), std::string_view("Doom"), std::string_view("PhantomStars")})
-        if (skill == s) return true;
-    return false;
+    return {{std::string(kOvercharge), {1, 2}}, {std::string(kImmolation), {0, 1}}, {"counter:Maelle", {1, 1}}, {std::string(kTwilightSlash), {0, 1}}, {std::string(kShatter), {2, 2}}, {std::string(kRockslide), {2, 2}}};
+}
+
+inline Breaks breaks(const Breakers& all, const std::string& what)
+{
+    const auto it = all.find(what);
+    return it == all.end() ? Breaks{} : it->second;
 }
 
 // How many plates an enemy starts with: by its own name in the game's files, else "boss" or "normal".

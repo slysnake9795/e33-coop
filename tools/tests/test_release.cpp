@@ -110,7 +110,10 @@ static void test_balance()
         CHECK(picto_armor(n, 0) == 0 && picto_armor(n, 6) == 5 && picto_armor(n, 2361) == 1183);
         CHECK(near(armor_lets_through(n, 16, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 16, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
         CHECK(near(without_defense(110, 7) * 110 / 124, 1) && without_defense(0, 7) == 1 && without_defense(110, 0) == 1);
-        CHECK(breaks_plate("UnleashCharge", false) && breaks_plate("Mayhem", true) && !breaks_plate("Mayhem", false) && !breaks_plate("Percee", true) && !breaks_plate("", true));
+        CHECK(sent.breakers == r.breakers && sent.piercing == r.piercing && r.piercing.count("Percee") && text(r).size() < 3000 && from_host("boss 1 1 1").breakers.empty());
+        CHECK((breaks(r.breakers, "UnleashCharge") == Breaks{1, 2}) && (breaks(r.breakers, "Immolation") == Breaks{0, 1}) && breaks(r.breakers, "counter:Maelle").plates == 1 && breaks(r.breakers, "counter:Lune").plates == 0);
+        const Rules q = from_host(text(parse("breaker immolation = 0, 0\nbreaker Spark = 1, 1\npierce Percee off\npierce Spark on", defaults(), &bad)));
+        CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 0 && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
     }
     using e33::skills::Skill; using e33::skills::goblu_skill;
     CHECK(goblu_skill({"ReceiveDamage", "PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "JumpAttackActionEvent"}) == Skill::Jumps);

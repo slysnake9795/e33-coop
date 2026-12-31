@@ -142,6 +142,7 @@ struct Scenario {
     double enemy_hp_x = 1;                // avec heal_enemies : PV = max × ce nombre (un coup très fort ne finit pas le combat)
     std::string light_down;               // hero who falls at the start of the turn in which Lune gets four Light Stains or three Lightning ones (lune_stains: Mayhem, Rebirth), on every instance
     double hero_ap = 0;                   // > 0: AP every hero has at the start of every turn, on every instance (skills that cost a lot)
+    std::set<int> full_charge;            // [3]: on that turn of his, Gustave starts with all his Charges, on every instance
     std::string fill_break;               // hero: at the start of their turns the break bar of every enemy is full, so that a skill that can break does
     // What each of a hero's own turns begins with, for skills that need something to be there first: {"Maelle": [{…}, {…}]}, one entry per turn, no
     // counterattacks. "clear": ["Foretell"] off all enemies; "statuses": [{"unit": "E0" | "E*" | "H1" | "H*", "buff": "Burn", "stacks": 3, "turns": 3,
@@ -192,6 +193,7 @@ struct State {
     int turn = 0;
     double turn_ap = 0;       // PA du héros au début de son tour, comme dans l'instantané envoyé par l'hôte
     std::map<int, int> enemy_free_turns;   // emplacement -> tours joués depuis le dernier bris
+    int gustave_turns = 0;
     std::string low_hero;                  // hero_low : héros qui prend les coups pendant ce tour ennemi ("" : aucun)
     std::map<std::string, int> hero_turns; // prep: own turns begun, per hero
     json::Value then;                      // prep: what counts on the enemies' turns now
@@ -398,6 +400,7 @@ bool load_scenario(const std::wstring& path, std::string& err)
     s.enemy_level = static_cast<int>(v["enemy_level"].as_int(0));
     s.data = v;
     s.fill_break = v["fill_break"].as_string("");
+    for (size_t i = 0; i < v["full_charge"].size(); ++i) s.full_charge.insert(static_cast<int>(v["full_charge"][i].as_int(0)));
     for (size_t i = 0; i < v["tutorial_hold"].size(); ++i)
         s.tutorial_hold.push_back({static_cast<int>(v["tutorial_hold"][i]["n"].as_int(1)), v["tutorial_hold"][i]["s"].as_number(20)});
     for (size_t i = 0; i < v["enemy_hp"].size(); ++i) {
@@ -1276,6 +1279,15 @@ void apply_sustain(UObject* actor)
         }
         log().write("tr_lune_stains", JsonObj().add("made", made), g.turn);
         g.sc.lune_stains.erase(g.sc.lune_stains.begin());
+    }
+    if (!g.sc.full_charge.empty() && game::is_player(actor) && game::hardcoded_name(actor) == "Frey" && !ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack")) && g.sc.full_charge.count(++g.gustave_turns)) {
+        game::ModCall mod;
+        for (UObject* c : ue::get_object_array(actor, STR("BlueprintCreatedComponents"))) {
+            if (!c || game::char_class(c).find("UniqueMechanic_Charge") == std::string::npos) continue;
+            const int64_t most = ue::get_int(c, STR("MaxChargeCount"));
+            for (int64_t i = ue::get_int(c, STR("ChargeCount")); i < most; ++i) { ue::Call add(c, STR("AddCharge")); if (add) add.invoke(); }
+            log().write("tr_full_charge", JsonObj().add("charges", ue::get_int(c, STR("ChargeCount"))).add("most", most).add("ok", hero_skills::full_charge(actor)), g.turn);
+        }
     }
     if (!g.sc.fill_break.empty() && game::is_player(actor) && game::hardcoded_name(actor) == g.sc.fill_break)
         for (UObject* e : game::enemies()) {
