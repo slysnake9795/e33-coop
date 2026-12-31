@@ -12,6 +12,8 @@
 
 namespace e33::explore::detail::pose {
 
+using namespace RC::Unreal;
+
 namespace {
 
 
