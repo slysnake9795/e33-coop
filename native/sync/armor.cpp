@@ -318,12 +318,9 @@ View view()
     v.turn = turn();
     for (UObject* e : game::enemies()) {
         if (!e || game::is_dead_fast(e)) continue;
-        const Plates p = plates_of(game::stats(e), e);
-        if (p.start <= 0) continue;
-        v.start = p.start;
-        v.left = p.left;
-        v.broken = is_broken(game::stats(e));
-        break;
+        UObject* stats = game::stats(e);
+        const Plates p = plates_of(stats, e);
+        if (p.start > 0) v.enemies.push_back({e, game::spot(e), p.start, p.left, ue::get_bool(stats, STR("IsBoss")), is_broken(stats)});
     }
     return v;
 }

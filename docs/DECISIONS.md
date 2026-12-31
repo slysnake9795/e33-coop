@@ -897,6 +897,17 @@ or by itself after 90 s). `plates_card.txt` in the mod's folder keeps the team's
 the card holds the fight and closes with Space. On by default since then; `-e33platesui=0` turns both off. The bar is in the battle screen's `BossOverheadBox`
 (a DynamicEntryBox, 500 wide, while the bar is drawn 698 wide), so the measured place stays.
 
+## D53 — Plates in Spring Meadows (2026-12-31, Dan's choice)
+
+**Decision**: the Portier has 2, Évêque, the Chromatic Lancelier and the Chromatic Abbest 3; Lancelier, Abbest, Volester and Mime none (`default_plates`).
+The card comes at the first enemy with plates, so now at a Portier.
+**The first Portier has none** (`SM_First_Portier`): it is the game's teaching fight, its yellow bar needs ten times its health, so it can't be broken and the card
+would promise what doesn't work there. With the game's tutorials off it is `SM_First_Portier_NoTuto` (80%), which has 2. `SM_Portier` is also used in some later areas.
+**The numbers** (Hard, level 3, data test): 696 health, bar full after 278 (40%), so one Break per fight. Two plates hold back 19%, one attack takes 127 at most, 139
+with one plate, 174 while broken. Early hits do 50 to 190, so the block is felt a little and the limit mostly by a full Overcharge, which would do about 600.
+**Pictures**: smaller (0.62), in the canvas of the enemy's own health bar, found among the widgets that the enemy or its parts point at, by shape and name; else along with
+the bar, else next to the enemy. The log says which (`plates_place`, `plates_bar_parts`). Not yet seen in the game.
+
 ## D52 — Scenery in front of the fight camera: first the right arena, and a note in the log (2026-12-31)
 
 **Seen** (build 158, Dan's fight against Évêque): in some enemy attacks the camera was inside a rock. The same attack on the same hero did it again in another run.

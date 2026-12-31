@@ -1,12 +1,15 @@
 // Bronze plates, no shields: the game draws an enemy's shields itself, silver and on the bar (Dan, 2026-12-31). The pictures are files of the mod
 // (assets/plates, in the mod's folder as "plates"), read by the game's own ImportFileAsTexture2D. If that fails: plain bronze boxes.
-// All plates are in one canvas of ours in the battle screen's canvas. It is made anew when something changes, and found again by its name each time:
-// the game takes its battle screen down after a fight, so no pointer to a widget is kept.
+// Each enemy's plates are in one canvas of ours, made anew when something changes and found again by its name each time. Where it goes:
+//  - a boss (its bar is at the top of the screen): in the battle screen's canvas, at a fixed place;
+//  - any other enemy: in the canvas of its own small health bar, so that it moves, shows and hides with it. If that bar has no canvas, in the battle
+//    screen's, moved along with the bar; if no bar is found at all, next to the enemy itself. The log says which (plates_place).
 // Sizes are in the units of that canvas: 1920 across, whatever the resolution.
 #include "plates_ui.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -17,6 +20,7 @@
 #include "../common/plates_card.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/log.hpp"
+#include "../hooks/reflect.hpp"
 #include "../hooks/ue.hpp"
 #include "../sync/armor.hpp"
 #include "../sync/coop.hpp"
@@ -37,22 +41,35 @@ constexpr double kTileW = 36 * kUnit, kTileH = 48 * kUnit;     // a picture; the
 constexpr double kStep = 28 * kUnit;                           // from one plate to the next
 constexpr double kBarEnd = 349, kBarY = 75, kGap = 20;         // the bar's right end from the middle of the screen, and its height (measured on pictures of the game: its widget is in the battle screen's
                                                                // BossOverheadBox, whose own size says nothing about it)
+constexpr double kSmall = 0.62, kSmallGap = 14;                // at an enemy's own bar: the size against a boss's, and the way from the bar's end
+constexpr double kOwnBar = 225;                                // width of such a bar (measured on pictures too), for when it can't be found
 constexpr double kFall = 0.75;                                 // seconds
 constexpr double kCardMax = 90;                                // the card closes by itself, so that nobody is ever stuck
 
 std::map<std::string, int> g_counts;
 double g_now = 0, g_next = 0;
 
+// The health bar of an enemy that is no boss. The pointers hold as long as "holder" (the enemy or a part of it) still points at the same widget: the rest are parts of that widget.
+struct Bar {
+    UObject* holder = nullptr; std::wstring field; UObject* root = nullptr;
+    UObject* bar = nullptr, *host = nullptr;   // host: the canvas that it is in, nullptr if there is none
+    double next = 0, since = -1;               // next look for it; first look
+    bool any = false;                          // the enemy has a widget of its own at all
+    Vec at;                                    // where the plates are now
+};
+
 struct Shown {
-    uint64_t fight = 0;
+    UObject* enemy = nullptr;
     int start = 0, left = -1;
-    bool broken = false;
+    bool boss = false, broken = false;
     int falling = 0;          // plates coming off now, the ones from "left" on
     double fell_at = -10;
     std::string built;        // what the canvas shows now
-    bool hud = false;         // the game shows its displays
+    bool seen = false;        // its place can be seen now
+    Bar bar;
 };
-Shown g;
+struct Scene { uint64_t fight = 0; bool hud = false; std::map<int, Shown> by_spot; };   // hud: the game shows its displays
+Scene g;
 
 struct Card { bool open = false, closing = false, keys_up = false; double since = 0, ready_at = -1; uint64_t done_for = 0; };
 Card g_card;
@@ -114,44 +131,47 @@ bool size_of(UObject* w, Vec& size) { return geometry_call(L"GetLocalSize", geom
 
 // --- The plates -----------------------------------------------------------------------------------
 
-void remove_ours(UObject* canvas, const char* prefix)
+void remove_ours(UObject* canvas, const std::string& prefix)
 {
     for (UObject* w : ours(canvas, prefix)) remove_widget(w);
 }
 
-void build(UObject* screen, UObject* canvas, double middle)
+std::wstring tag_of(int spot) { return L"Plates" + std::to_wstring(spot); }
+std::string prefix_of(int spot) { return "E33Coop_" + ue::to_utf8(tag_of(spot)) + "_"; }
+
+// "canvas" in units of "unit", with the first plate's own left edge at "at" and its middle at that height.
+void build(UObject* screen, UObject* canvas, int spot, const Shown& e, Vec at, double unit)
 {
-    remove_ours(canvas, "E33Coop_Plates_");
-    if (g.start <= 0) return;
+    remove_ours(canvas, prefix_of(spot));
+    if (e.start <= 0) return;
     UObject* outer = tree_of(screen);
-    UObject* all = make(L"/Script/UMG.CanvasPanel", outer, L"Plates");
+    UObject* all = make(L"/Script/UMG.CanvasPanel", outer, tag_of(spot).c_str());
     if (!all) return;
     std::map<std::wstring, UObject*> textures;
     auto add = [&](int i, const wchar_t* name, const wchar_t* tag) {
         if (!textures.count(name)) textures[name] = picture(screen, name);
-        if (UObject* w = plate(screen, outer, name, textures[name], tag)) put(all, w, i * kStep, 0, kTileW, kTileH);
+        if (UObject* w = plate(screen, outer, name, textures[name], tag)) put(all, w, i * kStep * unit, 0, kTileW * unit, kTileH * unit);
     };
-    for (int i = 0; i < g.start; ++i) add(i, i >= g.left ? L"off" : g.broken ? L"loose" : L"up", L"Plate");
-    for (int i = g.left; i < g.left + g.falling; ++i) {
+    for (int i = 0; i < e.start; ++i) add(i, i >= e.left ? L"off" : e.broken ? L"loose" : L"up", L"Plate");
+    for (int i = e.left; i < e.left + e.falling; ++i) {
         add(i, L"half_left", L"FallLeft");
         add(i, L"half_right", L"FallRight");
         add(i, L"sparks", L"Spark");
     }
     call_int(all, L"SetVisibility", L"InVisibility", kHitTestInvisible);
-    // The first plate's own left edge comes kGap behind the bar, its middle at the bar's height.
-    if (!put(canvas, all, middle + kBarEnd + kGap - 6 * kUnit, kBarY - 23 * kUnit, kStep * g.start + kTileW, kTileH + 200)) return;
+    if (!put(canvas, all, at.x - 6 * kUnit * unit, at.y - 23 * kUnit * unit, (kStep * e.start + kTileW) * unit, (kTileH + 200) * unit)) return;
     ++g_counts["plates_built"];
-    log().write("plates_ui", JsonObj().add("start", g.start).add("left", g.left).add("broken", g.broken).add("falling", g.falling).add("pictures", static_cast<int64_t>(std::count_if(textures.begin(), textures.end(), [](const auto& t) { return t.second != nullptr; }))).add("wanted", static_cast<int64_t>(textures.size())));
+    log().write("plates_ui", JsonObj().add("spot", spot).add("boss", e.boss).add("start", e.start).add("left", e.left).add("broken", e.broken).add("falling", e.falling).add("pictures", static_cast<int64_t>(std::count_if(textures.begin(), textures.end(), [](const auto& t) { return t.second != nullptr; }))).add("wanted", static_cast<int64_t>(textures.size())).add("x", at.x).add("y", at.y).add("unit", unit));
 }
 
-void fall(UObject* canvas)
+void fall(UObject* canvas, int spot, const Shown& e, double unit)
 {
-    const double t = std::clamp((g_now - g.fell_at) / kFall, 0.0, 1.0);
-    const auto all = ours(canvas, "E33Coop_Plates_");
+    const double t = std::clamp((g_now - e.fell_at) / kFall, 0.0, 1.0);
+    const auto all = ours(canvas, prefix_of(spot));
     if (all.empty()) return;
     auto move = [&](const char* prefix, double side) {
         for (UObject* w : ours(all.front(), prefix)) {
-            call_vec2(w, L"SetRenderTranslation", L"Translation", side * 26 * t, 150 * t * t - 14 * t);
+            call_vec2(w, L"SetRenderTranslation", L"Translation", side * 26 * t * unit, (150 * t * t - 14 * t) * unit);
             call_floats(w, L"SetRenderTransformAngle", L"Angle", {static_cast<float>(side * 70 * t)});
             call_floats(w, L"SetRenderOpacity", L"InOpacity", {static_cast<float>(std::min(1.0, 2.2 * (1 - t)))});
         }
@@ -159,6 +179,178 @@ void fall(UObject* canvas)
     move("E33Coop_FallLeft", -1);
     move("E33Coop_FallRight", 1);
     for (UObject* w : ours(all.front(), "E33Coop_Spark")) call_floats(w, L"SetRenderOpacity", L"InOpacity", {static_cast<float>(std::max(0.0, 1 - 4 * t))});
+}
+
+// --- An enemy's own health bar ----------------------------------------------------------------------
+
+bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+
+struct Part { UObject* w = nullptr; UObject* canvas = nullptr; };   // canvas: the closest one around it
+
+// All parts of a widget, those of the widgets inside it too.
+void parts(UObject* w, UObject* canvas, std::vector<Part>& out, int depth = 0)
+{
+    if (!w || depth > 24 || out.size() >= 400) return;
+    out.push_back({w, canvas});
+    if (UObject* tree = ue::get_object(w, L"WidgetTree")) { parts(ue::get_object(tree, L"RootWidget"), canvas, out, depth + 1); return; }
+    if (game::char_class(w) == "CanvasPanel") canvas = w;
+    for (UObject* slot : ue::get_object_array(w, L"Slots")) parts(ue::get_object(slot, L"Content"), canvas, out, depth + 1);
+}
+
+// The widgets that an enemy, its stats or one of its components points at. Small and only until the bar is found, never a search through all objects.
+struct Source { UObject* holder; std::wstring field; UObject* widget; };
+std::vector<Source> widgets_of(UObject* enemy, UObject* screen)
+{
+    std::vector<Source> out;
+    std::vector<UObject*> holders = ue::get_object_array(enemy, L"BlueprintCreatedComponents");
+    holders.push_back(game::stats(enemy));
+    holders.push_back(enemy);
+    for (UObject* h : holders) {
+        if (!h) continue;
+        for (FProperty* p : TFieldRange<FProperty>(h->GetClassPrivate(), EFieldIterationFlags::IncludeSuper | EFieldIterationFlags::IncludeDeprecated)) {
+            if (!CastField<FObjectProperty>(p)) continue;
+            const std::wstring name = p->GetName();
+            UObject* w = ue::get_object(h, name.c_str());
+            if (!w || w == screen || !ue::prop(w, L"WidgetTree")) continue;
+            const std::string cls = game::char_class(w);
+            if (has(cls, "TurnOrder") || has(cls, "BattleScreen") || std::any_of(out.begin(), out.end(), [&](const Source& s) { return s.widget == w; })) continue;
+            out.push_back({h, name, w});
+        }
+    }
+    return out;
+}
+
+// How much a part looks like the health bar: long and thin, by preference a progress bar, or named after health. 0: not at all.
+double bar_score(UObject* w, const Vec& size)
+{
+    if (size.x < 100 || size.x > 420 || size.y > 40) return 0;
+    const std::string cls = game::char_class(w), name = ue::short_name(w) + " " + cls;
+    if (has(name, "Break") || has(name, "Stun") || has(name, "Text")) return 0;
+    return (has(name, "Life") || has(name, "Health") || has(name, "HP") ? 1000 : 0) + (cls == "ProgressBar" ? 500 : 0) + size.x - 10 * size.y;
+}
+
+void find_bar(int spot, UObject* enemy, UObject* screen, UObject* canvas, Bar& b)
+{
+    if (b.since < 0) b.since = g_now;
+    b.next = g_now + 0.5;
+    b.bar = b.host = b.root = nullptr;
+    double best = 0;
+    Vec at, size, best_size;
+    const auto sources = widgets_of(enemy, screen);
+    b.any = !sources.empty();
+    std::string seen;
+    static uint64_t told = 0;   // the parts, once per fight, as soon as some can be measured: for when none of them is the bar
+    for (const Source& s : sources) {
+        std::vector<Part> all;
+        parts(s.widget, nullptr, all);
+        for (const Part& p : all) {
+            if (!visible(p.w) || !place_in(canvas, p.w, at, size)) continue;
+            const double score = bar_score(p.w, size);
+            if (told != g.fight && seen.size() < 3000) seen += ue::short_name(p.w) + ":" + game::char_class(p.w) + " " + std::to_string(std::lround(at.x)) + "," + std::to_string(std::lround(at.y)) + " " + std::to_string(std::lround(size.x)) + "x" + std::to_string(std::lround(size.y)) + "; ";
+            if (score <= best) continue;
+            best = score;
+            best_size = size;
+            b.holder = s.holder; b.field = s.field; b.root = s.widget; b.bar = p.w; b.host = p.canvas;
+        }
+    }
+    if (!seen.empty()) { told = g.fight; log().write("plates_bar_parts", JsonObj().add("spot", spot).add("parts", seen)); }
+    if (b.bar) log().write("plates_place", JsonObj().add("spot", spot).add("how", b.host ? "in the bar" : "along with the bar").add("widget", game::char_class(b.root)).add("holder", game::char_class(b.holder)).add("field", ue::to_utf8(b.field)).add("bar", ue::short_name(b.bar)).add("w", best_size.x).add("h", best_size.y));
+}
+
+// The enemy on the screen, in units of the canvas.
+bool on_screen(UObject* enemy, const Vec& size, Vec& at)
+{
+    double l[3];
+    UObject* pc = game::controller();
+    ue::Call c(pc, L"ProjectWorldLocationToScreen"), v(pc, L"GetViewportSize");
+    if (!c || !v || !game::location(enemy, l) || c.param_size(L"WorldLocation") != sizeof l || c.param_size(L"ScreenLocation") != sizeof(Vec)) return false;
+    c.set_raw(L"WorldLocation", l).set_bool(L"bPlayerViewportRelative", true);
+    if (!c.invoke() || !c.out_bool(L"ReturnValue") || !v.invoke()) return false;
+    const double wide = static_cast<double>(v.out_int(L"SizeX"));
+    if (wide < 1) return false;
+    std::memcpy(&at, c.param_ptr(L"ScreenLocation"), sizeof at);
+    at = {at.x * size.x / wide, at.y * size.x / wide};
+    return at.x > 0 && at.x < size.x && at.y > 0 && at.y < size.y;
+}
+
+// Where this enemy's plates go now: the canvas, the place in it, the size of our unit there. false: they can't be seen now.
+bool place_of(const armor::Plated& v, UObject* screen, UObject* canvas, const Vec& size, Bar& b, UObject*& host, Vec& at, double& unit)
+{
+    host = canvas;
+    if (v.boss) { at = {size.x / 2 + kBarEnd + kGap, kBarY}; unit = 1; return true; }
+    unit = kSmall;
+    if (b.bar && ue::get_object(b.holder, b.field.c_str()) != b.root) b = {};
+    if (!b.bar && g_now >= b.next) find_bar(v.spot, v.enemy, screen, canvas, b);
+    Vec bar, wide;
+    if (b.bar) {
+        if (!visible(b.root) || !visible(b.bar) || !place_in(canvas, b.bar, bar, wide)) return false;
+        if (b.host) {
+            Vec in, in_wide;
+            if (!place_in(b.host, b.bar, in, in_wide)) return false;
+            host = b.host;
+            unit = kSmall * in_wide.x / wide.x;   // the bar's canvas may be drawn larger or smaller than the battle screen's
+            bar = in;
+            wide = in_wide;
+        }
+        at = {bar.x + wide.x + kSmallGap * unit / kSmall, bar.y + wide.y / 2};
+        return true;
+    }
+    // Nothing of the enemy's is a widget: no use in looking on. With one that was never seen, it isn't drawn yet.
+    if (b.any || g_now - b.since < 3) return false;
+    static uint64_t told = 0;
+    if (told != g.fight) { told = g.fight; log().write("plates_place", JsonObj().add("spot", v.spot).add("how", "next to the enemy")); }
+    b.next = g_now + 5;
+    if (!on_screen(v.enemy, size, bar)) return false;
+    at = {bar.x + kOwnBar / 2 + kSmallGap, bar.y};
+    return true;
+}
+
+void tick_enemy(const armor::Plated& v, UObject* screen, UObject* canvas, const Vec& size)
+{
+    Shown& e = g.by_spot[v.spot];
+    if (e.enemy != v.enemy) {   // also another one that came in on the same spot
+        if (e.enemy) remove_ours(canvas, prefix_of(v.spot));
+        e = {};
+        e.enemy = v.enemy;
+    }
+    if (v.start != e.start || v.left != e.left || v.broken != e.broken) {
+        const int lost = e.left > v.left ? e.left - v.left : 0;
+        if (lost) { e.falling = lost; e.fell_at = g_now; }
+        else if (v.left != e.left) e.falling = 0;
+        e.start = v.start;
+        e.left = v.left;
+        e.broken = v.broken;
+    }
+    e.boss = v.boss;
+    UObject* host = nullptr;
+    Vec at;
+    double unit = 1;
+    // Hidden while the game hides its own displays (scenes, attacks), like the tags over the portraits. An enemy's own bar shows itself when it should.
+    e.seen = place_of(v, screen, canvas, size, e.bar, host, at, unit) && (g.hud || host != canvas);
+    if (e.falling && !e.seen) e.fell_at = g_now;   // it falls when it can be seen
+    if (e.falling && g_now - e.fell_at > kFall) e.falling = 0;
+    if (!e.seen) {
+        if (!e.built.empty() && host == canvas) { remove_ours(canvas, prefix_of(v.spot)); e.built.clear(); }
+        return;
+    }
+    const auto there = ours(host, prefix_of(v.spot));
+    const std::string want = std::to_string(e.start) + "/" + std::to_string(e.left) + (e.broken ? "b" : "") + "-" + std::to_string(e.falling);
+    if (want != e.built || there.empty()) {
+        build(screen, host, v.spot, e, at, unit);
+        e.built = want;
+        e.bar.at = at;
+    } else if (std::abs(at.x - e.bar.at.x) > 0.5 || std::abs(at.y - e.bar.at.y) > 0.5) {
+        call_vec2(ue::get_object(there.front(), L"Slot"), L"SetPosition", L"InPosition", at.x - 6 * kUnit * unit, at.y - 23 * kUnit * unit);
+        e.bar.at = at;
+    }
+    if (e.falling) fall(host, v.spot, e, unit);
+}
+
+// Something moves: a plate that falls, or plates that go along with an enemy in the battle screen's canvas.
+bool busy()
+{
+    for (const auto& [spot, e] : g.by_spot) if (e.seen && (e.falling > 0 || (!e.boss && !e.bar.host))) return true;
+    return false;
 }
 
 // --- The card ---------------------------------------------------------------------------------------
@@ -277,8 +469,7 @@ int count(const std::string& name)
 void tick(double dt)
 {
     g_now += dt;
-    const bool falls = g.falling > 0 && g.hud;
-    if (g_now < g_next && !falls && !g_card.open) return;
+    if (g_now < g_next && !g_card.open && !busy()) return;
     g_next = g_now + 0.2;
     static const bool on = enabled();
     if (!on) return;
@@ -293,32 +484,19 @@ void tick(double dt)
     Vec size;
     if (g_card.open) tick_card(canvas);   // before anything that may be missing: the fight waits for it
     if (!canvas || !size_of(canvas, size)) return;
-    if (v.start <= 0 && g.start <= 0) return;
+    if (v.enemies.empty() && g.by_spot.empty()) return;
 
-    // Hidden while the game hides its own displays (scenes, attacks), like the tags over the portraits.
-    const bool hud = visible(ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits"));
-    g.hud = hud;
-    if (v.start != g.start || v.left != g.left || v.broken != g.broken) {
-        const int lost = g.left > v.left && v.start > 0 ? g.left - v.left : 0;
-        if (lost) { g.falling = lost; g.fell_at = g_now; }
-        else if (v.left != g.left) g.falling = 0;
-        g.start = v.start;
-        g.left = v.left;
-        g.broken = v.broken;
+    g.hud = visible(ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits"));
+    for (auto it = g.by_spot.begin(); it != g.by_spot.end();) {   // dead: its own bar goes with it
+        if (std::any_of(v.enemies.begin(), v.enemies.end(), [&](const armor::Plated& p) { return p.spot == it->first; })) { ++it; continue; }
+        remove_ours(canvas, prefix_of(it->first));
+        it = g.by_spot.erase(it);
     }
-    if (g.falling && !hud) g.fell_at = g_now;   // it falls when it can be seen
-    if (g.falling && g_now - g.fell_at > kFall) g.falling = 0;
-    const std::string want = !hud ? "" : std::to_string(g.start) + "/" + std::to_string(g.left) + (g.broken ? "b" : "") + "-" + std::to_string(g.falling);
-    if (want != g.built) {
-        if (want.empty()) remove_ours(canvas, "E33Coop_Plates_");
-        else build(screen, canvas, size.x / 2);
-        g.built = want;
-    }
-    if (g.falling && !want.empty()) fall(canvas);
+    for (const armor::Plated& p : v.enemies) tick_enemy(p, screen, canvas, size);
 
     // The card: once the first turn runs and its displays are there. Never on top of one of the game's own cards or a menu.
-    if (g.start <= 0 || g_card.open || g_card.done_for == g.fight || v.turn < 1) return;
-    if (!hud || explore::local_paused() || explore::remote_paused() || game::pause_menu_visible()) { g_card.ready_at = -1; return; }
+    if (v.enemies.empty() || g_card.open || g_card.done_for == g.fight || v.turn < 1) return;
+    if (!g.hud || explore::local_paused() || explore::remote_paused() || game::pause_menu_visible()) { g_card.ready_at = -1; return; }
     if (g_card.ready_at < 0) g_card.ready_at = g_now;
     if (g_now - g_card.ready_at < 1.0) return;
     g_card.done_for = g.fight;
