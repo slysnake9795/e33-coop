@@ -797,3 +797,21 @@ script call (`gpe_process_event`) looks at the function's name first.
 
 **Look again if**: a parry or a shot from a controller doesn't arrive. The removed input logs told which input context took the button; `game::top_context_for_key`
 still does.
+
+---
+
+## D46 — Plates for enemies, armor for heroes: first version (2026-12-31, Dan's design)
+
+**Decision**: the damage of a hit is changed in `ReceiveDamageFromObject`, by the hit's own `FinalDamageMultiplier`, put back right after (`native/sync/armor.cpp`,
+numbers in `native/common/armor.hpp` and `balance.txt`).
+- Enemies have plates; only Évêque for now, 3. Each blocks 9.5% of every hit, whatever its kind (10 plates: 95%). While one is up, an attack takes at most 20% of
+  the health with one plate, down to 5% with ten; that is applied in `ReduceHP`. A skill that can Break or a counterattack takes one off, at most one per attack.
+- Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap. Defense is taken
+  out of physical hits and counts for all the others.
+- Plates left and armor are part of what the two PCs compare each turn (`Coop.Plates`, `Coop.Armor`).
+
+**Why**: `IgnoreTargetDefense` was untried and never true in 691 measured hits, while the game's formula for Defense, attack / (attack + 2 x Defense), is measured, so it is
+undone by numbers. Plates block every kind of hit, or Lune's elements would pass them by.
+
+**Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
+Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. The menus still say Defense and don't show armor.

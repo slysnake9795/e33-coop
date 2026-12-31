@@ -2507,7 +2507,7 @@ void tick(float dt)
                 log().write("tr_team_menu", JsonObj().add("found", four::raise_team_menu()));   // only checks that the menu's limit is where the mod looks for it
             }
             static bool built = false;
-            if (!built && g.phase_t > 5.0) {
+            if (!built && g.phase_t > (coop::role() == coop::Role::Client ? 2.5 : 5.0)) {   // a joining game: before the host's fight starts by itself, see above
                 built = true;
                 if (!measure::apply_builds(g.sc.builds, err)) { fail(err); return; }
                 measure::set_enemy_level(ue::to_utf8(g.sc.encounter), g.sc.enemy_level);
