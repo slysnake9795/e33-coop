@@ -5,8 +5,6 @@
 // Sizes are in the units of that canvas: 1920 across, whatever the resolution.
 #include "plates_ui.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
