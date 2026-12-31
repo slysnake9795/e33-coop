@@ -1,5 +1,5 @@
 # Frost and freezing, see docs/DECISIONS.md D55. Four fights in Spring Meadows at level 4 against a Portier, a Lancelier and a Volester.
-#   look     by itself, short: the first enemy gets the game's own status Frozen, the second one its Freeze. The pictures and the log show what each looks like and what ends it.
+#   look     by itself, short, after the other two since it may crash: the second enemy gets the game's own status Freeze, later the first one its Frozen. The pictures and the log show what each looks like and what ends it.
 #   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Lune freezes the first enemy with Ice Lance, it comes out by itself and is brittle;
 #            later it is frozen again and Immolation thaws it. Gustave is frozen by the test and misses a turn, Sciel is frozen and Maelle's Spark on another enemy thaws Sciel.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same frost at every moment.
@@ -8,7 +8,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
-    [string]$Stages = "look,host,client,play",
+    [string]$Stages = "host,client,look,play",
     [int]$Seed = 1234,
     [int]$MaxTurns = 60,
     [int]$SettleSec = 8,
@@ -94,9 +94,9 @@ function New-Scenario($stage) {
     $sc.target_hero = "Frey"; $sc.defense_turns = $defPlan
     if ($stage -eq "look") {
         $sc.actions = @(@{ hero = "Frey"; type = "attack"; target = "enemy:0"; combo = @("success") }, @{ hero = "Frey"; type = "attack"; target = "enemy:1"; combo = @("success") }, @{ type = "attack"; target = "enemy:2"; combo = @("success") })
-        $status = @(@{ unit = "E0"; buff = "Frozen"; stacks = 1; turns = 3 }, @{ unit = "E1"; buff = "Freeze"; stacks = 1; turns = 3 })
-        $sc.prep = @{ Lune = @(@{ statuses = $status }, @{}, @{ statuses = $status }) }
-        $sc.done = @{ Lune = 5 }; $sc.max_turns = 45; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off;frost=off", "-e33platescard=6")
+        # One at a time, so that a crash says which one it was.
+        $sc.prep = @{ Lune = @(@{}, @{ statuses = @(, @{ unit = "E1"; buff = "Freeze"; stacks = 1; turns = 3 }) }, @{}, @{ statuses = @(, @{ unit = "E0"; buff = "Frozen"; stacks = 1; turns = 3 }) }) }
+        $sc.done = @{ Lune = 6 }; $sc.max_turns = 45; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off;frost=off", "-e33platescard=6")
         return $sc
     }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.actions = $acts
