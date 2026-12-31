@@ -44,7 +44,7 @@ function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) 
 try {
     foreach ($run in "meadows", "meadows 1", "eveque") {
         $which, $spoil = $run.Split(" "); $env:SPOIL = $spoil; $work = Join-Path $root "work$which$spoil"
-        & (Join-Path $PSScriptRoot "armor-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -NoWait -Work $work -Fight $which
+        & (Join-Path $PSScriptRoot "armor-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -NoWait -Work $work -Against $which
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 3) "three fights"
