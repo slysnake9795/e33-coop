@@ -59,47 +59,29 @@ void waited_line_tick(bool narr)
     else ui::clear_status("waited");
 }
 
-// Crochet global de ProcessEvent (2026-10-24, pont de la carte du monde activé par Killian, pas chez TOTOFFF) :
-//  1. activation (OnInteractionRequested) d'un objet BP_GPE_* hors de kInteractables (pont…) : publiée et rejouée
-//     comme les autres interactions ;
-//  2. diagnostic : fonctions appelées en exploration sur les objets de tir / peinture / GPE (noms distincts, plafonnés),
-//     pour rejouer ensuite les tirs du pilote (sphères de peinture). Classe jugée intéressante une fois par UClass.
-void gpe_process_event(RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void* parms)
+// Crochet global de ProcessEvent (2026-10-24, pont de la carte du monde activé par Killian, pas chez TOTOFFF) : activation
+// (OnInteractionRequested) d'un objet BP_GPE_* hors de kInteractables (pont…), publiée et rejouée comme les autres interactions.
+// The game calls this for every script function, so the name of the function comes first: it rules out nearly all of them.
+void gpe_process_event(RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn)
 {
     using namespace RC::Unreal;
-    if (!ctx || !fn || GetCurrentThreadId() != g_explore_thread) return;
-    static std::unordered_map<UClass*, int> kind;   // 0 rien, 1 GPE à rejouer, 2 trace seulement
-    UClass* cls = ctx->GetClassPrivate();
-    auto it = kind.find(cls);
-    if (it == kind.end()) {
-        const std::string n = ue::short_name(cls);
-        int k = 0;
-        if (n.rfind("BP_GPE_", 0) == 0 && n != "BP_GPE_Rope_C") k = 1;
-        else if (n.find("Paint") != std::string::npos || n.find("FreeAim") != std::string::npos || n.find("Projectile") != std::string::npos ||
-                 n.find("Shoot") != std::string::npos || n.find("Target") != std::string::npos || n.find("GPE") != std::string::npos) k = 2;
-        it = kind.emplace(cls, k).first;
-    }
-    if (it->second == 0 || !s.active || !sharing()) return;
-    static const FName interact(STR("OnInteractionRequested"), FNAME_Find);
-    if (it->second == 1 && fn->GetNamePrivate() == interact && !s.replaying) {
-        const std::string path = object_path(ctx);
-        sc.touched = path; sc.touched_at = s.now;
-        if (!own::claim("interaction")) { bump("local_actions_on_follower"); log().write("coop_follower_interaction", JsonObj().add("actor", path)); return; }
-        s.net.publish(proto::WorldInteract{++s.seq, path, false}, true);
-        bump("interactions_published"); bump("gpe_interactions_published"); touch();
-        sc.interaction = path; sc.interaction_at = s.now;
-        log().write("coop_interaction", JsonObj().add("actor", path).add("instant", false).add("gpe", true));
-        return;
-    }
-    static std::unordered_set<std::string> seen;
-    if (seen.size() >= 300 || !is_pilot() || game::in_battle()) return;
-    const std::string key = ue::short_name(cls) + ":" + ue::to_utf8(fn->GetName());
-    if (seen.insert(key).second) log().write("coop_pe_trace", JsonObj().add("fn", key).add("actor", ue::short_name(ctx)));
+    static const FName interact(STR("OnInteractionRequested"), FNAME_Add);
+    if (!ctx || !fn || fn->GetNamePrivate() != interact || GetCurrentThreadId() != g_explore_thread) return;
+    if (!s.active || s.replaying || !sharing()) return;
+    const std::string cls = ue::short_name(ctx->GetClassPrivate());
+    if (cls.rfind("BP_GPE_", 0) != 0 || cls == "BP_GPE_Rope_C") return;
+    const std::string path = object_path(ctx);
+    sc.touched = path; sc.touched_at = s.now;
+    if (!own::claim("interaction")) { bump("local_actions_on_follower"); log().write("coop_follower_interaction", JsonObj().add("actor", path)); return; }
+    s.net.publish(proto::WorldInteract{++s.seq, path, false}, true);
+    bump("interactions_published"); bump("gpe_interactions_published"); touch();
+    sc.interaction = path; sc.interaction_at = s.now;
+    log().write("coop_interaction", JsonObj().add("actor", path).add("instant", false).add("gpe", true));
 }
 
-void gpe_pe_hook(RC::Unreal::Hook::TCallbackIterationData<void>&, RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void* parms)
+void gpe_pe_hook(RC::Unreal::Hook::TCallbackIterationData<void>&, RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void*)
 {
-    gpe_process_event(ctx, fn, parms);
+    gpe_process_event(ctx, fn);
 }
 
 // The same talk or scene on both PCs? A talk's actor ends in a number that each PC gives by itself.

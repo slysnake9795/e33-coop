@@ -4,51 +4,6 @@
 
 namespace e33::coop {
 
-// Diagnostic (2026-10-24 : parade du client sans effet) : à chaque image en combat, apparition / disparition des
-// contextes de défense, de blocage et de visée libre, et du drapeau IsDefenseInputBound. Comparer hôte et client.
-static void defense_context_watch()
-{
-    static int logs = 0;
-    static int last[4] = {-2, -2, -2, -2};   // -1 absent, sinon priorité ; dernier : drapeau bound
-    if (!s.battle.active || s.role == Role::Solo) { last[0] = last[1] = last[2] = last[3] = -2; return; }
-    static double next = 0;   // only a log: ten times a second is enough
-    if (s.now < next) return;
-    next = s.now + 0.1;
-    UObject* sub = game::input_subsystem();
-    if (!sub) return;
-    static const wchar_t* names[] = {L"IMC_BattleDefense", L"IMC_Battle_InputBlocker", L"IMC_Battle_FreeAim"};
-    UObject* imcs[3] = {};
-    for (int i = 0; i < 3; ++i) {
-        imcs[i] = game::loaded_asset((std::wstring(L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/") + names[i] + L"." + names[i]).c_str());
-        if (!imcs[i]) continue;
-        ue::Call has(sub, STR("HasMappingContext"));
-        if (!has) return;
-        has.set_object(STR("MappingContext"), imcs[i]).invoke();
-        const int now = has.out_bool(STR("ReturnValue")) ? static_cast<int>(has.out_int(STR("OutFoundPriority"))) : -1;
-        if (now == last[i]) continue;
-        last[i] = now;
-        if (++logs > 400) continue;
-        log().write("coop_imc_change", JsonObj().add("imc", ue::to_utf8(names[i])).add("active", now >= 0).add("priority", now)
-                                           .add("input_enabled", s.input_enabled), s.battle.turn);
-        // Contexte de défense ouvert : ses touches (une fois), widgets CommonUI activés et type d'entrée (manette ?).
-        if (i == 0 && now >= 0) {
-            static bool mapped = false;
-            JsonObj o;
-            if (!mapped) { mapped = true; o.add("mappings", game::imc_mappings(imcs[0])); }
-            log().write("coop_defense_ui_state", o.add("input_type", game::common_input_type()).add("widgets", game::active_common_widgets())
-                                                    .add("rb", game::active_contexts_with_key("Gamepad_RightShoulder"))
-                                                    .add("rt", game::active_contexts_with_key("Gamepad_RightTrigger"))
-                                                    .add("e", game::active_contexts_with_key("E")), s.battle.turn);
-        }
-    }
-    UObject* ctrl = game::controller();
-    const int bound = ctrl ? (ue::get_bool(ctrl, STR("IsDefenseInputBound")) ? 1 : 0) : -1;
-    if (bound != last[3]) {
-        last[3] = bound;
-        if (++logs <= 400) log().write("coop_imc_change", JsonObj().add("imc", "IsDefenseInputBound").add("active", bound == 1).add("input_enabled", s.input_enabled), s.battle.turn);
-    }
-}
-
 // Activité des autres joueurs (écrans d'attente) : chargement (battements « occupé ») et silence du lien, par pair
 // direct. Ligne d'information quand un joueur charge sans qu'on l'attende (« TOTOFF charge votre partie… 12 s »).
 static void peer_activity_tick()
@@ -387,7 +342,6 @@ void tick(double dt)
     peer_activity_tick();
     { prof::Scope p("hero_skills"); hero_skills::tick(); }
     { prof::Scope p("enemy_hooks"); enemy_ai_hooks_tick(); }   // avant le choix de l'ennemi (≈ 0,8 s après son début de tour)
-    defense_context_watch();
     if (s.battle.active && !s.battle.hold && !explore::remote_paused() && !explore::local_paused() && !game::pause_menu_visible()) s.battle.timer_elapsed += dt;
     if (s.battle.active && !s.input_enabled) enforce_input_block();
     if (s.role == Role::Client) start_pending_battle();
@@ -458,22 +412,6 @@ void tick(double dt)
             bump("free_aim_cancels_published");
             log().write("coop_free_aim_local_exit", JsonObj().add("spot", s.fa_own.spot), s.battle.turn);
         }
-    }
-    // Diagnostic (TOTOFFF vise mais ne tire pas, à la manette) : touches de la visée et contexte qui reçoit RT / clic.
-    if (s.fa_diag_at > 0 && s.now >= s.fa_diag_at) {
-        s.fa_diag_at = -1;
-        static bool mapped = false;
-        UObject* fa_imc = ue::find_object(L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/IMC_Battle_FreeAim.IMC_Battle_FreeAim");
-        JsonObj o;
-        if (!mapped) { mapped = true; o.add("mappings", game::imc_mappings(fa_imc)); }
-        o.add("active", s.fa_own.active).add("input_enabled", s.input_enabled)
-         .add("rt_top", game::top_context_for_key("Gamepad_RightTrigger")).add("rt", game::active_contexts_with_key("Gamepad_RightTrigger"))
-         .add("rb", game::active_contexts_with_key("Gamepad_RightShoulder")).add("lmb_top", game::top_context_for_key("LeftMouseButton"))
-         .add("input_type", game::common_input_type()).add("widgets", game::active_common_widgets());
-        // Tir (RT) lié aussi par un autre contexte actif (ex. sprint de l'exploration) : il peut ne jamais arriver.
-        const std::string rt = game::active_contexts_with_key("Gamepad_RightTrigger");
-        bump(rt.find(",") != std::string::npos ? "free_aim_rt_shared" : "free_aim_rt_alone");
-        log().write("coop_free_aim_inputs", o, s.battle.turn);
     }
     // Visée libre d'un héros d'ici : point visé envoyé ~20 fois par seconde (non fiable, pour l'affichage chez les autres).
     if (s.fa_own.active && s.fa_own.have_point && s.now >= s.fa_own.next_aim_s) {

@@ -303,8 +303,6 @@ constexpr const wchar_t* kNavFn = L"SetJustification";     // fonction du TextBl
 const wchar_t* const kMenuButtons[] = {L"ResumeButton", L"SettingsButton", L"ExpeditionBasicsButton", L"LoadPreviousSavesButton",
                                        L"TeleportPlayerButton", L"AbandonBattleButton", L"PhotoModeButton",
                                        L"ReturnToTitleScreenButton", L"QuitGameButton"};
-constexpr const wchar_t* kBackEvent =
-    L"BndEvt__WBP_PauseMenu_WBP_CommonBoundActionButton_Back_K2Node_ComponentBoundEvent_5_CommonButtonBaseClicked__DelegateSignature";
 
 struct NavRow {
     UObject* btn = nullptr;      // WBP_BaseButton_C

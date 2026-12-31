@@ -149,7 +149,7 @@ void merchant_tick()
             if (s.merchant_open) { s.merchant_open = false; s.net.publish(proto::DialogueChoice{++s.seq, 0, 3}, true); log().write("coop_merchant_closed", JsonObj()); }
             return;
         }
-        if (!s.merchant_open) { s.merchant_open = true; s.merchant_sent = -1; s.merchant_diag = 0; log().write("coop_merchant_opened", JsonObj()); e33::coop::detail::duel_hint(); }
+        if (!s.merchant_open) { s.merchant_open = true; s.merchant_sent = -1; log().write("coop_merchant_opened", JsonObj()); e33::coop::detail::duel_hint(); }
         UObject* focused = ue::get_object(win, STR("FocusedMerchantItem"));
         const auto entries = merchant_entries(win);
         int idx = -1;
@@ -157,11 +157,6 @@ void merchant_tick()
         // FocusedMerchantItem ne désigne pas forcément l'entrée (rien envoyé en 0.6.23) : focus ou survol de l'entrée.
         for (size_t i = 0; i < entries.size() && idx < 0; ++i)
             if (widget_flag(entries[i], STR("HasAnyUserFocus")) || widget_flag(entries[i], STR("HasFocusedDescendants")) || widget_flag(entries[i], STR("IsHovered"))) idx = static_cast<int>(i);
-        static double diag_next = 0;
-        if (s.merchant_diag < 8 && s.now >= diag_next && ++s.merchant_diag)
-            log().write("coop_merchant_focus_diag", JsonObj().add("entries", static_cast<int64_t>(entries.size())).add("focused", focused ? ue::short_name(focused->GetClassPrivate()) : std::string("null"))
-                                                       .add("entry_class", entries.empty() ? std::string() : ue::short_name(entries[0]->GetClassPrivate())).add("idx", idx));
-        if (s.merchant_diag <= 8 && s.now >= diag_next) diag_next = s.now + 2.0;
         if (idx >= 0 && idx != s.merchant_sent && idx <= 255) {
             s.merchant_sent = idx;
             s.net.publish(proto::DialogueChoice{++s.seq, idx, 2}, true);

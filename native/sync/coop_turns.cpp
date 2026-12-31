@@ -16,10 +16,9 @@ std::vector<std::wstring> party_wide(const std::vector<std::string>& v)
 
 // Propriétaire d'un héros : -e33owners (emplacement ou nom interne), sinon règle du brief :
 // le k-ième héros de l'équipe va au k-ième joueur connecté, puis on recommence (character_owner).
-uint8_t default_owner(int index, int spot, const std::string& name)
+uint8_t default_owner(int spot, const std::string& name)
 {
     if (auto it = s.owner_overrides.find(std::to_string(spot)); it != s.owner_overrides.end()) return it->second;
-    (void)index;
     return character_owner(name);   // même répartition qu'hors combat (builds) : le k-ième de l'équipe au k-ième joueur
 }
 
@@ -118,7 +117,7 @@ void host_turn_start(UObject* actor)
         std::sort(ps.begin(), ps.end(), [](UObject* x, UObject* y) { return game::spot(x) < game::spot(y); });
         for (size_t i = 0; i < ps.size(); ++i) {
             const int spot = game::spot(ps[i]);
-            const uint8_t owner = default_owner(static_cast<int>(i), spot, game::hardcoded_name(ps[i]));
+            const uint8_t owner = default_owner(spot, game::hardcoded_name(ps[i]));
             b.owner_by_spot[spot] = owner;
             bs.owners.push_back({static_cast<uint8_t>(spot), game::char_class(ps[i]), owner});
         }
@@ -138,15 +137,6 @@ void host_turn_start(UObject* actor)
             if (!d.draws.empty()) broadcast(d);
         }
         log().write("coop_battle_inventory", JsonObj().raw("inventory", game::battle_inventory_json()));
-        // Diagnostic : composants de chaque héros (mécaniques propres : perfection, taches, masques… à couvrir par le hash).
-        for (UObject* h : game::players()) {
-            std::string comps = "[";
-            for (UObject* c : ue::get_object_array(h, STR("BlueprintCreatedComponents"))) {
-                if (comps.size() > 1) comps += ",";
-                comps += "\"" + game::char_class(c) + "\"";
-            }
-            log().write("coop_hero_components", JsonObj().add("hero", game::hardcoded_name(h)).raw("components", comps + "]"));
-        }
     }
     begin_turn_common(actor);
     b.ots_seq = b.sct_seq;   // alignement des tours ennemis : OnTurnStart de ce tour passé
@@ -559,7 +549,7 @@ constexpr const wchar_t* kBlockedContexts[] = {
     L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/IMC_Battle_QTE.IMC_Battle_QTE",
     L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/IMC_Battle_FreeAim.IMC_Battle_FreeAim",
 };
-// Ceux que le jeu remet au début du tour d'un héros d'ici (rendus par le mod s'ils manquent encore).
+// Les kTurnContexts premiers sont ceux que le jeu remet au début du tour d'un héros d'ici (rendus par le mod s'ils manquent encore).
 
 UObject* blocked_context(size_t i)
 {
@@ -796,25 +786,6 @@ void on_turn_start(UObject* actor)
             const bool bound = ue::get_bool(ctrl, STR("IsDefenseInputBound"));
             bump(bound ? "defense_input_bound" : "defense_input_bind_failed");
             log().write("coop_defense_input_bind", JsonObj().add("called", called).add("bound", bound), s.battle.turn);
-        }
-        // Diagnostic (2026-10-24 : parade du client toujours sans effet) : contextes d'entrée de combat actifs au début
-        // de chaque tour ennemi, pour comparer avec l'hôte et le solo.
-        if (actor && !game::is_player(actor) && s.imc_logs < 40) {
-            ++s.imc_logs;
-            UObject* sub = game::input_subsystem();
-            std::string act;
-            for (const wchar_t* n : {L"IMC_BattleDefense", L"IMC_Battle_InputBlocker", L"IMC_Battle_PlayerTurn", L"IMC_Battle_MainWheel",
-                                     L"IMC_Battle_Targeting", L"IMC_Battle_QTE", L"IMC_Battle_FreeAim", L"IMC_Battle_PauseMenu"}) {
-                UObject* imc = game::loaded_asset((std::wstring(L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/") + n + L"." + n).c_str());
-                ue::Call has(sub, STR("HasMappingContext"));
-                if (!imc || !has) continue;
-                has.set_object(STR("MappingContext"), imc).invoke();
-                if (!has.out_bool(STR("ReturnValue"))) continue;
-                if (!act.empty()) act += ",";
-                act += ue::to_utf8(n) + ":" + std::to_string(has.out_int(STR("OutFoundPriority")));
-            }
-            log().write("coop_enemy_turn_inputs", JsonObj().add("contexts", act).add("bound", ctrl ? ue::get_bool(ctrl, STR("IsDefenseInputBound")) : false)
-                                                    .add("input_enabled", s.input_enabled), s.battle.turn);
         }
     }
     if (s.role == Role::Host) host_turn_start(actor);

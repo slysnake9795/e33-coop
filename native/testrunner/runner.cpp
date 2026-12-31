@@ -2257,11 +2257,6 @@ void run_explore_step(float dt)
     } else if (what == "reassign") {   // réattribution d'un personnage (as in the host's menu, F5)
         coop::reassign_character(static_cast<size_t>(st["index"].as_int(0)));
         next_step("done");
-    } else if (what == "pause_menu") {   // ouvre / referme le menu pause (panneau Coop)
-        if (st["open"].as_bool(true)) { ue::Call c(game::controller(), STR("OpenPauseMenu")); if (c) c.invoke(); }
-        else { ue::Call c(ue::get_object(game::controller(), STR("PauseMenuWidget")), STR("OnResumeClicked")); if (c) c.invoke(); }
-        log().write("tr_pause_menu", JsonObj().add("open", st["open"].as_bool(true)).add("visible", game::pause_menu_visible()));
-        next_step("done");
     } else if (what == "economy") {   // dépense / gain local, comme un achat ou une amélioration dans un menu (phase 5)
         std::string e1;
         if (!game::economy_apply(st["key"].as_string("gold"), st["delta"].as_int(-50), e1)) { fail("economy: " + e1); return; }

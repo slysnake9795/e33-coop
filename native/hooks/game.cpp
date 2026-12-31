@@ -887,14 +887,6 @@ int find_status_classes()
     return found;
 }
 
-std::string status_class_like(const std::string& part)
-{
-    if (const std::string exact = "BP_BattleBuff_" + part + "_C"; g_class_paths.count(exact)) return exact;
-    for (const auto& [cls, path] : g_class_paths)
-        if (cls.rfind("BP_BattleBuff_", 0) == 0 && cls.find(part) != std::string::npos) return cls;
-    return {};
-}
-
 // Chargement d'une classe par son chemin (picto que ce joueur ne possède pas : jamais chargée ici, 2026-10-24) :
 // KismetSystemLibrary MakeSoftClassPath -> Conv_SoftClassPathToSoftClassRef -> LoadClassAsset_Blocking.
 UClass* load_class_path(const std::string& path)
@@ -916,13 +908,20 @@ UClass* load_class_path(const std::string& path)
 
 bool add_buff(UObject* st, const std::string& cls_name, int stacks, int turns, bool permanent, std::string& err, UObject* source, UObject** made, bool own_turns)
 {
-    UClass* cls = ue::find_class_by_short_name(cls_name);
-    if (!cls) if (auto it = std::find_if(g_class_paths.begin(), g_class_paths.end(), [&](const auto& p) {   // the game isn't strict about capitals
-            return std::equal(p.first.begin(), p.first.end(), cls_name.begin(), cls_name.end(), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
-        }); it != g_class_paths.end()) {
-        cls = load_class_path(it->second);
-        log().write("coop_buff_class_loaded", JsonObj().add("class", cls_name).add("path", it->second).add("ok", cls != nullptr));
+    // From a status of that kind that is about; else by its path, loading it if need be; a search through every object only when no path is known.
+    UClass* cls = ue::class_of_instance(cls_name);
+    const auto it = std::find_if(g_class_paths.begin(), g_class_paths.end(), [&](const auto& p) {   // the game isn't strict about capitals
+        return std::equal(p.first.begin(), p.first.end(), cls_name.begin(), cls_name.end(), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+    });
+    if (!cls && it != g_class_paths.end()) {
+        UObject* known = ue::find_object(ue::from_utf8(it->second).c_str());
+        if (known && known->GetClassPrivate() && known->GetClassPrivate()->GetName() == STR("BlueprintGeneratedClass")) cls = static_cast<UClass*>(known);
+        else {
+            cls = load_class_path(it->second);
+            log().write("coop_buff_class_loaded", JsonObj().add("class", cls_name).add("path", it->second).add("ok", cls != nullptr));
+        }
     }
+    if (!cls) cls = ue::find_class_by_short_name(cls_name);
     if (!cls) { err = "buff class not loaded: " + cls_name; return false; }
     FStaticConstructObjectParameters params{cls, st};
     UObject* inst = UObjectGlobals::StaticConstructObject(params);
@@ -1057,13 +1056,6 @@ std::vector<std::pair<std::string, int64_t>> buff_fields(UObject* inst)
     });
     std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     out.erase(std::unique(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), out.end());
-    return out;
-}
-
-std::vector<std::pair<std::string, int64_t>> all_buff_fields(UObject* inst)
-{
-    std::vector<std::pair<std::string, int64_t>> out;
-    for_each_buff_field(inst, [&](const std::string& name, FProperty* p) { out.emplace_back(name, buff_value(inst, p)); });
     return out;
 }
 
@@ -2817,8 +2809,8 @@ bool write_persistent_flag(UObject* id, bool value)
 
 namespace e33::game {
 
-// Diagnostic (parade du client à la manette) : liste « action=touche » d'un contexte Enhanced Input (membre Mappings).
-std::string imc_mappings(UObject* imc, const char* only_key)
+// Actions liées à une touche dans un contexte Enhanced Input (membre Mappings), « + » entre elles ; "" : aucune.
+static std::string actions_on_key(UObject* imc, const char* only_key)
 {
     if (!imc) return "";
     auto* ap = CastField<FArrayProperty>(ue::prop(imc, STR("Mappings")));
@@ -2839,14 +2831,9 @@ std::string imc_mappings(UObject* imc, const char* only_key)
         void* k = key->ContainerPtrToValuePtr<void>(m);
         FName* kn = static_cast<FName*>(key_name->ContainerPtrToValuePtr<void>(k));
         const std::string kname = ue::to_utf8(kn->ToString());
-        if (only_key) {
-            if (kname != only_key) continue;
-            if (!out.empty()) out += "+";
-            out += a ? ue::short_name(a) : std::string("null");
-            continue;
-        }
-        if (!out.empty()) out += ";";
-        out += (a ? ue::short_name(a) : std::string("null")) + "=" + kname;
+        if (kname != only_key) continue;
+        if (!out.empty()) out += "+";
+        out += a ? ue::short_name(a) : std::string("null");
     }
     return out;
 }
@@ -2864,7 +2851,7 @@ std::string active_contexts_with_key(const char* key)
         if (!imc || !has) continue;
         has.set_object(STR("MappingContext"), imc).invoke();
         if (!has.out_bool(STR("ReturnValue"))) continue;
-        const std::string acts = imc_mappings(imc, key);
+        const std::string acts = actions_on_key(imc, key);
         if (acts.empty()) continue;
         if (!out.empty()) out += ",";
         out += ue::short_name(imc) + ":" + std::to_string(has.out_int(STR("OutFoundPriority"))) + "[" + acts + "]";
@@ -2887,7 +2874,7 @@ std::string top_context_for_key(const char* key)
         has.set_object(STR("MappingContext"), imc).invoke();
         if (!has.out_bool(STR("ReturnValue"))) continue;
         const int64_t prio = has.out_int(STR("OutFoundPriority"));
-        if (prio <= best_prio || imc_mappings(imc, key).empty()) continue;
+        if (prio <= best_prio || actions_on_key(imc, key).empty()) continue;
         best_prio = prio;
         best = ue::short_name(imc);
     }
@@ -2910,14 +2897,6 @@ std::string active_common_widgets()
         out += ue::short_name(w->GetClassPrivate());
     }
     return out;
-}
-
-int common_input_type()
-{
-    UObject* sub = UObjectGlobals::FindFirstOf(STR("CommonInputSubsystem"));
-    ue::Call c(sub, STR("GetCurrentInputType"));
-    if (!c || !c.invoke()) return -1;
-    return static_cast<int>(c.out_int(STR("ReturnValue"), -1));
 }
 
 } // namespace e33::game

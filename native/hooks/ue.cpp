@@ -135,20 +135,17 @@ bool set_double(UObject* o, const wchar_t* name, double v)
     return true;
 }
 
-UClass* find_class_by_short_name(const std::string& short_name)
+UClass* class_of_instance(const std::string& short_name)
 {
     const std::wstring w = from_utf8(short_name);
-    std::vector<UObject*> classes;
-    UObjectGlobals::FindAllOf(STR("BlueprintGeneratedClass"), classes);
-    for (UObject* o : classes)
-        if (o && o->GetName() == w) return static_cast<UClass*>(o);
-    // FindAllOf("BlueprintGeneratedClass") ne rend rien (vu le 2026-10-23, mount.cpp) : la réparation d'un buff manquant
-    // échouait toujours (« buff class not loaded », essai du 2026-10-24, alors que le buff existait sur l'Évêque).
-    // 1. Une instance vivante de la classe (rapide). 2. Parcours de tous les objets (rare : seulement en réparation).
-    if (UObject* inst = UObjectGlobals::FindFirstOf(w.c_str())) {
-        UClass* c = inst->GetClassPrivate();
-        if (c && c->GetName() == w) return c;
-    }
+    UObject* inst = UObjectGlobals::FindFirstOf(w.c_str());
+    UClass* c = inst ? inst->GetClassPrivate() : nullptr;
+    return c && c->GetName() == w ? c : nullptr;
+}
+
+UClass* find_class_by_short_name(const std::string& short_name)
+{
+    const std::wstring w = from_utf8(short_name);   // FindAllOf("BlueprintGeneratedClass") ne rend rien (vu le 2026-10-23)
     UClass* found = nullptr;
     UObjectGlobals::ForEachUObject([&](UObject* o, int32, int32) {
         if (o && o->GetName() == w && o->GetClassPrivate() && o->GetClassPrivate()->GetName() == STR("BlueprintGeneratedClass")) {

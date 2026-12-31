@@ -55,7 +55,9 @@ std::string get_name_string(UObject* o, const wchar_t* name);       // FName -> 
 bool set_bool(UObject* o, const wchar_t* name, bool v);
 bool set_int(UObject* o, const wchar_t* name, int64_t v);
 bool set_double(UObject* o, const wchar_t* name, double v);
-// UClass par nom court (ex. "BP_BattleBuff_Burn_C") : parcours de tous les objets, à réserver aux cas rares.
+// UClass par nom court (ex. "BP_BattleBuff_Burn_C"). The first takes it from a living object of that class; the second goes through every
+// object of the game (several milliseconds), so it is a last resort.
+RC::Unreal::UClass* class_of_instance(const std::string& short_name);
 RC::Unreal::UClass* find_class_by_short_name(const std::string& short_name);
 // L'objet est-il une instance d'une classe dont le nom court est donné, ou d'une classe dérivée ?
 // Lecture mémoire seulement (chaîne SuperStruct) : utilisable dans les hooks fréquents.

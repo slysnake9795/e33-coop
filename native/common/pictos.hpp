@@ -20,6 +20,21 @@ inline constexpr const char* kDeathBomb = "DeathBombPhysical";
 inline constexpr const char* kPerilousParry = "ManOfParry";
 inline constexpr const char* kAll[] = {kRewardingMark, kDeadEnergy2, kEnergisingBreak, kSosShell, kHealingMark, kCleansingTint, kTeamwork, kDeathBomb, kPerilousParry};
 
+// The class of each effect, from the same table (build 84 to 95 logs). Not always "BP_LU_" and the name.
+inline std::string_view effect_class(std::string_view id)
+{
+    if (id == kRewardingMark) return "BP_LU_rewardingMark_C";
+    if (id == kDeadEnergy2) return "BP_LU_BootyHunter_C";
+    if (id == kEnergisingBreak) return "BP_LU_EnergyBreak_C";
+    if (id == kSosShell) return "BP_LU_SosShell_C";
+    if (id == kHealingMark) return "BP_LU_HealingMark_C";
+    if (id == kCleansingTint) return "BP_LU_CleansingTint_C";
+    if (id == kTeamwork) return "BP_LU_Teamwork_C";
+    if (id == kDeathBomb) return "BP_LU_DeathBomb_C";
+    if (id == kPerilousParry) return "BP_LU_ParryApX2DamageReceivedX2_C";
+    return {};
+}
+
 // Numbers to tune.
 inline constexpr double kHealingMarkShare = 0.25;    // of the healed ally's own maximum
 inline constexpr double kTeamworkPerAlly = 0.10;

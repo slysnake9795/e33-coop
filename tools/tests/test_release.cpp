@@ -320,6 +320,8 @@ void test_pictos()
 {
     using namespace e33::pictos;
     CHECK(same("BP_LU_rewardingMark_C", "BP_LU_RewardingMark_C") && !same("DeadEnergy", kDeadEnergy2) && !same("SosShel", kSosShell));
+    for (const char* id : kAll) CHECK(effect_class(id).starts_with("BP_LU_") && effect_class(id).ends_with("_C"));
+    CHECK(effect_class("Unknown").empty());
     std::vector<Ally> t = {{0, true, 50, 100}, {1, true, 90, 300}, {2, true, 10, 100}, {3, false, 0, 100}};
     CHECK(weakest_ally(t, 0, true) == 2 && weakest_ally(t, 2, true) == 1 && weakest_ally(t, 2, false) == 1);
     t[2].alive = false; t[1].hp = 300;

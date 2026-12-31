@@ -136,4 +136,13 @@ inline std::string latest_tag(std::string& err, int timeout_ms)
     return tag;
 }
 
+inline std::wstring asset_url(const std::string& tag, const std::string& asset)
+{
+    std::wstring w = L"https://github.com/kipavy/e33-coop/releases/download/";
+    for (char c : tag) w.push_back(static_cast<wchar_t>(c));
+    w.push_back(L'/');
+    for (char c : asset) w.push_back(static_cast<wchar_t>(c));
+    return w;
+}
+
 } // namespace e33::https

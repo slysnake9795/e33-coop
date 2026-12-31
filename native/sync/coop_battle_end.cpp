@@ -85,7 +85,6 @@ void finalize_battle(const char* why)
 // Vu en test (2026-10-24, combat lancé par une action de jeu, non « rejouable ») : réserve refusée -> le jeu répond seul
 // « abandonner » (OnRetryEncounterResponse(false), sans fenêtre) -> retour à l'exploration sur place, sans chargement.
 // Filet : encore en combat 20 s après l'abandon (écran noir chez TOTOFFF le 2026-10-24) -> instantané de l'hôte demandé.
-// -e33defeatabandon=resync : pas d'abandon ici, instantané demandé tout de suite.
 // Hôte muet 120 s après l'ouverture d'une fenêtre : le joueur d'ici choisit lui-même.
 
 void defeat_reset(uint32_t battle)

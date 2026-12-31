@@ -37,7 +37,6 @@ struct S {
     int p_move = -2, p_custom = -1, p_flags = -1, p_wm = -1;
     std::string p_cls;
     std::string other_cls;                 // pion possédé hors BP_jRPG_Character_World_C
-    std::set<std::string> listed;          // classes dont les fonctions ont été journalisées
     // Suiveur
     bool ghost = false;
     UObject* pawn = nullptr;
@@ -82,26 +81,6 @@ bool log_allowed()
     if (s.log_count >= kLogPerSecond) { ++s.log_dropped; return false; }
     ++s.log_count;
     return true;
-}
-
-std::string join(const std::vector<std::string>& v)
-{
-    std::string out;
-    for (const auto& x : v) { if (!out.empty()) out += ","; out += x; }
-    return out;
-}
-
-// Diagnostic pour la suite (monter sur Esquie chez le suiveur) : fonctions du pion et du contrôleur qui parlent de
-// monture, de vol, de nage. Une fois par classe.
-void list_functions(UObject* o, const char* owner)
-{
-    if (!o) return;
-    const std::string cls = ue::short_name(o->GetClassPrivate());
-    if (!s.listed.insert(cls).second) return;
-    static const std::vector<std::string> needles = {"mount", "esquie", "fly", "flying", "swim", "takeoff", "land", "dive",
-                                                     "capabilit", "capacit", "boost", "possess", "water"};
-    const auto names = game::function_names(o, needles);
-    log().write("coop_mount_functions", JsonObj().add("owner", owner).add("class", cls).add("count", static_cast<int>(names.size())).add("names", join(names)));
 }
 
 UObject* possessed_pawn()
@@ -359,7 +338,6 @@ void fill_pilot(UObject* pawn, proto::PilotState& m, double now)
         log().write("coop_pilot_move", JsonObj().add("level", m.level).add("move", mi.move).add("custom", mi.custom).add("mount", mi.mount)
                                            .add("world_map", mi.world_map).add("attached", mi.attached).add("pawn", mi.cls).add("z", m.z).add("vz", m.vz)
                                            .add("wm_mode", static_cast<int>(m.wm_mode)));
-    if (big && mi.mount) { list_functions(pawn, "pawn"); list_functions(game::controller(), "controller"); }
 }
 
 void pilot_without_pawn(double now)
@@ -372,10 +350,6 @@ void pilot_without_pawn(double now)
     if (cls.empty()) return;
     const bool mount = ue::get_bool(game::gi(), STR("IsMountInUse"));
     log().write("coop_pilot_pawn_other", JsonObj().add("pawn", cls).add("mount", mount));
-    if (mount || cls.find("squie") != std::string::npos || cls.find("ount") != std::string::npos) {   // pas les pions de combat
-        list_functions(p, "possessed");
-        list_functions(game::controller(), "controller");
-    }
 }
 
 bool follow(UObject* pawn, const proto::PilotState& p, double age, double now, const Bump& bump)
@@ -498,9 +472,7 @@ bool ghosted() { return s.ghost; }
 
 void reset()
 {
-    const auto listed = s.listed;
     s = S{};
-    s.listed = listed;
 }
 
 // --- Banc d'essai (étapes "mount" des scénarios) ----------------------------------------------------------------

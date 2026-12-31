@@ -238,8 +238,8 @@ bool validate_scenario(std::string_view text, std::string& sanitized, std::strin
         }
     }
     // Options de lancement : liste fermée.
-    static const char* allowed[] = {"e33role", "e33transport", "e33join", "e33name", "e33lang", "e33turntimer", "e33seed", "e33actiondelay",
-                                    "e33replaylag", "e33lockinput", "e33turndep", "e33owners", "e33draws", "e33perturb", "e33perturbworld",
+    static const char* allowed[] = {"e33role", "e33transport", "e33join", "e33name", "e33lang", "e33turntimer", "e33seed",
+                                    "e33replaylag", "e33turndep", "e33owners", "e33perturb", "e33perturbworld",
                                     "e33lobby", "e33steamlobby"};
     json::Value args;
     args.type = json::Value::Type::Array;

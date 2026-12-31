@@ -50,39 +50,6 @@ std::string trace_frames(RC::Unreal::FFrame* f, int max_depth)
     return frames + "]";
 }
 
-// Diagnostic D39 (2026-10-25) : le budget de 600 traces par combat est épuisé dès les premiers tours (combat 1 de la
-// session du 25/10 : épuisé vers 01:12:20, ThunderFall de Lune au tour 7 à 01:13:30, sans aucune trace). Budget à part
-// pour les tours des héros, sans les appelants cosmétiques connus ni les flux déjà synchronisés (critiques, Luminas) :
-// le choix des cibles des rebonds (ThunderFall) doit y apparaître s'il passe par KismetMathLibrary.
-void trace_hero_turn(HookCtx& ctx, const std::string& fname)
-{
-    auto& b = s.battle;
-    if (!b.active || b.turn == 0 || s.enemy_turn || b.traced_hero_draws >= 300) return;
-    UObject* caller = script_caller(ctx);
-    if (!caller) return;
-    const std::string cls = game::char_class(caller);
-    static const char* const cosmetic[] = {"Audio", "Cloud", "AnimBP", "ABP_", "AnimBlueprint", "BTTask", "RandomVariation", "AN_ENM", "BP_BattleDamages_C", "BP_LU_"};
-    for (const char* c : cosmetic) if (cls.find(c) != std::string::npos) return;
-    ++b.traced_hero_draws;
-    bump("hero_turn_draws_traced");
-    log().write("rng_trace_hero", JsonObj().add("fn", fname).add("caller", cls).raw("frames", trace_frames(&ctx.TheStack, 7)), b.turn);
-}
-
-// Diagnostic : chaîne des cadres de script d'un tirage (5 premiers appels par fonction, puis 600 par combat, et 400
-// pendant la mise en place ; au-delà, budget des tours des héros).
-void trace_random(HookCtx& ctx, const std::string& fname)
-{
-    static std::map<std::string, int> seen;
-    const bool early = seen[fname]++ < 5;
-    const bool in_battle = s.battle.active && s.battle.traced_draws < 600;
-    const bool in_setup = !in_battle && setup_window() && s.setup.traced < 400;
-    if (!early && !in_battle && !in_setup) { trace_hero_turn(ctx, fname); return; }
-    if (in_battle) ++s.battle.traced_draws;
-    if (in_setup) ++s.setup.traced;
-    log().write("rng_trace", JsonObj().add("fn", fname).add("battle", s.battle.active).add("setup", setup_window() && !(s.battle.active && s.battle.turn > 0)).raw("frames", trace_frames(&ctx.TheStack, 4))
-                                 .add("has_result", ctx.RESULT_DECL != nullptr), s.battle.turn);
-}
-
 uint64_t splitmix64(uint64_t x)
 {
     x += 0x9E3779B97F4A7C15ull;

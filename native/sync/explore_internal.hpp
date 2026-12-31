@@ -150,7 +150,6 @@ struct S {
     std::deque<std::pair<int, double>> picks;     // the leader's picks still to be made here (common/duel.hpp, 0: canceled)
     bool merchant_open = false, merchant_locked = false, merchant_close = false;   // fenêtre du marchand (pilote : ouverte ; suiveur : miroir posé, fermeture demandée)
     int merchant_sent = -1, merchant_want = -1, merchant_shown = -1;
-    int merchant_diag = 0;
     int merchant_buy = -1;            // suiveur : achat du pilote à rejouer (index de l'article)
     double merchant_seen_at = -1;     // suiveur : premier message du marchand du pilote (sélection), pour ouvrir la fenêtre
     bool merchant_open_tried = false; // suiveur : ouverture de secours déjà tentée pour cette visite
@@ -518,7 +517,7 @@ bool others_in_narrative();
 std::vector<uint8_t> narrative_players();
 std::vector<uint8_t> known_players();
 void waited_line_tick(bool narr);
-void gpe_process_event(RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void* parms);
+void gpe_process_event(RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn);
 void gpe_pe_hook(RC::Unreal::Hook::TCallbackIterationData<void>&, RC::Unreal::UObject* ctx, RC::Unreal::UFunction* fn, void* parms);
 std::string scene_key(const std::string& id, const std::string& seq);
 UObject* zone_overlap_action(UObject* zone);

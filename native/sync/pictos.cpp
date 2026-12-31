@@ -55,33 +55,9 @@ struct Busy {
     game::ModCall mod;
 };
 
-// The class of each effect, from the game's own table; by its name alone if the table can't be read.
-const std::string& effect_class(const char* id)
-{
-    static std::map<std::string, std::string> known;
-    static int tries = 0;   // the table may not be loaded yet
-    if (known.empty() && tries < 200) {
-        ++tries;
-        for (const auto& row : game::passive_rows())
-            for (const char* want : kAll)
-                if (same(row.id, want) && !row.cls.empty()) known[want] = row.cls;
-        if (!known.empty()) {
-            JsonObj o;
-            for (const char* want : kAll) o.add(want, known.count(want) ? known[want] : std::string("?"));
-            log().write("pi_classes", o);
-        }
-    }
-    const auto it = known.find(id);
-    static std::map<std::string, std::string> guess;
-    if (it != known.end()) return it->second;
-    std::string& s = guess[id];
-    if (s.empty()) s = "BP_LU_" + std::string(id) + "_C";
-    return s;
-}
-
 bool has(UObject* stats, const char* id)
 {
-    const std::string& cls = effect_class(id);
+    const std::string_view cls = effect_class(id);
     for (const auto& b : game::buffs(stats)) if (same(b.cls, cls)) return true;
     return false;
 }

@@ -747,11 +747,10 @@ learned on that hero stayed learned on that PC (`LoadCharacterState` doesn't tak
    costs and has a card with a button per hero, in case the game has more of them later on. Other pages with a choice of heroes (who fights a merchant, whom to talk to) stay open. `menu_lock_page` lists every
    page with hero cards that was seen, locked or not.
 2. Heroes are given out in one place, the mod's own menu (`native/ui/hero_menu.cpp`, **F5**, outside fights, with the game's menus closed): arrow keys for the
-   host, the other player can only look. F6 is gone, and the Coop panel in the pause menu only shows who has whom. So the hero rows used by the
-   scenarios `p6_panel*` no longer exist: their row numbers now start at the options.
+   host, the other player can only look. F6 is gone, and the Coop panel in the pause menu only shows who has whom. So the
+   scenarios `p6_panel*`, which used those rows, are deleted.
 
-**Look again if**: `menu_lock_gate` with ok false (the game has renamed something), `menu_lock_put_back` (a way in that isn't covered), or `hero_menu` with panel false. With `-e33menumap=1` the log
-lists what the menus are made of (`menu_map`) and the parameters of the functions (`menu_lock_function`). Test: `tools/dev/hero-builds.ps1 -Menus`, with
+**Look again if**: `menu_lock_gate` with ok false (the game has renamed something), `menu_lock_put_back` (a way in that isn't covered), or `hero_menu` with panel false. Test: `tools/dev/hero-builds.ps1 -Menus`, with
 `-Curator` for the camp.
 
 ## D42 — No player follows another in a level (2026-12-31, Dan's choice, replaces D23 there)
@@ -779,3 +778,22 @@ it is put on the player's way frame by frame, 0.1 s behind, with the player's sp
 makes the steps (`place` in `explore_own.cpp`). On ropes and walls it also gets the variables of the linked blueprints that make the pose (ABP_Rope_C:
 RopeMovementStep and RopeMovementDirection; ABP_Climbing_V2_C: ClimbingState and ClimbingDirection). If they don't stay, the plain animation of D43 is played.
 The custom ways of moving are 6 for a wall, 7 for the grapple, 8 for a rope. Not yet seen in the game.
+
+## D45 — Cleanup (2026-12-31, Dan's request, after build 138)
+
+The rule: code that only helped to find something out goes once that is known. A switch goes if all it does is bring back a bug, and stays if what it turns
+off isn't proven with two real PCs yet. The way the game plays stays the same. Older entries here and in `PROGRESS.md` still name things that are gone:
+
+- Switches (their default is now the only behaviour): `-e33mirrorrelease`, `-e33locomotioninbattle`, `-e33zonefix`, `-e33setupdraws`, `-e33defeatsync`,
+  `-e33defeatabandon`, `-e33waitparry`, `-e33inputguard`, `-e33lockinput`, `-e33draws`, `-e33actiondelay`, `-e33menumap`, `-e33climblook`.
+- Logs: `rng_trace` and `rng_trace_hero` (nearly half of a fight's log; what D39 looked for is the engine's own `rand()`, which is set since then),
+  `coop_random_object_pick` (never seen once), `coop_pe_trace`, `coop_imc_change`, `coop_defense_ui_state`, `coop_enemy_turn_inputs`, `coop_free_aim_inputs`,
+  `coop_hero_components`, `coop_mount_functions`, `ui_version_diag`, `coop_merchant_focus_diag`. The key presses for parry, dodge and shots are still logged.
+- Tests: `walk-test.ps1`, `team-menu.ps1`, `own-heroes.ps1 -Moves`, the scenarios `p6_panel*`, `p8_esquie_diag_host`, `p8_esquie_fly_host` and the "before" runs of the
+  switches above.
+
+Searches: a status class is taken from a living status, else by its path, and only as a last resort by a search through every object. The hook on every
+script call (`gpe_process_event`) looks at the function's name first.
+
+**Look again if**: a parry or a shot from a controller doesn't arrive. The removed input logs told which input context took the button; `game::top_context_for_key`
+still does.

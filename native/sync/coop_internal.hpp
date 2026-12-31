@@ -225,8 +225,6 @@ struct Battle {
     std::map<uint32_t, std::string> stream_names;
     std::map<uint32_t, std::map<uint64_t, double>> local_draws;
     std::map<uint32_t, std::map<uint64_t, double>> host_draws;
-    int traced_draws = 0;
-    int traced_hero_draws = 0;                             // diagnostic D39 : tirages tracés pendant les tours des héros (hors budget)
     int hit_target_logs = 0;                               // diagnostic D39 : coups de héros sur un ennemi journalisés
     int enemy_hit_logs = 0;                                // diagnostic : coups reçus par les héros journalisés (coop_enemy_hit)
     std::set<std::string> ai_classes;                      // classes d'ennemis dont PerformActionByAI est accroché
@@ -280,7 +278,6 @@ struct SetupDraws {
     uint64_t seed = 0;
     std::string source;                                    // d'où vient la graine (journal)
     double opened_at = 0;
-    int traced = 0;
     int natural_logs = 0;
     bool pictos_timeout = false;                           // client : état du tour 1 de l'hôte attendu en vain avant les pictos
     std::map<uint32_t, uint16_t> rank;                     // flux -> rang du prochain tirage
@@ -382,9 +379,7 @@ struct State {
     bool menu_wait_logged = false;   // combat de l'hôte en attente : menu du jeu ouvert ici
     double menu_wait_next_log = 0;
     double menu_widget_since = -1;
-    double fa_diag_at = -1;                                // diagnostic : contextes 0,5 s après le début d'une visée libre d'ici
     bool enemy_turn = false;                               // tour en cours : un ennemi (tous les rôles)
-    int imc_logs = 0;                                      // diagnostic : contextes d'entrée au début des tours ennemis
     int defense_path_logs = 0;                             // diagnostic : appuis de défense (contrôleur, gestionnaire)
     UObject* input_sub = nullptr;                          // EnhancedInputLocalPlayerSubsystem (pris au blocage)
     std::map<UObject*, int> removed_contexts;              // contextes d'entrée retirés pendant le blocage -> priorité
@@ -521,7 +516,6 @@ void open_recorder();
 bool on_game_thread();
 UObject* script_caller(HookCtx& ctx, UFunction** node_out = nullptr);
 bool setup_window();
-void trace_random(HookCtx& ctx, const std::string& fname);
 uint64_t splitmix64(uint64_t x);
 double derived_uniform_seed(uint64_t seed, uint32_t turn, uint32_t key, uint16_t rank);
 double derived_uniform(uint32_t turn, uint32_t key, uint16_t rank);
@@ -548,7 +542,7 @@ void check_start_mech(const proto::StateSync& mine, const proto::StateSync& host
 bool mech_differs(const proto::StateSync& mine, const proto::StateSync& host);
 void offturn_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string& fname);
 std::vector<std::wstring> party_wide(const std::vector<std::string>& v);
-uint8_t default_owner(int index, int spot, const std::string& name);
+uint8_t default_owner(int spot, const std::string& name);
 void begin_turn_common(UObject* actor);
 void align_begin(uint32_t turn, const char* how);
 void host_turn_start(UObject* actor);

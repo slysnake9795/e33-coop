@@ -42,12 +42,11 @@ UObject* input_subsystem();   // sous-système Enhanced Input du joueur local (c
 // An asset the game loads by itself (input contexts), by path. Kept until the next level, since the game may throw it away with the old one; while it
 // isn't there, looked for four times a second at most: each look goes through every object.
 UObject* loaded_asset(const wchar_t* path);
-// Diagnostic : touches d'un contexte d'entrée (« IA_x=Key;… ») ; widgets CommonUI activés ; type d'entrée courant (0 souris/clavier, 1 tactile, 2 manette).
-std::string imc_mappings(UObject* imc, const char* only_key = nullptr);
+// Contextes d'entrée actifs qui lient une touche : tous (« IMC:prio[action],… ») ou celui qui la reçoit (plus haute priorité, "" : aucun).
+// Widgets CommonUI activés. All three go through every object: not for every frame.
 std::string active_contexts_with_key(const char* key);
-std::string top_context_for_key(const char* key);       // contexte actif de plus haute prioritÃ© qui lie cette touche ("" : aucun)   // « IMC:prio[action],… » des contextes actifs (tous) qui lient cette touche
+std::string top_context_for_key(const char* key);
 std::string active_common_widgets();
-int common_input_type();
 bool map_change_in_progress();
 bool in_battle();
 
@@ -154,10 +153,6 @@ bool add_buff(UObject* stats, const std::string& cls, int stacks, int turns, boo
 int find_picto_classes();
 // Same for the game's statuses (BP_BattleBuff_*): reads the asset registry once and notes their paths. Returns their number.
 int find_status_classes();
-// Class of a status whose name contains "part", among those noted. "": none.
-std::string status_class_like(const std::string& part);
-// All plain fields of a status's own classes with their current value, also when it is the default one (same format as buff_fields).
-std::vector<std::pair<std::string, int64_t>> all_buff_fields(UObject* instance);
 // Combattant qui a posé ce bonus (nullptr : inconnu), et son remplacement (stats du nouveau).
 UObject* buff_source(UObject* instance);
 bool set_buff_source(UObject* instance, UObject* stats);

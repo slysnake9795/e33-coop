@@ -629,7 +629,6 @@ function Show-Plan($ev, $turns, $def, $name, $plan) {
         "pictos" {
             & $words @("RewardingMark", "BootyHunter", "EnergyBreak", "SosShell", "HealingMark", "CleansingTint", "Teamwork", "DeathBombPhysical", "ManOfParry" | ForEach-Object { "picto_$_" })
             foreach ($e in @(& $get "tr_pictos")) { & $say ($e.data.given -eq $e.data.wanted) "$("$($e.data.hero)" -replace 'Frey', 'Gustave') wears $($e.data.given) of $($e.data.wanted): $($e.data.classes) $($e.data.failed)" }
-            $c = @(& $get "pi_classes"); & $say ($c -and "$($c[0].data | ConvertTo-Json -Compress)" -notmatch '"\?"') "the mod found the effects in the game's table: $(if ($c) { $c[0].data | ConvertTo-Json -Compress } else { 'never read' })"
             $w = @(& $get "pi_worn"); $n = @($w | ForEach-Object { "$($_.data.pictos)".Split(" ") }).Count; & $say ($n -eq 9) "the mod sees $n of 9 pictos: $(@($w | ForEach-Object { "$(& $who $_.data.hero): $($_.data.pictos)" }) -join '; ')"
             $ap = @(& $get "pi_ap"); $ally = @(& $get "pi_ally_ap")
             foreach ($x in @("RewardingMark", "Rewarding Mark", 1), @("BootyHunter", "Dead Energy II", 3), @("EnergyBreak", "Energising Break", 3)) {

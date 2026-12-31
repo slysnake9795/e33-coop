@@ -513,7 +513,6 @@ void subscribe()
         s.fa_own.active = true;
         s.fa_own.spot = game::spot(cur);
         s.fa_own.t0 = SteadyClock::now();
-        s.fa_diag_at = s.now + 0.5;
         bump("free_aims_published");
         publish(fa_event(proto::FreeAimKind::Start, 0, {}));
     });
@@ -839,13 +838,11 @@ void subscribe()
             // Threads d'animation, chargement… : jamais un tirage de gameplay, et aucun accès au jeu permis ici.
             if (!on_game_thread()) { bump("off_thread_draws"); return; }
             if (s.repairing) { bump("repair_draws_skipped"); return; }
-            trace_random(ctx, fname);
             if (!ctx.RESULT_DECL) return;
             // Avant le tour 1 : mise en place du combat (D30).
             if (!s.battle.active || s.battle.turn == 0) { offturn_draw(ctx, f, kind, fname); return; }
             const std::string stream = gameplay_stream(ctx, fname);
             if (!stream.empty()) replace_draw(ctx, f, kind, stream);
-            else if (!stream.empty()) log().write("coop_draw_natural", JsonObj().add("stream", stream).add("value", natural_value(ctx, kind)), s.battle.turn);
         });
     }
 
@@ -888,17 +885,6 @@ void subscribe()
         });
     }
     hero_skills::subscribe_targets(bus);   // after the draw above, which writes the target too
-    // Diagnostic D39 : seul helper BP du dump qui tire un objet au hasard dans un tableau quelconque (Array_Random sur une
-    // copie sans « Object »). Candidat (peu probable : le ThunderFall du 25/10 frappe deux fois de suite le même ennemi)
-    // pour les rebonds des compétences ; journalisé avec ses appelants, jamais modifié.
-    bus.post(L"/Game/Gameplay/GenericFunctionLibrary.GenericFunctionLibrary_C:GetRandomOtherObjectFromArray", [](HookCtx& ctx, UFunction* f) {
-        if (s.role == Role::Solo || !s.battle.active || !on_game_thread()) return;
-        bump("random_object_picks");
-        if (counter("random_object_picks") > 60) return;
-        UObject* pick = ue::read_out_object(ctx, f, STR("OutItem"));
-        log().write("coop_random_object_pick", JsonObj().add("pick", game::char_class(pick)).add("enemy", cached_enemy_spot(pick))
-                                                   .raw("frames", trace_frames(ctx.TheStack.PreviousFrame(), 5)), s.battle.turn);
-    });
     // Array_Random dans ces fonctions : graine du moteur fixée juste avant.
     bus.pre(fn(game::path::Targeting, L"GetRandomCharacterByBuffCritera"), [](HookCtx&, UFunction*) { seed_engine_random("buff_criteria", -1); });
     bus.pre(fn(game::path::Targeting, L"GetMiddleHero"), [](HookCtx&, UFunction*) { seed_engine_random("middle_hero", -1); });

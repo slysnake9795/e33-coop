@@ -29,8 +29,6 @@ std::vector<duel::Member> team()
     return out;
 }
 
-std::string shown(const std::string& hero) { return hero == "Frey" ? "Gustave" : hero; }   // the game's inner name
-
 // The heroes of this duel as the other side already knows them. nullptr: not known yet.
 const std::vector<std::string>* agreed_heroes(const std::string& encounter, const std::string& picked)
 {
@@ -143,7 +141,7 @@ void duel_hint()
 {
     const uint8_t me = s.role == Role::Host ? 0 : s.my_player_id;
     if (!balance::duo_on()) return;
-    if (const std::string h = duel::hero_of(me, team(), g_chosen); !h.empty()) ui::toast("duel_hint", {shown(h)}, 8.0);
+    if (const std::string h = duel::hero_of(me, team(), g_chosen); !h.empty()) ui::toast("duel_hint", {shown_hero(h)}, 8.0);
 }
 
 void duel_tick()
@@ -162,7 +160,7 @@ void duel_tick()
                 broadcast(proto::DuelHero{me, h});
             }
             shown_at = s.now;
-            ui::toast("duel_hero", {shown(h)}, 8.0);
+            ui::toast("duel_hero", {shown_hero(h)}, 8.0);
         }
     }
     if (!g_request || s.now < g_request_next) return;

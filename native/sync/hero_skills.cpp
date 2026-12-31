@@ -71,6 +71,7 @@ const char* const kDefenseless = "BP_BattleBuff_Defenseless_C";
 const char* const kGreaterDefenseless = "BP_BattleBuff_GreaterDefenseless_C";   // with a picto, as for Shell
 const char* const kRush = "BP_BattleBuff_Speed_C";   // the game's Rush (logs of 2026-12-29)
 const char* const kGreaterRush = "BP_BattleBuff_GreaterSpeed_C";
+const char* const kRegen = "BP_BattleBuff_Regen_C";   // the game's Regen (build 72 logs)
 const char* const kStun = "BP_BattleBuff_Stun_C";
 const char* const kPowerfulStatus = "BP_BattleBuff_Powerful_125_C";   // the game's Powerful (logs of 2026-12-29)
 const char* const kGreaterPowerful = "BP_BattleBuff_GreaterPowerful_C";
@@ -201,6 +202,59 @@ int cards(UObject* stats, const char* cls)
     return n;
 }
 
+bool has(UObject* stats, const char* cls)
+{
+    for (const auto& b : game::buffs(stats)) if (b.cls == cls) return true;
+    return false;
+}
+
+bool burning(UObject* stats) { return has(stats, kBurn); }
+bool has_mark(UObject* stats) { return has(stats, kMarked); }
+bool stunned(UObject* stats) { return has(stats, kStun); }
+
+// From 0 to 1, the same on both PCs: from the fight's seed, the turn, what it is for, and how many times this turn.
+double draw(const char* what, uint16_t n = 0)
+{
+    return coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32(std::string("hero_skills:") + what), n);
+}
+
+int64_t ap_of(UObject* stats) { return std::llround(ue::get_double(stats, STR("CurrentAP"))); }
+
+bool gain_ap(UObject* stats, int amount)   // stops at the hero's maximum
+{
+    ue::Call c(stats, STR("GainAP"));
+    if (c) c.set_int(STR("Amount"), amount).invoke();
+    return static_cast<bool>(c);
+}
+
+bool add_shield(UObject* stats, int amount)
+{
+    ue::Call c(stats, STR("AddShieldPoints"));
+    if (c) c.set_int(STR("Amount"), amount).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+    return static_cast<bool>(c);
+}
+
+bool recover(UObject* stats, double amount, UObject* source)   // stops at the hero's maximum; source: the healer's stats
+{
+    ue::Call c(stats, STR("RecoverHP"));
+    if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), source).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+    return static_cast<bool>(c);
+}
+
+// A new number of stacks by the game's own way, which also updates the number shown. Whether that takes the new number or the difference isn't
+// documented: both are handled, and what is still wrong then is set directly. "how": what it took (new, difference or field), for the log.
+const char* set_stacks(const game::Buff& b, int want)
+{
+    auto now = [&] { return static_cast<int>(ue::get_int(b.instance, STR("StackCount"))); };
+    auto change = [&](int v) { ue::Call c(b.instance, STR("ChangeStackCount")); if (c) c.set_first_int(v), c.invoke(); };
+    change(want);
+    if (now() == want) return "new";
+    if (now() == b.stacks + want) change(-b.stacks);
+    if (now() == want) return "difference";
+    ue::set_int(b.instance, STR("StackCount"), want);
+    return "field";
+}
+
 std::wstring class_path(UObject* o)
 {
     const std::string full = o ? ue::full_name(o->GetClassPrivate()) : std::string();   // "BlueprintGeneratedClass /Game/…"
@@ -215,15 +269,13 @@ std::string shown(UObject* hero) { const std::string n = game::hardcoded_name(he
 void crit_shield()
 {
     const uint16_t n = g.crits++;
-    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:crit_shield"), n);
+    const double u = draw("crit_shield", n);
     UObject* ally = game::find_unit(true, random_ally(team(), g.actor, u));
     UObject* st = game::stats(ally);
-    ue::Call c(st, STR("AddShieldPoints"));
-    if (!ally || !c) { log().write("hs_shield", JsonObj().add("crit", static_cast<int>(n)).add("ok", false).add("why", ally ? "no AddShieldPoints" : "no ally"), turn()); return; }
     const int64_t before = ue::get_int(st, STR("CurrentShieldPoints"), -1);
-    c.set_int(STR("Amount"), 1).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+    const bool ok = ally && add_shield(st, 1);
     log().write("hs_shield", JsonObj().add("crit", static_cast<int>(n)).add("ally", game::char_class(ally)).add("before", before)
-                                 .add("after", ue::get_int(st, STR("CurrentShieldPoints"), -1)).add("ok", true), turn());
+                                 .add("after", ue::get_int(st, STR("CurrentShieldPoints"), -1)).add("ok", ok), turn());
 }
 
 // ---- Overcharge
@@ -315,12 +367,6 @@ void mark_burning()
         if (g.marked.insert(st).second) log().write("hs_mark", JsonObj().add("enemy", game::char_class(ue::component_owner(st))).add("spot", game::spot(ue::component_owner(st))), turn());
 }
 
-bool burning(UObject* stats)
-{
-    for (const auto& b : game::buffs(stats)) if (b.cls == kBurn) return true;
-    return false;
-}
-
 double roll_to_beat(UObject* damages)
 {
     ue::Call c(damages, STR("GetCriticalRollToBeat"));
@@ -330,13 +376,10 @@ double roll_to_beat(UObject* damages)
 void more_crit(UObject* damages, UObject* attacker, double points, const char* event)
 {
     game::ModCall mod;
-    // The game doesn't say whether its extra chance counts from 0 to 1 or to 100: read what it makes of a first value, then set the one that gives these points.
-    const double had = ue::get_double(damages, STR("ExtraCriticalHitChance")), base = roll_to_beat(damages);
-    ue::set_double(damages, STR("ExtraCriticalHitChance"), had + 0.25);
-    const double step = std::abs(roll_to_beat(damages) - base);
-    if (step > 1e-6) ue::set_double(damages, STR("ExtraCriticalHitChance"), had + 0.25 * points / step);
-    log().write(event, JsonObj().add("by", game::char_class(attacker)).add("on", game::spot(ue::component_owner(ue::get_object(damages, STR("TargetCharacter"))))).add("extra_before", had).add("extra", ue::get_double(damages, STR("ExtraCriticalHitChance")))
-                           .add("beat_before", base).add("beat", roll_to_beat(damages)).add("step", step), turn());
+    const double had = ue::get_double(damages, STR("ExtraCriticalHitChance")), before = roll_to_beat(damages);
+    ue::set_double(damages, STR("ExtraCriticalHitChance"), had + points / 100);   // it counts from 0 to 1, the roll itself to 100
+    log().write(event, JsonObj().add("by", game::char_class(attacker)).add("on", game::spot(ue::component_owner(ue::get_object(damages, STR("TargetCharacter")))))
+                           .add("beat_before", before).add("beat", roll_to_beat(damages)), turn());
 }
 
 void before_crit_roll(UObject* damages)
@@ -373,10 +416,9 @@ void give_ap(int amount)
     for (UObject* h : game::players()) {
         if (game::is_dead_fast(h)) continue;
         UObject* st = game::stats(h);
-        auto note = [&](std::string& to) { to += (to.empty() ? "" : " ") + std::to_string(game::spot(h)) + ":" + std::to_string(std::llround(ue::get_double(st, STR("CurrentAP")))); };
+        auto note = [&](std::string& to) { to += (to.empty() ? "" : " ") + std::to_string(game::spot(h)) + ":" + std::to_string(ap_of(st)); };
         note(before);
-        ue::Call c(st, STR("GainAP"));   // stops at the hero's maximum
-        if (c) c.set_int(STR("Amount"), amount).invoke();
+        gain_ap(st, amount);
         note(after);
     }
     log().write(amount == 1 ? "hs_ap" : "hs_full_ap", JsonObj().add("before", before).add("after", after), turn());
@@ -475,16 +517,11 @@ void double_burn(UObject* stats)
     game::ModCall mod;
     const int before = burn_stacks(stats);
     const double damage = burn_damage(stats);
-    for (const auto& b : game::buffs(stats)) {   // each Burn keeps its own length
-        if (b.cls != kBurn || b.stacks <= 0) continue;
-        auto now = [&] { return static_cast<int>(ue::get_int(b.instance, STR("StackCount"))); };
-        auto change = [&](int v) { ue::Call c(b.instance, STR("ChangeStackCount")); if (c) c.set_first_int(v), c.invoke(); };
-        change(2 * b.stacks);   // the game's own way, which also updates the number shown
-        if (now() == 3 * b.stacks) change(-b.stacks);   // it takes the difference, not the new number
-        if (now() != 2 * b.stacks) ue::set_int(b.instance, STR("StackCount"), 2 * b.stacks);
-    }
+    std::string how;
+    for (const auto& b : game::buffs(stats))   // each Burn keeps its own length
+        if (b.cls == kBurn && b.stacks > 0) how = set_stacks(b, 2 * b.stacks);
     const int after = burn_stacks(stats);
-    log().write("hs_burn", JsonObj().add("damage_before", damage).add("damage_after", burn_damage(stats)).add("enemy", game::char_class(ue::component_owner(stats))).add("before", before).add("after", after).add("ok", after == 2 * before), turn());
+    log().write("hs_burn", JsonObj().add("damage_before", damage).add("damage_after", burn_damage(stats)).add("enemy", game::char_class(ue::component_owner(stats))).add("before", before).add("after", after).add("how", how).add("ok", after == 2 * before), turn());
 }
 
 // ---- Earth Rising
@@ -497,25 +534,11 @@ void give_shell(UObject* ally)
 
 void ally_shell()
 {
-    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:shell"), 0);
+    const double u = draw("shell");
     give_shell(game::find_unit(true, random_ally(team(), g.actor, u)));
 }
 
 // ---- Healing Light
-
-// The game's Regen: BP_BattleBuff_Regen_C, from its list of statuses (build 72 logs).
-const std::string& regen_class()
-{
-    static std::string cls;
-    static bool looked = false;
-    if (!looked) {
-        looked = true;
-        game::find_status_classes();
-        cls = game::status_class_like("Regen");
-        log().write("hs_regen_class", JsonObj().add("class", cls), turn());
-    }
-    return cls;
-}
 
 const game::Buff* find(const std::vector<game::Buff>& all, const std::string& cls)
 {
@@ -525,20 +548,18 @@ const game::Buff* find(const std::vector<game::Buff>& all, const std::string& cl
 
 void give_regen(UObject* stats)
 {
-    const std::string& cls = regen_class();
+    game::find_status_classes();
     JsonObj o;
     o.add("unit", game::char_class(ue::component_owner(stats)));
     const auto before = game::buffs(stats);
-    if (const auto* b = cls.empty() ? nullptr : find(before, cls)) {   // starts again, not stronger
+    if (const auto* b = find(before, kRegen)) {   // starts again, not stronger
         if (!b->permanent && b->turns < kRegenTurns) ue::set_int(b->instance, STR("TurnDuration"), kRegenTurns);
         log().write("hs_regen", o.add("had_turns", b->turns).add("ok", true), turn());
         return;
     }
-    std::string err = "class not found", fields;
-    UObject* made = nullptr;
-    const bool ok = !cls.empty() && game::add_buff(stats, cls, 1, kRegenTurns, false, err, game::stats(game::find_unit(true, g.actor)), &made);
-    if (made) for (const auto& [name, v] : game::all_buff_fields(made)) fields += (fields.empty() ? "" : " ") + name + "=" + std::to_string(v);
-    log().write("hs_regen", o.add("turns", kRegenTurns).add("ok", ok).add("err", ok ? std::string() : err).add("fields", fields), turn());
+    std::string err;
+    const bool ok = game::add_buff(stats, kRegen, 1, kRegenTurns, false, err, game::stats(game::find_unit(true, g.actor)));
+    log().write("hs_regen", o.add("turns", kRegenTurns).add("ok", ok).add("err", err), turn());
 }
 
 std::map<UObject*, double> g_hp;   // health before a heal
@@ -551,9 +572,8 @@ void after_heal(UObject* stats, double amount, int64_t reason)
     UObject* hero = ue::component_owner(stats);
     if (!hero || !game::is_player(hero)) return;
     const double now = ue::get_double(stats, STR("CurrentHP"));
-    if (const std::string& cls = regen_class(); !cls.empty())
-        if (const auto all = game::buffs(stats); const auto* b = find(all, cls))
-            log().write("hs_regen_heal", JsonObj().add("unit", game::char_class(hero)).add("amount", amount).add("reason", reason).add("before", g_hp[stats]).add("after", now)
+    if (const auto all = game::buffs(stats); const auto* b = find(all, kRegen))
+        log().write("hs_regen_heal", JsonObj().add("unit", game::char_class(hero)).add("amount", amount).add("reason", reason).add("before", g_hp[stats]).add("after", now)
                                              .add("max", game::max_hp(hero)).add("turns", b->turns), turn());
     if (!g.sharing && game::spot(hero) == g.actor) {
         if (g.skill == kRecovery) ally_regen();
@@ -571,7 +591,7 @@ void ally_regen()
 {
     if (g.healed) return;
     g.healed = true;
-    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:regen"), 0);
+    const double u = draw("regen");
     UObject* ally = game::find_unit(true, random_ally(team(), g.actor, u));
     if (!ally) { log().write("hs_regen", JsonObj().add("ok", false).add("err", "no ally"), turn()); return; }
     game::ModCall mod;
@@ -589,37 +609,29 @@ void heal_others(double share, const char* why)
         if (game::is_dead_fast(h) || game::spot(h) == g.actor) continue;
         UObject* st = game::stats(h);
         const double max = game::max_hp(h), before = ue::get_double(st, STR("CurrentHP")), amount = share * max;
-        ue::Call c(st, STR("RecoverHP"));   // stops at the hero's maximum
-        if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), gustave).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+        const bool ok = recover(st, amount, gustave);
         const double after = ue::get_double(st, STR("CurrentHP"));
         log().write("hs_team_heal", JsonObj().add("ally", game::char_class(h)).add("spot", game::spot(h)).add("amount", amount).add("before", before).add("after", after).add("max", max).add("why", why)
-                                         .add("ok", c && after >= std::min(max, before + amount) - 1), turn());
+                                         .add("ok", ok && after >= std::min(max, before + amount) - 1), turn());
     }
     g.sharing = false;
 }
 
 // ---- Marking Shot, Strike Storm
 
-bool has_mark(UObject* stats)
-{
-    for (const auto& b : game::buffs(stats)) if (b.cls == kMarked) return true;
-    return false;
-}
-
 void one_ap(UObject* hero, const char* event)
 {
     UObject* st = game::stats(hero);
-    ue::Call c(st, STR("GainAP"));
-    if (!hero || !c) { log().write(event, JsonObj().add("ok", false).add("err", hero ? "no GainAP" : "no ally"), turn()); return; }
-    const int64_t before = std::llround(ue::get_double(st, STR("CurrentAP")));
-    c.set_int(STR("Amount"), 1).invoke();
-    log().write(event, JsonObj().add("ally", game::char_class(hero)).add("spot", game::spot(hero)).add("before", before).add("after", static_cast<int64_t>(std::llround(ue::get_double(st, STR("CurrentAP"))))).add("ok", true), turn());
+    if (!hero) { log().write(event, JsonObj().add("ok", false).add("err", "no ally"), turn()); return; }
+    const int64_t before = ap_of(st);
+    const bool ok = gain_ap(st, 1);
+    log().write(event, JsonObj().add("ally", game::char_class(hero)).add("spot", game::spot(hero)).add("before", before).add("after", ap_of(st)).add("ok", ok), turn());
 }
 
 void crit_ap()
 {
     const uint16_t n = g.crits++;
-    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:crit_ap"), n);
+    const double u = draw("crit_ap", n);
     one_ap(game::find_unit(true, random_ally(team(), g.actor, u)), "hs_crit_ap");
 }
 
@@ -677,12 +689,6 @@ void rebirth_gift()
 
 // ---- Mayhem
 
-bool stunned(UObject* stats)
-{
-    for (const auto& b : game::buffs(stats)) if (b.cls == kStun) return true;
-    return false;
-}
-
 void give_stun(UObject* e)
 {
     if (!e || game::is_dead_fast(e)) return;
@@ -718,12 +724,10 @@ void mayhem_burn(UObject* stats)
     game::ModCall mod;
     game::find_status_classes();
     const int before = burn_stacks(stats);
-    std::string err, fields;
-    UObject* made = nullptr;
-    game::add_buff(stats, kBurn, kMayhemBurn, kMayhemBurnTurns, false, err, game::stats(game::find_unit(true, g.actor)), &made, true);   // one status with 100 stacks, not 100 statuses
-    if (made) for (const auto& [name, v] : game::all_buff_fields(made)) fields += (fields.empty() ? "" : " ") + name + "=" + std::to_string(v);
+    std::string err;
+    game::add_buff(stats, kBurn, kMayhemBurn, kMayhemBurnTurns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, true);   // one status with 100 stacks, not 100 statuses
     const int after = burn_stacks(stats);   // the picto that doubles Burn may add more
-    log().write("hs_mayhem_burn", JsonObj().add("damage_after", burn_damage(stats)).add("enemy", game::char_class(enemy)).add("before", before).add("after", after).add("ok", after >= before + kMayhemBurn).add("err", err).add("fields", fields), turn());
+    log().write("hs_mayhem_burn", JsonObj().add("damage_after", burn_damage(stats)).add("enemy", game::char_class(enemy)).add("before", before).add("after", after).add("ok", after >= before + kMayhemBurn).add("err", err), turn());
 }
 
 void mayhem_damage(UObject* builder, int to, double times)
@@ -741,7 +745,7 @@ void mayhem_damage(UObject* builder, int to, double times)
 
 void mayhem_lightning()
 {
-    g.hits = mayhem_hits(coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:mayhem"), 0));
+    g.hits = mayhem_hits(draw("mayhem"));
     game::ModCall mod;
     give_ap(99);
 }
@@ -798,8 +802,7 @@ void mayhem_earth()
         const int amount = lune ? kMayhemOwnShields : kMayhemAllyShields;
         UObject* st = game::stats(h);
         const int64_t before = ue::get_int(st, STR("CurrentShieldPoints"), -1);
-        ue::Call c(st, STR("AddShieldPoints"));
-        if (c) c.set_int(STR("Amount"), amount).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+        add_shield(st, amount);
         const int64_t after = ue::get_int(st, STR("CurrentShieldPoints"), -1);
         log().write("hs_mayhem_shield", JsonObj().add("hero", game::char_class(h)).add("before", before).add("after", after).add("ok", after == before + amount), turn());
         if (!lune) give_shell(h);
@@ -821,9 +824,7 @@ void mayhem_light()
             if (c) c.set_double(STR("HP Amount"), max).set_object(STR("SourceCharacter"), lune).invoke();
             g.raised.insert(game::spot(h));   // the game may do it a moment later: looked at when the next turn starts
         } else if (before < max) {
-            ue::Call c(st, STR("RecoverHP"));
-            found = static_cast<bool>(c);
-            if (c) c.set_double(STR("RecoveryAmount"), max - before).set_object(STR("SourceCharacter"), lune).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+            found = recover(st, max - before, lune);
         } else found = true;
         const double after = ue::get_double(st, STR("CurrentHP"));
         log().write("hs_mayhem_heal", JsonObj().add("hero", game::char_class(h)).add("was_down", down).add("down", game::is_dead_fast(h)).add("before", before).add("after", after).add("max", max)
@@ -893,8 +894,7 @@ void add_shields(UObject* hero, int amount, const char* event)
     game::ModCall mod;
     UObject* st = game::stats(hero);
     const int64_t before = ue::get_int(st, STR("CurrentShieldPoints"), -1);
-    ue::Call c(st, STR("AddShieldPoints"));
-    if (c) c.set_int(STR("Amount"), amount).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+    add_shield(st, amount);
     const int64_t after = ue::get_int(st, STR("CurrentShieldPoints"), -1);
     log().write(event, JsonObj().add("hero", game::char_class(hero)).add("spot", game::spot(hero)).add("before", before).add("after", after).add("ok", hero && after == before + amount), turn());
 }
@@ -938,11 +938,10 @@ void ally_heal(UObject* ally, UObject* by, double share, const char* event)
         game::ModCall mod;
         UObject* st = game::stats(ally);
         const double max = game::max_hp(ally), before = ue::get_double(st, STR("CurrentHP")), amount = share * max;
-        ue::Call c(st, STR("RecoverHP"));
-        if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), game::stats(by)).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+        const bool ok = recover(st, amount, game::stats(by));
         const double after = ue::get_double(st, STR("CurrentHP"));
         log().write(event, JsonObj().add("ally", game::char_class(ally)).add("spot", game::spot(ally)).add("amount", amount).add("before", before).add("after", after).add("max", max)
-                                         .add("ok", c && after >= std::min(max, before + amount) - 1), turn());
+                                         .add("ok", ok && after >= std::min(max, before + amount) - 1), turn());
     }
     g.sharing = was;
 }
@@ -977,7 +976,7 @@ void maelle_counters(UObject* hero)
 {
     if (g.countered || g.parried == 0 || g.parry_stance != Defensive) return;
     g.countered = true;
-    const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:counter_shield"), 0);
+    const double u = draw("counter_shield");
     if (UObject* ally = game::find_unit(true, random_ally(team(), game::spot(hero), u))) add_shields(ally, 1, "hs_counter_shield");
 }
 
@@ -1042,7 +1041,7 @@ void maelle_hit(UObject* stats, UObject* hero)
         g.on_fire = false;   // once
         std::vector<Hero> others;
         for (UObject* e : game::enemies()) others.push_back({game::spot(e), 0, !game::is_dead_fast(e), 0});
-        const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:spark"), 0);
+        const double u = draw("spark");
         const int to = random_ally(others, game::spot(ue::component_owner(stats)), u);
         if (to >= 0) add_burn(game::stats(game::find_unit(false, to)), kSparkBurn, kSparkBurnTurns, hero, "hs_spark_burn");
     }
@@ -1055,13 +1054,12 @@ void maelle_turn_end()
     if (!hero || !is(hero, "Maelle")) return;
     if (g.skill == kSwiftStride && g.ally_fire) {
         const int missing = kSwiftStrideAp - g.regained;
-        const int64_t before = std::llround(ue::get_double(st, STR("CurrentAP")));
+        const int64_t before = ap_of(st);
         if (missing > 0) {
             game::ModCall mod;
-            ue::Call c(st, STR("GainAP"));
-            if (c) c.set_int(STR("Amount"), missing).invoke();
+            gain_ap(st, missing);
         }
-        log().write("hs_swift_ap", JsonObj().add("game_gave", g.regained).add("before", before).add("after", static_cast<int64_t>(std::llround(ue::get_double(st, STR("CurrentAP"))))), turn());
+        log().write("hs_swift_ap", JsonObj().add("game_gave", g.regained).add("before", before).add("after", ap_of(st)), turn());
     }
     if (g.skill == kGuardUp) {
         for (UObject* h : game::players()) if (!game::is_dead_fast(h)) give_shell(h);
@@ -1092,8 +1090,6 @@ void maelle_turn_end()
         g.sure_break = nullptr;
     }
 }
-
-// ----
 
 // ---- Sciel
 
@@ -1148,19 +1144,16 @@ int plant(UObject* stats, int n, const char* why)
 bool pop_one(UObject* stats)
 {
     const int before = cards(stats, kForetell);
+    std::string how;
     for (const auto& b : game::buffs(stats)) {
         if (b.cls != kForetell) continue;
         game::ModCall mod;
-        if (b.stacks > 1) {
-            auto now = [&] { return static_cast<int>(ue::get_int(b.instance, STR("StackCount"))); };
-            ue::Call c(b.instance, STR("ChangeStackCount"));   // the game's own way, which also updates the number shown
-            if (c) c.set_first_int(b.stacks - 1), c.invoke();
-            if (now() != b.stacks - 1) ue::set_int(b.instance, STR("StackCount"), b.stacks - 1);
-        } else game::remove_buff(stats, b.instance);
+        if (b.stacks > 1) how = set_stacks(b, b.stacks - 1);
+        else { game::remove_buff(stats, b.instance); how = "removed"; }
         break;
     }
     const int after = cards(stats, kForetell);
-    log().write("hs_foretell_used", JsonObj().add("spot", game::spot(ue::component_owner(stats))).add("before", before).add("after", after).add("ok", after == before - 1), turn());
+    log().write("hs_foretell_used", JsonObj().add("spot", game::spot(ue::component_owner(stats))).add("before", before).add("after", after).add("how", how).add("ok", after == before - 1), turn());
     return after < before;
 }
 
@@ -1196,8 +1189,7 @@ void omen_heal(UObject* hero, int planted)
         game::ModCall mod;
         UObject* st = game::stats(hero);
         const double max = game::max_hp(hero), before = ue::get_double(st, STR("CurrentHP")), amount = kOmenHeal * planted * max;
-        ue::Call c(st, STR("RecoverHP"));
-        if (c) c.set_double(STR("RecoveryAmount"), amount).set_object(STR("SourceCharacter"), game::stats(sciel())).set_bool(STR("PlayVFX"), true).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
+        recover(st, amount, game::stats(sciel()));
         log().write("hs_omen_heal", JsonObj().add("hero", game::char_class(hero)).add("spot", game::spot(hero)).add("amount", amount).add("before", before).add("after", ue::get_double(st, STR("CurrentHP"))).add("max", max), turn());
     }
     g.sharing = was;
@@ -1251,7 +1243,7 @@ void fury_for_two(UObject* she)
             if (g.had[st].count(b.cls) || b.cls.find("Foretell") != std::string::npos || b.cls.find("_Stance_") != std::string::npos || b.permanent || game::is_helper_buff(b)) continue;
             auto others = team();
             for (auto& o : others) if (o.spot == game::spot(h)) o.alive = false;
-            const double u = coop::detail::derived_uniform_seed(coop::s.battle.rng_seed, turn(), coop::detail::fnv32("hero_skills:fury"), 0);
+            const double u = draw("fury");
             UObject* ally = game::find_unit(true, random_ally(others, g.actor, u));
             std::string err = "no ally";
             game::ModCall mod;
