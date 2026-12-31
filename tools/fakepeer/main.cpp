@@ -300,8 +300,8 @@ struct Copycat {
         at = now;
         lag = std::max(lag, behind);
         const proto::PilotState& to = way.back().second;
-        auto near = [&](const proto::PilotState& p) { return std::hypot(p.x - to.x, p.y - to.y) < 170 && std::fabs(p.z - to.z) < 200; };
-        if (idle(to) && idle(way.front().second) && std::all_of(way.begin(), way.end(), [&](const auto& w) { return w.second.move == 1 && near(w.second); })) {
+        auto close = [&](const proto::PilotState& p) { return std::hypot(p.x - to.x, p.y - to.y) < 170 && std::fabs(p.z - to.z) < 200; };
+        if (idle(to) && idle(way.front().second) && std::all_of(way.begin(), way.end(), [&](const auto& w) { return w.second.move == 1 && close(w.second); })) {
             lag += step;
             proto::PilotState st = way.front().second;
             if (std::hypot(st.x - to.x, st.y - to.y) < 110) { const double r = to.yaw / 57.29578; st.x = to.x - 140 * std::sin(r); st.y = to.y + 140 * std::cos(r); st.yaw = to.yaw; }
