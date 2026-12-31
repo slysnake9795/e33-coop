@@ -357,7 +357,8 @@ struct PauseState { uint8_t player = 0; bool paused = false; bool in_battle = fa
 // --- Robustesse (v6, phase 5) -----------------------------------------------------------------
 // Hôte -> clients : propriétaires des héros du combat en cours, après une déconnexion (l'hôte reprend les héros du
 // joueur parti) ou une réattribution.
-struct Owners { uint32_t battle_id = 0; std::vector<SpotOwner> owners; };
+// from_turn: they count from that turn of the fight on (F5 in a fight, a hero who joined it); 0: at once.
+struct Owners { uint32_t battle_id = 0; std::vector<SpotOwner> owners; uint32_t from_turn = 0; };
 // Client -> hôte : ce combat a commencé ici (premier tour). L'hôte attend tout le monde avant de jouer son premier tour.
 struct BattleReady { uint32_t battle_id = 0; uint8_t player = 0; };
 // Hôte -> clients : joueurs de la session (indicateurs « tour de X », « pause demandée par X »).

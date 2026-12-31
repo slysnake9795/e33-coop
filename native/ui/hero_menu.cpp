@@ -40,17 +40,23 @@ UObject* g_card = nullptr;        // a card of the game, used only to hold our p
 UObject* g_panel = nullptr;       // our border, its content is replaced when something changes
 std::string g_sig;
 
-struct Row { std::string hero, who; uint8_t player = 0; bool reserve = false; };
+struct Row { std::string hero, who; uint8_t player = 0; bool reserve = false, later = false; };
+bool g_fight = false, g_held = false;   // opened in a fight; the hero was made to stand still
 
 bool host() { return coop::role() == coop::Role::Host; }
 
 std::vector<Row> rows()
 {
     std::vector<Row> out;
+    auto who = [](uint8_t p) { return p == coop::my_player() ? ui::text("coop_you", {coop::name_of(p)}) : coop::name_of(p); };
+    if (coop::in_fight()) {   // those in the fight, and nobody else
+        for (auto& h : coop::fight_heroes()) out.push_back({h.name, who(h.player), h.player, false, h.from_next_turn});
+        return out;
+    }
     const auto party = game::party_names();
     auto add = [&](const std::string& h, bool reserve) {
         const uint8_t p = coop::hero_owner(h);
-        out.push_back({h, p == coop::my_player() ? ui::text("coop_you", {coop::name_of(p)}) : coop::name_of(p), p, reserve});
+        out.push_back({h, who(p), p, reserve});
     };
     for (auto& h : party) add(h, false);
     for (auto& h : game::character_names()) if (std::find(party.begin(), party.end(), h) == party.end()) add(h, true);
@@ -59,8 +65,9 @@ std::vector<Row> rows()
 
 bool possible()
 {
-    return coop::active() && game::controller() && !game::in_battle() && !game::map_change_in_progress() && game::explore_pawn() && !builds::menu_open()
-           && !game::pause_menu_visible() && !game::in_dialogue() && !game::playing_cinematic();
+    if (!coop::active() || !game::controller() || game::map_change_in_progress() || builds::menu_open() || game::pause_menu_visible()) return false;
+    if (game::in_battle()) return coop::in_fight();
+    return game::explore_pawn() && !game::in_dialogue() && !game::playing_cinematic();
 }
 
 // The hero stands still while the arrow keys choose here. The game counts these calls, so each "on" gets exactly one "off".
@@ -110,7 +117,7 @@ void show()
             if (std::none_of(all.begin(), all.end(), [&](const Row& r) { return !r.reserve && r.player == id; }))
                 none += (none.empty() ? "" : " ") + ui::text("heroes_none", {name});
     std::string sig = sub + "|" + none + "|" + std::to_string(choose ? g_row : -1);
-    for (auto& r : all) sig += "|" + r.hero + "=" + r.who + (r.reserve ? "*" : "");
+    for (auto& r : all) sig += "|" + r.hero + "=" + r.who + (r.reserve ? "*" : "") + (r.later ? ">" : "");
     if (g_card) call_floats(g_card, L"SetRenderOpacity", L"InOpacity", {1.f});   // the card's own fade
     if (sig == g_sig) return;
     g_sig = sig;
@@ -128,7 +135,7 @@ void show()
     for (size_t i = 0; i < all.size(); ++i) {
         const Row& r = all[i];
         const std::string name = coop::hero_label(r.hero);
-        add_row(outer, vb, font, r.reserve ? ui::text("heroes_reserve", {name}) : name, r.who, r.reserve ? kDim : kInk, player_col(r.player), true,
+        add_row(outer, vb, font, r.reserve ? ui::text("heroes_reserve", {name}) : name, r.later ? ui::text("heroes_next_turn", {r.who}) : r.who, r.reserve ? kDim : kInk, player_col(r.player), true,
                 choose && static_cast<int>(i) == g_row, 24);
     }
     if (!none.empty()) add_vb(vb, text(outer, none, player_col(2), 16, font), 14, 0);
@@ -143,9 +150,10 @@ void close(const char* why)
     if (!g_open) return;
     g_open = false;
     if (g_pc && g_pc == game::controller()) {   // otherwise the world is gone, and the widgets with it
-        hold_hero(false);
+        if (g_held) hold_hero(false);
         if (g_card) remove_widget(g_card);
     }
+    g_held = false;
     g_card = g_panel = g_pc = nullptr;
     g_sig.clear();
     ui::clear_status("heroes");
@@ -160,7 +168,9 @@ bool open_it()
     g_row = 0;
     g_failed = !build_holder();
     if (g_failed) ++g_counts["build_errors"];
-    hold_hero(true);
+    g_fight = game::in_battle();
+    g_held = !g_fight;
+    if (g_held) hold_hero(true);
     ++g_counts["opened"];
     log().write("hero_menu", JsonObj().add("open", true).add("host", host()).add("panel", !g_failed));
     show();
@@ -187,6 +197,7 @@ bool key(const std::string& k)
 } // namespace
 
 bool open() { return g_open; }
+bool press(const std::string& k) { return key(k); }
 
 void tick(double dt)
 {
@@ -206,7 +217,7 @@ void tick(double dt)
     if (g_pc != game::controller()) { close("world"); return; }
     if (g_now < g_next) return;
     g_next = g_now + 0.25;
-    if (!possible()) { close("fight, menu or scene"); return; }
+    if (!possible() || g_fight != game::in_battle()) { close("fight, menu or scene"); return; }
     show();
 }
 

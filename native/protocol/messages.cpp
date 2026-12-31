@@ -214,6 +214,7 @@ void encode_payload(const Message& m, wire::Writer& w)
             w.u32(x.battle_id);
             w.u16(static_cast<uint16_t>(x.owners.size()));
             for (auto& o : x.owners) { w.u8(o.spot); w.str(o.character); w.u8(o.player_id); }
+            w.u32(x.from_turn);
         } else if constexpr (std::is_same_v<T, BattleReady>) {
             w.u32(x.battle_id); w.u8(x.player);
         } else if constexpr (std::is_same_v<T, Roster>) {
@@ -503,6 +504,7 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
             if (o.player_id > 3) r.fail();
             x.owners.push_back(o);
         }
+        x.from_turn = r.u32();
         return finish(x);
     }
     case MsgType::BattleReady: { BattleReady x; x.battle_id = r.u32(); x.player = r.u8(); if (x.player > 3) r.fail(); return finish(x); }
@@ -829,7 +831,7 @@ std::string to_json(const Message& m)
         else if constexpr (std::is_same_v<T, Owners>) {
             std::string ow = "[";
             for (size_t i = 0; i < x.owners.size(); ++i) { if (i) ow += ","; ow += JsonObj().add("spot", static_cast<int>(x.owners[i].spot)).add("char", x.owners[i].character).add("player", static_cast<int>(x.owners[i].player_id)).str(); }
-            o.add("battle", x.battle_id).raw("owners", ow + "]");
+            o.add("battle", x.battle_id).raw("owners", ow + "]").add("from_turn", x.from_turn);
         } else if constexpr (std::is_same_v<T, BattleReady>) { o.add("battle", x.battle_id).add("player", static_cast<int>(x.player)); }
         else if constexpr (std::is_same_v<T, Roster>) {
             std::string ps = "[";

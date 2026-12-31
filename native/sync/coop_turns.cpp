@@ -25,6 +25,11 @@ uint8_t default_owner(int spot, const std::string& name)
 void begin_turn_common(UObject* actor)
 {
     ++s.battle.turn;
+    for (auto it = s.battle.next_owner.begin(); it != s.battle.next_owner.end();) {   // F5 in the fight, a hero who joined it
+        if (it->second.first > s.battle.turn) { ++it; continue; }
+        s.battle.owner_by_spot[it->first] = it->second.second;
+        it = s.battle.next_owner.erase(it);
+    }
     s.battle.turn_actor = actor_unit(actor);
     // Fins d'action (D36) et états hachés des tours passés : bornés (quelques tours suffisent).
     {
@@ -48,7 +53,9 @@ void begin_turn_common(UObject* actor)
     // alive : les cibles au hasard sont tirées parmi les héros vivants d'ici, donc un mort d'un seul côté change la cible.
     std::string alive;
     for (UObject* h : game::players()) if (!game::is_dead_fast(h)) alive += (alive.empty() ? "" : ",") + std::to_string(game::spot(h));
-    log().write("coop_turn_begin", JsonObj().add("battle", s.battle.id).add("actor_kind", static_cast<int>(s.battle.turn_actor.kind))
+    std::string owners;
+    for (auto& [spot, player] : s.battle.owner_by_spot) owners += (owners.empty() ? "" : ",") + std::to_string(spot) + "=" + std::to_string(player);
+    log().write("coop_turn_begin", JsonObj().add("owners", owners).add("battle", s.battle.id).add("actor_kind", static_cast<int>(s.battle.turn_actor.kind))
                                        .add("actor_spot", static_cast<int>(s.battle.turn_actor.spot)).add("actor", game::char_class(actor))
                                        .raw("alive", "[" + alive + "]"), s.battle.turn);
     trace_enemy_state();
@@ -90,6 +97,11 @@ void host_turn_start(UObject* actor)
                     if (!in_battle.empty() && !prefix && in_battle.size() < bs.party.size()) {   // préfixe (réserve en plus) : équipe gardée telle quelle
                         log().write("coop_battle_party_subset", JsonObj().add("party", static_cast<int64_t>(bs.party.size())).add("in_battle", static_cast<int64_t>(in_battle.size())));
                         bs.party = in_battle;
+                    } else if (std::any_of(in_battle.begin(), in_battle.end(), [&](const std::string& h) { return std::find(bs.party.begin(), bs.party.end(), h) == bs.party.end(); })) {
+                        // Somebody fights who isn't in the team yet (Lune, first met in a fight): the other PC needs that hero too.
+                        const auto own = game::battle_party();
+                        log().write("coop_battle_party_more", JsonObj().add("party", static_cast<int64_t>(bs.party.size())).add("in_battle", static_cast<int64_t>(in_battle.size())).add("own_list", static_cast<int64_t>(own.size())));
+                        bs.party = own.size() >= in_battle.size() ? own : in_battle;
                     }
                 }
                 bump("world_battles");
@@ -115,12 +127,12 @@ void host_turn_start(UObject* actor)
         bs.balance = balance::mine();
         auto ps = game::players();
         std::sort(ps.begin(), ps.end(), [](UObject* x, UObject* y) { return game::spot(x) < game::spot(y); });
-        for (size_t i = 0; i < ps.size(); ++i) {
-            const int spot = game::spot(ps[i]);
-            const uint8_t owner = default_owner(spot, game::hardcoded_name(ps[i]));
-            b.owner_by_spot[spot] = owner;
-            bs.owners.push_back({static_cast<uint8_t>(spot), game::char_class(ps[i]), owner});
-        }
+        const auto team = game::party_names();
+        for (bool known : {true, false})   // first the team, then who is new
+            for (UObject* p : ps)
+                if (const std::string n = game::hardcoded_name(p); (std::find(team.begin(), team.end(), n) != team.end()) == known)
+                    b.owner_by_spot[game::spot(p)] = fight_owner(game::spot(p), n, b.owner_by_spot);
+        for (UObject* p : ps) bs.owners.push_back({static_cast<uint8_t>(game::spot(p)), game::char_class(p), b.owner_by_spot[game::spot(p)]});
         // Démarrage coordonné : personne ne commence un combat avant les autres. Les clients de la partie lancent le même
         // combat dès qu'ils peuvent (BattleStart) ; ce premier tour attend, jeu en pause, qu'ils y soient tous (BattleReady).
         for (auto& p : s.peers) if (in_game(p)) b.hold = true;
@@ -137,6 +149,15 @@ void host_turn_start(UObject* actor)
             if (!d.draws.empty()) broadcast(d);
         }
         log().write("coop_battle_inventory", JsonObj().raw("inventory", game::battle_inventory_json()));
+    }
+    else if (b.turn > 0) {   // a hero who came into the fight since the last turn
+        proto::Owners ow{b.id, {}, b.turn + 1};
+        for (UObject* p : game::players())
+            if (const int spot = game::spot(p); !b.owner_by_spot.count(spot) && !b.next_owner.count(spot)) {
+                b.owner_by_spot[spot] = fight_owner(spot, game::hardcoded_name(p), b.owner_by_spot);
+                ow.owners.push_back({static_cast<uint8_t>(spot), game::char_class(p), b.owner_by_spot[spot]});
+            }
+        if (!ow.owners.empty()) { broadcast(ow); log().write("coop_owners", JsonObj().raw("msg", proto::to_json(proto::Message{ow})), b.turn); }
     }
     begin_turn_common(actor);
     b.ots_seq = b.sct_seq;   // alignement des tours ennemis : OnTurnStart de ce tour passé

@@ -187,6 +187,7 @@ struct Battle {
     bool finalized = false;
     bool left = false;                                     // fuite : le dernier tour n'est pas comparable (l'hôte a pu en commencer un de plus)
     std::map<int, uint8_t> owner_by_spot;                  // emplacement de héros -> player_id
+    std::map<int, std::pair<uint32_t, uint8_t>> next_owner;  // spot -> (from that turn on, player): changed in the middle of the fight
     // Actions des héros
     std::map<std::pair<uint32_t, int>, proto::ActionCommand> commands;   // (tour, emplacement) -> commande reçue
     std::map<std::pair<uint32_t, int>, double> command_time;             // réception (s.now)
@@ -544,6 +545,8 @@ bool mech_differs(const proto::StateSync& mine, const proto::StateSync& host);
 void offturn_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string& fname);
 std::vector<std::wstring> party_wide(const std::vector<std::string>& v);
 uint8_t default_owner(int spot, const std::string& name);
+uint8_t fight_owner(int spot, const std::string& name, const std::map<int, uint8_t>& others);   // host: whose a hero of the fight that begins, or who joins it, is
+void set_fight_owners(const proto::Owners& ow);          // now, or from its turn on
 void begin_turn_common(UObject* actor);
 void align_begin(uint32_t turn, const char* how);
 void host_turn_start(UObject* actor);
