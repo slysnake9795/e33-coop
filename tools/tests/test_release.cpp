@@ -96,6 +96,22 @@ static void test_balance()
     CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "SM_Eveque*1").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester"}));
     CHECK((*find(own, "normal", "X", true) == Change{5, 10, 5}) && (*find(own, "boss", "X", true) == Change{15, 10, 10}) && (*find(own, "boss", "X") == Change{25, 15, 15}) && !find(own, "", "X", true) && (*find(own, "normal", "X") == Change{15, 10, 10}));
     CHECK(r.skills && sent.skills && !from_host("boss 1 1 1").skills && !from_host(text(parse("skills off", defaults()))).skills);
+    {   // plates and armor
+        using namespace e33::armor;
+        const Numbers n;
+        auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+        CHECK(r.armor_on && sent.armor_on && sent.plates == r.plates && sent.armor_numbers == r.armor_numbers && !from_host("boss 1 1 1").armor_on && !from_host(text(parse("armor off", defaults()))).armor_on);
+        bad.clear();
+        const Rules o = from_host(text(parse("plates SM_Boss_Eveque = 5\nplates boss 2\nplate = 8, 25, 4\npicto_armor = 80, 1, 50\nplates X 11\nplates X\nplate 1 2\nplate a b c", defaults(), &bad)));
+        CHECK(bad.size() == 4 && plates_for(o.plates, "SM_Boss_Eveque", true) == 5 && plates_for(o.plates, "GO_Goblu", true) == 2 && plates_for(o.plates, "SM_Portier", false) == 0 && o.by_name == defaults().by_name);
+        CHECK((o.armor_numbers == Numbers{8, 25, 4, 80, 1, 50}) && plates_for(r.plates, "SM_Boss_Eveque", true) == 3 && plates_for(r.plates, "GO_Goblu", true) == 0);
+        CHECK(near(plates_let_through(n, 0), 1) && near(plates_let_through(n, 3), 0.715) && near(plates_let_through(n, 10), 0.05) && near(plates_let_through(n, 99), 0.05));
+        CHECK(attack_limit(n, 0, 6357) == -1 && attack_limit(n, 1, 1000) == 200 && attack_limit(n, 10, 1000) == 50 && attack_limit(n, 3, 6357) == 1059);
+        CHECK(picto_armor(n, 0) == 0 && picto_armor(n, 6) == 5 && picto_armor(n, 2361) == 1183);
+        CHECK(near(armor_lets_through(n, 16, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 16, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
+        CHECK(near(without_defense(110, 7) * 110 / 124, 1) && without_defense(0, 7) == 1 && without_defense(110, 0) == 1);
+        CHECK(breaks_plate("UnleashCharge", false) && breaks_plate("Mayhem", true) && !breaks_plate("Mayhem", false) && !breaks_plate("Percee", true) && !breaks_plate("", true));
+    }
     using e33::skills::Skill; using e33::skills::goblu_skill;
     CHECK(goblu_skill({"ReceiveDamage", "PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "JumpAttackActionEvent"}) == Skill::Jumps);
     CHECK(goblu_skill({"ExecuteUbergraph_SEQ_Goblu_2hitCombo_DirectorBP", "BP_jRPG_Enemy_Battle_Goblu_Event_1"}) == Skill::Punches && goblu_skill({"SEQ_Goblu_4HitCombo_DirectorBP_C"}) == Skill::Punches);

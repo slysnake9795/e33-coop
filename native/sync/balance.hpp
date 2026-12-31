@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include "../common/balance.hpp"
 #include "../hooks/hookbus.hpp"
 
 namespace e33::balance {
@@ -15,5 +16,6 @@ bool duo_on();
 // This fight: may bosses' own skills do more (sync/skills.cpp)?
 bool skills_planned();   // changed skills in a fight, or outside one by this PC's own rules: for the texts in the menus
 bool skills_on();
+const Rules& now();      // this fight's rules
 
 } // namespace e33::balance

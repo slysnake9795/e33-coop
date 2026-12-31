@@ -52,6 +52,7 @@
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
+#include "armor.hpp"
 #include "balance.hpp"
 #include "coop_internal.hpp"
 
@@ -1302,6 +1303,7 @@ void stains_spent(UObject* hero)
 } // namespace
 
 bool from_burn(HookCtx& ctx) { return frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
+bool full_stains() { return g.stains_at_start.size() >= 4; }
 int parry_stance_ap(UObject* hero) { return hero && is(hero, "Maelle") && stance_of(hero) == Defensive ? 1 : 0; }
 void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
 void gift_shell(UObject* hero) { give_shell(hero); }
@@ -1332,7 +1334,7 @@ int parry_count(int& spot)
 }
 
 // Not on(): also read and set while the state of the fight is being corrected.
-std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
+static std::vector<std::pair<std::string, int64_t>> skill_fields(UObject* character)
 {
     std::vector<std::pair<std::string, int64_t>> out;
     if (!character || g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) return out;   // nothing yet, or left by an earlier fight
@@ -1359,9 +1361,18 @@ std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
     return out;
 }
 
+std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
+{
+    auto out = skill_fields(character);
+    for (auto& f : armor::shared_fields(character)) out.push_back(std::move(f));
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 void set_shared(UObject* character, const std::vector<std::pair<std::string, int64_t>>& wanted)
 {
     if (!character) return;
+    armor::set_shared(character, wanted);
     if (g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) { g = {}; g.id = coop::s.battle.id; }
     auto value = [&](const char* name) { for (const auto& [n, v] : wanted) if (n == name) return static_cast<int>(v); return 0; };
     const int spot = game::spot(character);

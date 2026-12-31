@@ -1,0 +1,80 @@
+// Armor (Dan's design, December 2026): only the numbers. Heroes wear armor on their pictos, for physical hits; the game's Defense then counts for all
+// other hits. Enemies have plates: each one blocks a share of every hit, and while one is up a single attack can take only a part of their health.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <string>
+#include <string_view>
+
+#include "hero_skills.hpp"
+
+namespace e33::armor {
+
+inline constexpr int kMaxPlates = 10;
+inline constexpr int kPhysical = 1;           // EAttackType
+
+struct Numbers {
+    double plate = 9.5;                       // percent of a hit that each plate blocks: ten block 95
+    double limit_one = 20, limit_ten = 5;     // percent of the health that one attack can take at most, with one plate and with ten
+    double picto_share = 50, picto_flat = 2;  // armor of a picto: this many percent of the Defense it gives, and this much on top. No Defense: no armor
+    double curve = 40;                        // a hit that has this many percent of its power equal to the armor is halved
+};
+inline bool operator==(const Numbers& a, const Numbers& b)
+{
+    return a.plate == b.plate && a.limit_one == b.limit_one && a.limit_ten == b.limit_ten && a.picto_share == b.picto_share && a.picto_flat == b.picto_flat && a.curve == b.curve;
+}
+
+// Share of a hit that gets through.
+inline double plates_let_through(const Numbers& n, int plates)
+{
+    return 1 - std::clamp(n.plate * std::clamp(plates, 0, kMaxPlates) / 100, 0.0, 0.99);
+}
+
+// The most health one attack can take. No plates: no limit (-1).
+inline double attack_limit(const Numbers& n, int plates, double max_hp)
+{
+    if (plates <= 0) return -1;
+    const double at = (std::min(plates, kMaxPlates) - 1) / double(kMaxPlates - 1);
+    return std::max(1.0, std::floor(max_hp * (n.limit_one + (n.limit_ten - n.limit_one) * at) / 100));
+}
+
+inline int picto_armor(const Numbers& n, double defense)
+{
+    return defense > 0 ? static_cast<int>(std::lround(defense * n.picto_share / 100 + n.picto_flat)) : 0;
+}
+
+// Share of a physical hit that gets through. power: the enemy's attack times what its skill makes of it.
+inline double armor_lets_through(const Numbers& n, double armor, double power)
+{
+    if (armor <= 0 || power <= 0) return 1;
+    return 1 - armor / (armor + power * n.curve / 100);
+}
+
+// What the game's Defense lets through (measured, 2026-12-31): attack / (attack + 2 x Defense). The hit is raised by the inverse to take Defense out of it.
+inline double without_defense(double attack, double defense)
+{
+    return attack > 0 && defense > 0 ? (attack + 2 * defense) / attack : 1;
+}
+
+// Skills that say "Can Break" in the game. full_stains: Mayhem only does with 4 Stains.
+inline bool breaks_plate(std::string_view skill, bool full_stains)
+{
+    using namespace hero_skills;
+    if (skill == kMayhem) return full_stains;
+    for (std::string_view s : {kOvercharge, kShatter, kRockslide, std::string_view("SkyBreak"), std::string_view("Revenge"), kPayback, kFleuretFury, std::string_view("FinalPath"),
+                               std::string_view("ShadowDrop"), std::string_view("Doom"), std::string_view("PhantomStars")})
+        if (skill == s) return true;
+    return false;
+}
+
+// How many plates an enemy starts with: by its own name in the game's files, else "boss" or "normal".
+inline int plates_for(const std::map<std::string, int>& rules, const std::string& enemy, bool boss)
+{
+    auto it = rules.find(enemy);
+    if (it == rules.end()) it = rules.find(boss ? "boss" : "normal");
+    return it == rules.end() ? 0 : std::clamp(it->second, 0, kMaxPlates);
+}
+
+} // namespace e33::armor

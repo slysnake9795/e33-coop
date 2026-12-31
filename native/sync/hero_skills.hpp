@@ -23,6 +23,7 @@ void gift_ap(RC::Unreal::UObject* hero, const char* event);
 void gift_shell(RC::Unreal::UObject* hero);
 void gift_powerful(RC::Unreal::UObject* hero);
 void gift_heal(RC::Unreal::UObject* hero, RC::Unreal::UObject* by, double share, const char* event);
+bool full_stains();                     // the skill that runs began with 4 Stains (Mayhem)
 bool from_burn(HookCtx& ctx);           // Burn that takes its damage, not a hit
 
 // What these effects remember about one fighter between turns, for the comparison between the PCs (state.cpp): names that start with "Coop.",

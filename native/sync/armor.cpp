@@ -1,0 +1,332 @@
+// Every hit goes through ReceiveDamageFromObject of the fighter that is hit, heroes and enemies alike. Just before it, the hit's own multiplier
+// (FinalDamageMultiplier) is changed, and put back right after, since the game may use the same object for several hits.
+//  - A hit on an enemy with plates: each plate blocks its share, whatever the kind of hit.
+//  - A physical hit on a hero: the hero's armor, and the game's Defense is taken out of it (its formula is known, see common/armor.hpp). Other hits
+//    are left alone: there Defense works as in the game, as magic defense.
+// The limit per attack needs the finished damage (critical hits, weakness, statuses), so it is applied where the game takes the health (ReduceHP).
+// Damage that skips the multiplier (Burn and the like) gets its plates there too. One attack: everything that hits an enemy within one turn, a counterattack counts on its own.
+// A plate comes off, one per attack, when a hero's skill that can Break lands, or a counterattack.
+// Both PCs work this out from the same hits, so nothing is sent; what the host has at the start of a turn wins (shared_fields).
+#include "armor.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <map>
+#include <set>
+
+#include "../common/armor.hpp"
+#include "../common/jsonlog.hpp"
+#include "../hooks/game.hpp"
+#include "../hooks/log.hpp"
+#include "../hooks/reflect.hpp"
+#include "../hooks/ue.hpp"
+#include "../ui/ui.hpp"
+#include "balance.hpp"
+#include "coop_internal.hpp"
+#include "hero_skills.hpp"
+
+using namespace RC;
+using namespace RC::Unreal;
+
+namespace e33::armor {
+
+namespace {
+
+constexpr int kAttackStat = 3, kDefenseStat = 6;   // E_jRPG_StatType
+constexpr int kPictoPlace = 2;                     // kind of place in what a hero wears
+
+struct Plates { int start = 0, left = 0; };
+struct Attack { int number = -1; bool counter = false; double left = 0; bool broke = false; };   // what one attack may still take from an enemy
+struct Fight {
+    uint64_t id = 0;
+    uint32_t turn = 0;
+    bool looked = false;
+    int number = 0;                     // turns begun, counted here
+    std::map<UObject*, Plates> plates;  // by stats
+    std::map<int, int> armor;           // by the hero's spot
+    std::map<UObject*, Attack> attacks;
+    int actor = -1;                     // spot of the hero whose skill runs
+    std::string skill;
+};
+Fight g;
+
+struct Blow {
+    UObject* target = nullptr;
+    UObject* builder = nullptr;
+    double had = 0, times = 1, hp = 0, allowed = -1;
+    bool enemy = false, physical = false, armored = false, plates_done = false, reduced = false, cut = false;
+    double attack = 0, defense = 0, power = 0;
+    int element = 0, plates = 0;
+};
+std::vector<Blow> g_blows;
+
+uint32_t turn() { return coop::s.battle.turn; }
+const Numbers& numbers() { return balance::now().armor_numbers; }
+
+double stat(UObject* stats, int which)
+{
+    std::vector<std::pair<void*, void*>> pairs;
+    FProperty* value = nullptr;
+    if (!reflect::map_pairs(stats, STR("CharacterCurrentStats"), pairs, nullptr, &value) || !value || value->GetSize() != sizeof(double)) return 0;
+    for (auto& [k, v] : pairs) if (*static_cast<uint8_t*>(k) == which) return *static_cast<double*>(v);
+    return 0;
+}
+
+double item_defense(UObject* item)
+{
+    std::vector<std::pair<void*, void*>> pairs;
+    FProperty* value = nullptr;
+    if (!reflect::map_pairs(item, STR("CurrentStats"), pairs, nullptr, &value) || !value || value->GetSize() != sizeof(double)) return 0;
+    for (auto& [k, v] : pairs) if (*static_cast<uint8_t*>(k) == kDefenseStat) return *static_cast<double*>(v);
+    return 0;
+}
+
+// Once, when the fight begins: what each hero wears.
+void look_at_pictos()
+{
+    const auto items = game::item_instances_by_name();
+    for (UObject* h : game::players()) {
+        const std::string name = game::hardcoded_name(h);
+        uint64_t hash = 0;
+        game::Worn worn;
+        const bool ok = game::character_build(name, hash, nullptr, &worn);
+        int total = 0;
+        std::string from;
+        for (const auto& [place, item] : worn) {
+            if (place.first != kPictoPlace) continue;
+            const auto it = items.find(item);
+            const double defense = it == items.end() ? 0 : item_defense(it->second);
+            const int a = picto_armor(numbers(), defense);
+            total += a;
+            from += (from.empty() ? "" : ", ") + item + " " + std::to_string(std::lround(defense)) + ":" + std::to_string(a) + (it == items.end() ? " not found" : "");
+        }
+        g.armor[game::spot(h)] = total;
+        log().write("armor_hero", JsonObj().add("hero", name).add("spot", game::spot(h)).add("armor", total).add("pictos", from).add("defense", stat(game::stats(h), kDefenseStat)).add("read", ok), turn());
+    }
+}
+
+// This fight's state is there and up to date. Also while the state of the fight is being corrected.
+bool ready()
+{
+    auto& s = coop::s;
+    if (!balance::now().on || !balance::now().armor_on || s.role == coop::Role::Solo || !s.battle.active || s.battle.turn == 0) return false;
+    if (g.id != s.battle.id || s.battle.turn < g.turn) { g = {}; g.id = s.battle.id; g_blows.clear(); }
+    g.turn = s.battle.turn;
+    if (!g.looked) { g.looked = true; look_at_pictos(); }
+    return true;
+}
+bool on() { return ready() && !coop::s.repairing; }
+
+Plates& plates_of(UObject* stats, UObject* enemy)
+{
+    if (auto it = g.plates.find(stats); it != g.plates.end()) return it->second;
+    const std::string name = game::hardcoded_name(enemy);
+    const int n = plates_for(balance::now().plates, name, ue::get_bool(stats, STR("IsBoss")));
+    if (n > 0) log().write("armor_plates", JsonObj().add("enemy", name).add("spot", game::spot(enemy)).add("plates", n).add("max_hp", game::max_hp(enemy)), turn());
+    return g.plates[stats] = {n, n};
+}
+
+bool countering() { return ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack")); }
+
+// The attack that is hitting this enemy now. Its limit is set by the first hit and stays, also when the last plate goes on the way. nullptr: no limit.
+Attack* attack_on(UObject* stats, UObject* enemy)
+{
+    const bool counter = countering();
+    Attack& a = g.attacks[stats];
+    if (a.number != g.number || a.counter != counter) a = {g.number, counter, attack_limit(numbers(), plates_of(stats, enemy).left, game::max_hp(enemy)), false};
+    return a.left < 0 ? nullptr : &a;
+}
+
+void hit_on_enemy(Blow& b, UObject* enemy)
+{
+    const Plates& p = plates_of(b.target, enemy);
+    const Attack* a = attack_on(b.target, enemy);
+    b.enemy = true;
+    b.plates = p.left;
+    b.allowed = a ? a->left : -1;
+    if (p.left > 0 && b.had > 0) { b.times = plates_let_through(numbers(), p.left); b.plates_done = true; }
+}
+
+void hit_on_hero(Blow& b, UObject* hero, UObject* attacker_stats, double straight)
+{
+    if (!attacker_stats || straight != 0 || b.had <= 0) return;
+    UObject* attacker = ue::component_owner(attacker_stats);
+    if (!attacker || game::is_player(attacker) || !b.physical) return;
+    const auto it = g.armor.find(game::spot(hero));
+    b.attack = stat(attacker_stats, kAttackStat);
+    b.defense = stat(b.target, kDefenseStat);
+    b.power = b.attack * b.had * ue::get_double(b.builder, STR("AttackPowerMultiplier"), 1);
+    b.times = without_defense(b.attack, b.defense) * armor_lets_through(numbers(), it == g.armor.end() ? 0 : it->second, b.power);
+    b.armored = true;
+}
+
+void take_plate(UObject* stats, UObject* enemy, UObject* hero, const char* why)
+{
+    Plates& p = plates_of(stats, enemy);
+    if (p.left <= 0) return;
+    --p.left;
+    log().write("armor_plate_broken", JsonObj().add("enemy", game::hardcoded_name(enemy)).add("spot", game::spot(enemy)).add("by", game::hardcoded_name(hero)).add("why", why).add("skill", g.skill).add("left", p.left), turn());
+    if (p.left > 0) ui::toast("plate_broken", {std::to_string(p.left)}, 3.0);
+    else ui::toast("plates_gone", {}, 3.0);
+}
+
+void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
+{
+    UObject* who = ue::component_owner(b.target);
+    UObject* damages = ue::read_out_object(ctx, f, STR("BattleDamages"));
+    auto* out = static_cast<double*>(ue::out_param_address(ctx, f, STR("DamageDealt")));
+    const bool hit = ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false), parried = ue::read_out_bool(ctx, f, STR("ParrySuccess")).value_or(false),
+               dodged = ue::read_out_bool(ctx, f, STR("DodgeSuccess")).value_or(false);
+    const bool landed = hit && !parried && !dodged, shield = damages && ue::get_bool(damages, STR("IsAbsorbedByShield"));
+    if (b.enemy) {
+        const double hp = ue::get_double(b.target, STR("CurrentHP")), lost = b.hp - hp;
+        const auto at = g.attacks.find(b.target);
+        if (b.allowed >= 0 && lost > b.allowed + 1) {   // the way through ReduceHP didn't hold
+            const bool dead = game::is_dead_fast(who) || hp <= 0;
+            if (!dead) ue::set_double(b.target, STR("CurrentHP"), b.hp - b.allowed);
+            log().write("armor_limit_missed", JsonObj().add("lost", lost).add("allowed", b.allowed).add("dead", dead).add("reduced", b.reduced), turn());
+        }
+        if (!b.reduced && b.allowed >= 0 && at != g.attacks.end()) at->second.left = std::max(0.0, b.allowed - std::max(0.0, lost));
+        if (b.cut && damages) {   // the number that is shown
+            game::ModCall mod;
+            ue::Call c(damages, STR("OverrideWithEffectiveDamage"));
+            if (c) c.set_double(STR("FinalDamage"), std::max(0.0, lost)).invoke();
+            if (out && *out > lost) *out = std::max(0.0, lost);
+        }
+        UObject* hero = damages ? ue::component_owner(ue::get_object(damages, STR("SourceCharacter"))) : nullptr;
+        if (landed && !shield && hero && game::is_player(hero) && b.plates > 0 && at != g.attacks.end() && !at->second.broke && !game::is_dead_fast(who) && !hero_skills::from_burn(ctx)) {
+            const char* why = countering() ? "counter" : game::spot(hero) == g.actor && breaks_plate(g.skill, hero_skills::full_stains()) ? "skill" : nullptr;
+            if (why) { at->second.broke = true; take_plate(b.target, who, hero, why); }
+        }
+    }
+    if (!b.enemy && !b.armored && !landed) return;
+    if (b.enemy && b.plates == 0 && b.allowed < 0) return;
+    const int element = damages ? static_cast<int>(ue::get_int(damages, STR("FinalAttackElement"), -1)) : -1;
+    JsonObj o;
+    o.add("on", game::hardcoded_name(who)).add("spot", game::spot(who)).add("enemy", b.enemy).add("skill", b.enemy ? g.skill : std::string()).add("times", b.times).add("mult", b.had)
+     .add("dealt", out && std::isfinite(*out) ? *out : -1.0).add("lost", b.hp - ue::get_double(b.target, STR("CurrentHP"))).add("landed", landed).add("element", b.element).add("final_element", element);
+    if (b.enemy) o.add("plates", b.plates).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
+    else {
+        const auto it = g.armor.find(game::spot(who));
+        o.add("armored", b.armored).add("armor", it == g.armor.end() ? 0 : it->second).add("attack", b.attack).add("defense", b.defense).add("power", b.power)
+         .add("ok", !landed || !damages || (!ue::get_bool(damages, STR("IgnoreTargetDefense")) && (element == kPhysical) == b.armored));   // false: Defense wasn't there to take out, or the kind of hit changed on the way
+    }
+    log().write("armor_hit", o, turn());
+}
+
+} // namespace
+
+std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
+{
+    std::vector<std::pair<std::string, int64_t>> out;
+    if (!character || !ready()) return out;
+    if (game::is_player(character)) {
+        if (const auto it = g.armor.find(game::spot(character)); it != g.armor.end() && it->second) out.emplace_back("Coop.Armor", it->second);
+    } else if (const int n = plates_of(game::stats(character), character).left) out.emplace_back("Coop.Plates", n);
+    return out;
+}
+
+void set_shared(UObject* character, const std::vector<std::pair<std::string, int64_t>>& wanted)
+{
+    if (!character || !ready()) return;
+    auto value = [&](const char* name) { for (const auto& [n, v] : wanted) if (n == name) return static_cast<int>(std::clamp<int64_t>(v, 0, 1000000)); return 0; };
+    if (game::is_player(character)) g.armor[game::spot(character)] = value("Coop.Armor");
+    else {
+        Plates& p = plates_of(game::stats(character), character);
+        p.left = std::min(value("Coop.Plates"), kMaxPlates);
+        p.start = std::max(p.start, p.left);
+    }
+}
+
+void tick()
+{
+    static double next = 0;
+    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (t < next) return;
+    next = t + 0.25;
+    std::string line;
+    if (game::in_battle() && ready()) {
+        auto add = [&line](const std::string& part) { line += (line.empty() ? "" : "   ·   ") + part; };
+        for (UObject* e : game::enemies()) {
+            const Plates p = plates_of(game::stats(e), e);
+            if (p.start > 0 && !game::is_dead_fast(e)) add(ui::text("plates_line", {std::to_string(p.left), std::to_string(p.start)}));
+        }
+        std::string heroes;
+        for (UObject* h : game::players())
+            if (const auto it = g.armor.find(game::spot(h)); it != g.armor.end() && it->second > 0) heroes += (heroes.empty() ? "" : ", ") + coop::hero_label(game::hardcoded_name(h)) + " " + std::to_string(it->second);
+        if (!heroes.empty()) add(ui::text("armor_line", {heroes}));
+    }
+    ui::set_status_text("armor", "armor_line", line);
+}
+
+void init(HookBus& bus)
+{
+    using game::path::fn;
+    bus.pre(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx&, UFunction*) {
+        ++g.number;
+        g.actor = -1;
+        g.skill.clear();
+        g_blows.clear();
+    });
+    bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
+        if (!on()) return;
+        g.actor = -1;
+        g.skill.clear();
+        UObject* bm = game::battle_manager();
+        UObject* cur = game::current_character();
+        if (!cur || !game::is_player(cur) || ue::get_int(bm, STR("SelectedAction")) != game::ActSkill) return;
+        g.actor = game::spot(cur);
+        g.skill = hero_skills::skill_name(ue::get_name_string(bm, STR("SelectedSecondaryAction")));
+    });
+    bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (!on()) return;
+        UObject* who = ue::component_owner(ctx.Context);
+        UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
+        if (!who || !builder) return;
+        Blow b;
+        b.target = ctx.Context;
+        b.builder = builder;
+        b.had = ue::get_double(builder, STR("FinalDamageMultiplier"));
+        b.hp = ue::get_double(ctx.Context, STR("CurrentHP"));
+        b.element = static_cast<int>(ue::get_int(builder, STR("AttackElement")));
+        b.physical = b.element == kPhysical;
+        int size = 0;
+        const auto* straight = static_cast<const double*>(ue::param_address(ctx, f, STR("Straight Damage (ignores calculation)"), &size));
+        const double flat = (straight && size == sizeof(double) ? *straight : 0) + ue::get_double(builder, STR("StraightDamage"));
+        if (game::is_player(who)) hit_on_hero(b, who, game::damage_source_character(builder), flat);
+        else hit_on_enemy(b, who);
+        if (b.times != 1) ue::set_double(builder, STR("FinalDamageMultiplier"), b.had * b.times);
+        g_blows.push_back(b);
+    });
+    bus.pre(fn(game::path::Stats, L"ReduceHP"), [](HookCtx& ctx, UFunction* f) {
+        if (!on()) return;
+        UObject* who = ue::component_owner(ctx.Context);
+        if (!who || game::is_player(who)) return;
+        Blow* b = !g_blows.empty() && g_blows.back().target == ctx.Context ? &g_blows.back() : nullptr;
+        Attack* a = attack_on(ctx.Context, who);
+        if (!a) return;
+        int size = 0;
+        auto* amount = static_cast<double*>(ue::param_address(ctx, f, STR("Amount"), &size));
+        if (!amount || size != sizeof(double) || !std::isfinite(*amount)) {
+            static bool told = false;
+            if (!told) { told = true; log().write("armor_error", JsonObj().add("what", "ReduceHP has no Amount to change").add("size", size), turn()); }
+            return;
+        }
+        if (*amount <= 0) return;
+        const double asked = *amount;
+        if (!b || !b->plates_done) *amount = std::round(*amount * plates_let_through(numbers(), plates_of(ctx.Context, who).left));
+        *amount = std::min(*amount, a->left);
+        a->left -= *amount;
+        if (b) { b->reduced = true; b->cut = b->cut || *amount < asked; }
+        log().write("armor_reduce", JsonObj().add("enemy", game::hardcoded_name(who)).add("asked", asked).add("taken", *amount).add("left", a->left).add("in_hit", b != nullptr), turn());
+    });
+    bus.post_first(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (g_blows.empty() || g_blows.back().target != ctx.Context) return;
+        const Blow b = g_blows.back();
+        g_blows.pop_back();
+        if (b.times != 1) ue::set_double(b.builder, STR("FinalDamageMultiplier"), b.had);
+        if (on()) after_hit(b, ctx, f);
+    });
+}
+
+} // namespace e33::armor

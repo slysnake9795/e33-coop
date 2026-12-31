@@ -191,6 +191,14 @@ constexpr const char* kTemplate =
     "# skills off\r\n"
     "# Merchant and arena fights with one hero, as in the game:\r\n"
     "# duo off\r\n"
+    "# Plates of an enemy at the start of a fight, 0 to 10 (also: plates boss, plates normal):\r\n"
+    "# plates SM_Boss_Eveque = 3\r\n"
+    "# Percent of a hit that each plate blocks, and percent of an enemy's health that one attack can take at most, with one plate and with ten:\r\n"
+    "# plate = 9.5, 20, 5\r\n"
+    "# Armor of a picto in percent of its Defense, armor on top, and how hard it is for armor to stop a big hit:\r\n"
+    "# picto_armor = 50, 2, 40\r\n"
+    "# No plates and no armor, Defense against every hit as in the game:\r\n"
+    "# armor off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 
@@ -223,6 +231,7 @@ void load()
 
 const std::string& mine() { return g_text; }
 bool duo_on() { return g_mine.on && g_mine.duo; }
+const Rules& now() { return g_now; }
 bool skills_on() { return g_now.on && g_now.skills; }
 bool skills_planned() { return game::in_battle() ? skills_on() : g_mine.on && g_mine.skills; }
 
