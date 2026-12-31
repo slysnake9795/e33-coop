@@ -337,8 +337,8 @@ void tick(double dt)
     UObject* screen = ue::get_object(game::battle_manager(), L"BattleScreenWidget");
     UObject* canvas = ue::get_object(screen, L"CanvasPanel_0");
     Vec size;
+    if (g_card.open) tick_card(canvas);   // before anything that may be missing: the fight waits for it
     if (!canvas || !size_of(canvas, size)) return;
-    if (g_card.open) tick_card(canvas);
     if (v.start <= 0 && g.start <= 0) return;
 
     // Hidden while the game hides its own displays (scenes, attacks), like the tags over the portraits.
