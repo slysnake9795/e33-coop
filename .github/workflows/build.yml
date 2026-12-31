@@ -24,6 +24,15 @@ jobs:
         run: cmake --build build_tools
       - name: Unit tests
         run: ctest --test-dir build_tools --output-on-failure
+      - name: Two stand-in players watch a cutscene together (D49)
+        run: |
+          $f = (Resolve-Path build_tools/fakepeer.exe).Path
+          $h = Start-Process $f -PassThru -NoNewWindow -ArgumentList "scenes --port 7791 --script tools/dev/scenes/game-host.json --log scenes-host.jsonl --timeout 110"
+          $c = Start-Process $f -PassThru -NoNewWindow -ArgumentList "scenes --connect 127.0.0.1:7791 --script tools/dev/scenes/late-joiner.json --log scenes-late.jsonl --timeout 110"
+          $h, $c | Wait-Process -Timeout 130
+          foreach ($l in "scenes-host.jsonl", "scenes-late.jsonl") { Select-String $l -Pattern '"ev":"(step|error|invalid|done)"' | ForEach-Object { $_.Line } }
+          $ok = @("scenes-host.jsonl", "scenes-late.jsonl" | Where-Object { Select-String $_ -Pattern '"ev":"done".*"ok":true' -Quiet }).Count -eq 2
+          if (-not $ok) { throw "the two stand-ins didn't get through" }
       - uses: actions/upload-artifact@v4
         with:
           name: e33coop-tools

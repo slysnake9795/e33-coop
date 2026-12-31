@@ -1,6 +1,8 @@
 // Nobody goes on alone in a scene that both players watch (D49, from the two PCs' logs of Dan's first prologue, 2026-12-31).
 //  - A cutscene, any of them: whoever has it on the screen first stands still on its first pictures until the others have it too. The opening of a new
-//    game was the worst case: one PC had it 25 s before the other, which took 32 s to load. The end was already shared (the barrier in poll_tick).
+//    game was the worst case: one PC had it 25 s before the other, which took 32 s to load.
+//    The end was already shared (the barrier in poll_tick).
+//  - In between, both are at the same picture: whoever is ahead waits (place_tick). Up to build 154 the game's pause (Esc) only stopped one PC.
 //  - Skipping: only once everybody who still watches that cutscene wants to (Dan, 2026-12-31). Who is through with it, or gone, isn't asked.
 //  - Questions in a talk: the lines go on at each player's own pace, so one was at the question 19 to 25 s before the other. The leader's answer waits
 //    until everybody sees the question. A fight that the answer starts then starts on both PCs at once.
@@ -12,14 +14,50 @@ namespace {
 
 // Never stuck: somebody who leaves or whose connection is lost is no longer waited for at once (on_peer_left, on_session_end), and these are the limits.
 constexpr double kSceneMax = 300.0, kQuestionMax = 90.0;
+constexpr double kSilent = 15.0;  // in the opening, but not heard from at any cutscene
 constexpr double kComes = 10.0;   // somebody who has done nothing that keeps them for that long, and still isn't there, doesn't come
 
-std::map<UObject*, double> g_seq_at;     // where the running sequences were when the wait began
-std::vector<UObject*> g_seq_paused;      // those that went on although the game is paused, stopped one by one
-bool g_seq_checked = false;
+// The cutscene on this PC stands still, with the whole game, for a reason that ends. Seen to work in the opening (build 154, one PC). Where a sequence goes
+// on all the same, it is stopped itself.
+struct Still {
+    const char* reason;
+    double at = 0;
+    bool checked = false;
+    std::map<UObject*, double> was{};
+    std::vector<UObject*> stopped{};
+
+    bool on() const { return pause_held(reason); }
+    void hold()
+    {
+        if (!on()) { hold_pause(reason, true); at = s.now; checked = false; was = game::playing_sequences(); return; }
+        if (checked || s.now - at < 1.0) return;
+        checked = true;
+        double moved = 0;
+        for (auto& [p, t] : game::playing_sequences()) {
+            auto it = was.find(p);
+            if (it == was.end() || t - it->second < 0.3) continue;
+            moved = std::max(moved, t - it->second);
+            call(p, STR("Pause"));
+            stopped.push_back(p);
+        }
+        log().write("coop_scene_still", JsonObj().add("why", reason).add("moved_s", moved).add("stopped", static_cast<int64_t>(stopped.size())));
+    }
+    void go()
+    {
+        if (!on()) return;
+        hold_pause(reason, false);
+        if (!stopped.empty())
+            for (UObject* p : game::actor_instances(STR("LevelSequencePlayer")))   // only those that still exist
+                if (std::find(stopped.begin(), stopped.end(), p) != stopped.end()) call(p, STR("Play"));
+        stopped.clear();
+    }
+    static void call(UObject* player, const wchar_t* fn) { if (ue::Call c(player, fn); c) c.invoke(); }
+};
+
+Still g_start{"scene_start"}, g_ahead{"scene_ahead"};
 
 // Everybody, also those who are still in their own new game (publish leaves them out on the host).
-void tell(const proto::Reached& r)
+void tell(const proto::Message& r)
 {
     if (!s.host) { s.net.publish(r, true); return; }
     for (auto& [p, pj] : s.peers) s.net.send_to(p, r);
@@ -46,62 +84,127 @@ std::vector<uint8_t> missing_at_scene()
             // In a scene that never was here: elsewhere, or further on. Two players who wait in two scenes would wait for each other.
             if (std::find(s.scenes_seen.begin(), s.scenes_seen.end(), it->second.scene) == s.scenes_seen.end()) continue;
         }
+        // The opening: they are in it and don't say where. Something is wrong there, and nobody sits in front of a black picture for that.
+        if (s.intro && s.remote_narr[p]) {
+            double heard = std::max(s.gate_since, s.remote_narr_since[p]);
+            if (const auto it = s.scene_place.find(p); it != s.scene_place.end()) heard = std::max(heard, it->second.at);
+            if (s.now - heard > kSilent) continue;
+        }
         if (s.intro || coming(p, s.gate_since)) out.push_back(p);
     }
     return out;
 }
-
-void sequence_call(UObject* player, const wchar_t* fn) { if (ue::Call c(player, fn); c) c.invoke(); }
 
 void scene_gate_tick()
 {
     if (s.gate_scene.empty()) return;
     const auto who = missing_at_scene();
     const double t = s.now - s.gate_since;
-    const bool want = !who.empty() && t < kSceneMax, held = pause_held("scene_start");
-    if (want) ui::set_status_text("wait_scene", "waiting_players", presence::wait_text(who, s.now, s.net.name_of));
-    if (want && !held) {
-        hold_pause("scene_start", true);
-        g_seq_at = game::playing_sequences();
-        g_seq_checked = false;
-        bump("scene_start_waits");
-        log().write("coop_scene_wait", JsonObj().add("scene", s.gate_scene).add("on", true).add("missing", static_cast<int64_t>(who.size())).add("sequences", static_cast<int64_t>(g_seq_at.size())));
-    } else if (want && !g_seq_checked && t > 1.0) {
-        // Does the cutscene stand still with the game? If not, the sequence itself is paused.
-        g_seq_checked = true;
-        double moved = 0;
-        for (auto& [p, at] : game::playing_sequences()) {
-            auto it = g_seq_at.find(p);
-            if (it == g_seq_at.end() || at - it->second < 0.3) continue;
-            moved = std::max(moved, at - it->second);
-            sequence_call(p, STR("Pause"));
-            g_seq_paused.push_back(p);
+    const bool want = !who.empty() && t < kSceneMax && sc.skip_at < 0;
+    if (want) {
+        ui::set_status_text("wait_scene", "waiting_players", presence::wait_text(who, s.now, s.net.name_of));
+        if (!g_start.on()) {
+            bump("scene_start_waits");
+            log().write("coop_scene_wait", JsonObj().add("scene", s.gate_scene).add("on", true).add("missing", static_cast<int64_t>(who.size())));
         }
-        log().write("coop_scene_still", JsonObj().add("moved_s", moved).add("stopped", static_cast<int64_t>(g_seq_paused.size())));
+        g_start.hold();
+        return;
     }
-    if (want) return;
-    if (!held) { s.gate_scene.clear(); return; }
-    hold_pause("scene_start", false);
-    ui::clear_status("wait_scene");
-    if (!g_seq_paused.empty()) {
-        for (UObject* p : game::actor_instances(STR("LevelSequencePlayer")))   // only those that still exist
-            if (std::find(g_seq_paused.begin(), g_seq_paused.end(), p) != g_seq_paused.end()) sequence_call(p, STR("Play"));
-        g_seq_paused.clear();
+    if (g_start.on()) {
+        g_start.go();
+        ui::clear_status("wait_scene");
+        log().write("coop_scene_wait", JsonObj().add("scene", s.gate_scene).add("on", false).add("waited_s", t).add("timeout", !who.empty()));
     }
-    log().write("coop_scene_wait", JsonObj().add("scene", s.gate_scene).add("on", false).add("waited_s", t).add("timeout", !who.empty()));
     s.gate_scene.clear();
 }
 
-// Who still watches the cutscene that is on here and hasn't said that they want to skip it.
+// --- The same picture on both PCs ---
+// Each player tells where their cutscene is; whoever is ahead stands still until the others are there. So it doesn't matter what held somebody up: the
+// game's own pause (Esc), a slow PC, a menu.
+constexpr double kAhead = 1.0, kLevel = 0.25;   // s: ahead by more than this waits, until it is about level again
+UObject* g_main = nullptr;       // the sequence of the cutscene that is on
+double g_main_t = -1;            // where it is
+
+void place_tick()
+{
+    static double next = 0, held_since = 0;
+    if (!s.sequence_playing || sc.cine_key.empty() || sc.skip_at >= 0 || (s.net.battle_engaged && s.net.battle_engaged()) || players_here().empty()) {
+        if (g_ahead.on()) { g_ahead.go(); ui::clear_status("ahead"); log().write("coop_scene_ahead", JsonObj().add("on", false).add("why", "over")); }
+        return;
+    }
+    if (s.now < next && s.now > next - 1) return;
+    next = s.now + 0.25;
+    const auto playing = game::playing_sequences();   // without those that are paused: they stay where they were
+    if (!g_main) for (auto& [p, t] : playing) if (t >= 0 && t < 3.0 && (!g_main || t < g_main_t)) { g_main = p; g_main_t = t; }   // just begun
+    if (!g_main) return;
+    if (const auto it = playing.find(g_main); it != playing.end() && it->second >= 0) g_main_t = it->second;
+    const bool paused = ue::get_bool(ue::get_object(game::controller(), STR("BP_CinematicSystem")), STR("CinematicPaused"));
+    static bool was_paused = false;
+    if (paused != was_paused) { was_paused = paused; log().write("coop_scene_paused", JsonObj().add("on", paused).add("scene", sc.cine_key).add("at_s", g_main_t)); }
+    tell(proto::ScenePos{s.me, paused, static_cast<uint32_t>(std::max(0.0, g_main_t) * 1000), sc.cine_key});
+    double ahead = 0;
+    uint8_t who = 0;
+    bool stopped = false;
+    for (auto& [p, at] : s.scene_place) {
+        if (at.p.scene != sc.cine_key || s.now - at.at > 5.0 || !s.remote_narr[p]) continue;   // elsewhere, through, or not heard of
+        const double d = g_main_t - at.p.t_ms / 1000.0 - (at.p.paused ? 0 : std::min(0.5, s.now - at.at));
+        if (d > ahead) { ahead = d; who = p; stopped = at.p.paused; }
+    }
+    static double worst = 0;
+    if (std::fabs(ahead) > worst + 0.5) { worst = ahead; bump_max("scene_ahead_ms_max", sc.ahead_max_ms, static_cast<int>(ahead * 1000)); }
+    const bool held = g_ahead.on();
+    if (!held) held_since = s.now;
+    const bool want = ahead > (held ? kLevel : kAhead) && s.now - held_since < kSceneMax;
+    if (want) {
+        const bool asked = sc.skip_others.count(who) && sc.skip_others[who] == sc.cine_key;   // skip_tick says so
+        if (asked) ui::clear_status("ahead"); else ui::set_status("ahead", stopped ? "scene_paused_by" : "wait_generic", {s.net.name_of(who)});
+        if (!held) { bump("scene_ahead_waits"); log().write("coop_scene_ahead", JsonObj().add("on", true).add("scene", sc.cine_key).add("ahead_s", ahead).add("player", static_cast<int>(who)).add("paused", stopped)); }
+        g_ahead.hold();
+    } else if (held) {
+        g_ahead.go();
+        ui::clear_status("ahead");
+        log().write("coop_scene_ahead", JsonObj().add("on", false).add("ahead_s", ahead).add("waited_s", s.now - held_since));
+    }
+}
+
+// Who watches the cutscene that is on here, or is on the way to it, and hasn't said that they want to skip it.
 std::vector<uint8_t> against_skipping()
 {
     std::vector<uint8_t> out;
     for (uint8_t p : players_here()) {
         const auto at = s.at_scene.find(p);
-        if (at == s.at_scene.end() || at->second.n == 255 || at->second.scene != sc.cine_key || !s.remote_narr[p]) continue;
+        const auto last = s.last_scene.find(p);
+        if (at != s.at_scene.end() && at->second.n == 255) continue;
+        const bool here = last != s.last_scene.end() && last->second == sc.cine_key;
+        if (here && !s.remote_narr[p]) continue;   // through with it
+        if (!here) {
+            // Still loading or in an earlier scene: it isn't skipped before they have seen any of it. Further on already: not asked.
+            const bool earlier = last == s.last_scene.end() || std::find(s.scenes_seen.begin(), s.scenes_seen.end(), last->second) != s.scenes_seen.end();
+            if (!earlier || !(s.intro || coming(p, s.began_at))) continue;
+        }
         if (const auto w = sc.skip_others.find(p); w == sc.skip_others.end() || w->second != sc.cine_key) out.push_back(p);
     }
     return out;
+}
+
+void want_skip()
+{
+    if (sc.skip_mine == sc.cine_key) return;
+    sc.skip_mine = sc.cine_key;
+    tell(proto::SceneSkip{s.me, ++sc.seq, sc.cine_key});
+    bump("scene_skips_published");
+}
+
+// While the game stands still for the other player it may not take the key: Esc held for a second counts all the same.
+void skip_key_tick()
+{
+    static double down_since = -1;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const bool down = s.sequence_playing && !sc.cine_key.empty() && (g_start.on() || g_ahead.on()) && pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_ESCAPE) & 0x8000);
+    if (!down) { down_since = -1; return; }
+    if (down_since < 0) down_since = s.now;
+    if (s.now - down_since >= 1.0) want_skip();
 }
 
 void skip_tick()
@@ -115,6 +218,8 @@ void skip_tick()
             sc.skip_at = sc.next_skip_try = s.now;   // carried out in scene_tick
             sc.skip_tries = 0;
             sc.skip_seen_playing = false;
+            g_start.go();   // the game has to run for it
+            g_ahead.go();
             log().write("coop_scene_skip", JsonObj().add("scene", sc.cine_key));
         } else {
             std::string names;
@@ -178,9 +283,12 @@ void sequence_began()
 {
     if (!s.active || s.ended || !(s.intro || sharing())) return;
     if (sc.cine_key.empty()) sc.cine_key = "?";
+    g_main = nullptr;
+    g_main_t = -1;
+    s.began_at = s.now;
     s.scenes_seen.push_back(sc.cine_key);
     if (s.scenes_seen.size() > 8) s.scenes_seen.pop_front();
-    tell({s.me, proto::ReachedWhat::Scene, 0, sc.cine_key});
+    tell(proto::Reached{s.me, proto::ReachedWhat::Scene, 0, sc.cine_key});
     if (s.net.battle_engaged && s.net.battle_engaged()) return;   // in a fight: the turns wait for each other already
     s.gate_scene = sc.cine_key;
     s.gate_since = s.now;
@@ -191,21 +299,16 @@ void sequence_over()
 {
     sc.skip_mine.clear();
     s.gate_scene.clear();
-    if (pause_held("scene_start")) { hold_pause("scene_start", false); ui::clear_status("wait_scene"); }
+    if (g_start.on()) { g_start.go(); ui::clear_status("wait_scene"); }
+    if (g_ahead.on()) { g_ahead.go(); ui::clear_status("ahead"); }
 }
 
 // The game is about to skip the cutscene that is on. false: somebody still watches it, so this player only wants to.
 bool skip_allowed()
 {
-    if (!s.active || s.ended || !(s.intro || sharing()) || sc.skip_at >= 0 || against_skipping().empty()) return true;
-    if (sc.skip_mine != sc.cine_key) {
-        sc.skip_mine = sc.cine_key;
-        const proto::SceneSkip m{s.me, ++sc.seq, sc.cine_key};
-        if (!s.host) s.net.publish(m, true);
-        else for (auto& [p, pj] : s.peers) s.net.send_to(p, m);
-        bump("scene_skips_published");
-    }
-    return false;
+    if (!s.active || s.ended || !(s.intro || sharing()) || sc.cine_key.empty() || sc.skip_at >= 0) return true;
+    want_skip();
+    return against_skipping().empty();
 }
 
 // Host: how far this PC's opening is, for those who are in the new game but haven't joined yet (publish leaves them out). They wait at its end, and
@@ -221,17 +324,17 @@ void question_asked()
     if (!s.active || s.ended || !sharing() || game::in_battle()) return;
     s.questions = std::min(s.questions + 1, 254);
     s.question_since = s.now;
-    if (!sc.apart) tell({s.me, proto::ReachedWhat::Question, static_cast<uint8_t>(s.questions), scene_name(sc.local_scene)});
+    if (!sc.apart) tell(proto::Reached{s.me, proto::ReachedWhat::Question, static_cast<uint8_t>(s.questions), scene_name(sc.local_scene)});
 }
 
 // In another talk than the leader's: their answer doesn't wait for this player.
-void told_apart() { tell({s.me, proto::ReachedWhat::Question, 255, ""}); }
+void told_apart() { tell(proto::Reached{s.me, proto::ReachedWhat::Question, 255, ""}); }
 
 void on_reached(const proto::Reached& r)
 {
     log().write("coop_reached", JsonObj().add("player", static_cast<int>(r.player)).add("what", static_cast<int>(r.what)).add("n", static_cast<int>(r.n)).add("scene", r.scene));
     if (r.player == s.me) return;
-    if (r.what == proto::ReachedWhat::Scene) s.at_scene[r.player] = r;
+    if (r.what == proto::ReachedWhat::Scene) { s.at_scene[r.player] = r; s.last_scene[r.player] = r.scene; }
     else s.at_question[r.player] = r;
 }
 
@@ -245,8 +348,16 @@ bool ahead_at_question(uint8_t player)
 void together_tick()
 {
     scene_gate_tick();
+    place_tick();
+    skip_key_tick();
     skip_tick();
     question_tick();
 }
 
 } // namespace e33::explore::detail
+
+namespace e33::explore {
+
+SceneLook scene_look() { return {detail::g_main ? detail::g_main_t : -1, detail::g_start.on() || detail::g_ahead.on()}; }
+
+} // namespace e33::explore

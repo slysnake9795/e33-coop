@@ -62,6 +62,7 @@ add_library(${TARGET} SHARED
     ../ui/menu_lock.cpp
     ../ui/skill_texts.cpp
     ../ui/joinbutton.cpp
+    ../common/version_name.cpp
 )
 
 # Version du mod : fichier VERSION à la racine (une seule source pour le build et la release).
@@ -69,6 +70,14 @@ file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION E33COOP_VERSION LIMIT_COU
 string(STRIP "${E33COOP_VERSION}" E33COOP_VERSION)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION)
 target_compile_definitions(${TARGET} PRIVATE E33COOP_VERSION="${E33COOP_VERSION}")
+
+# The number of the GitHub build, only in the one file that needs it: everything else stays in the build cache.
+if(DEFINED ENV{GITHUB_RUN_NUMBER})
+    set(E33COOP_BUILD "b$ENV{GITHUB_RUN_NUMBER}")
+else()
+    set(E33COOP_BUILD "local")
+endif()
+set_source_files_properties(../common/version_name.cpp PROPERTIES COMPILE_DEFINITIONS "E33COOP_BUILD=\"${E33COOP_BUILD}\"")
 
 target_compile_features(${TARGET} PRIVATE cxx_std_23)
 target_include_directories(${TARGET} PRIVATE ../common ../hooks ../testrunner ../sync ../protocol ../net ../ui ../remote)

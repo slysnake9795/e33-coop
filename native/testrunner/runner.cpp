@@ -1774,7 +1774,7 @@ void subscribe()
 //   {"do":"interact","actor":"<préfixe>"}  interaction avec un PNJ / objet (nom d'acteur commençant par)
 //   {"do":"choose","index":1}              choix de dialogue (attend que la question soit posée)
 //   {"do":"wait_dialogue_end"}
-//   {"do":"scene_check"}                   the next cutscene: paused with the game, then a skip that is refused and one that isn't
+//   {"do":"scene_pair"}                    the opening with a second player (fakepeer scenes): writes where it is, pauses it, and wants to skip it ("until":"plays": only its start)
 //   {"do":"change_map","level":"Level_Camp_Main","spawn":"<tag>"}
 //   {"do":"map_exit","match":"<morceau>","how":"walk|call","approach":500,"call_after":10}   vrai passage du jeu (MapTeleportPoint)
 //   {"do":"call_fn","target":"gi|controller|pawn|camp_manager|<classe>","fn":"<nom>","optional":true}   appel sans paramètre
@@ -2338,35 +2338,45 @@ void run_explore_step(float dt)
                                                  .add("paused", ue::get_bool(cs, STR("CinematicPaused"))).add("skipping", ue::get_bool(cs, STR("IsSkippingCinematic")))
                                                  .add("transition", ue::get_bool(cs, STR("IsInTransition"))).add("started", ue::get_bool(cs, STR("SequenceStarted"))));
         }
-    } else if (what == "scene_check") {   // does a cutscene stand still with the game, and is the game's own skip refused without its pause flag (D49)
-        static int part = 0;
-        static double at = 0;
-        static std::map<UObject*, double> before;
-        if (first) { part = 0; at = 0; }
+    } else if (what == "scene_pair") {
+        static int part = 0, ends = 0;
+        static double at = 0, next = 0, was = -1, stood = 0, went = 0;
+        static bool playing = false;
+        if (first) { part = ends = 0; at = next = stood = went = 0; was = -1; playing = false; }
+        const bool on = explore::sequence_playing();
+        if (playing && !on) ++ends;
+        playing = on;
         UObject* cs = ue::get_object(game::controller(), STR("BP_CinematicSystem"));
-        auto moved = [&] {
-            double m = -1;
-            for (auto& [p, t] : game::playing_sequences()) if (auto it = before.find(p); it != before.end()) m = std::max(m, t - it->second);
-            return m;
-        };
-        auto say = [&](const char* name, double v) {
-            log().write("tr_scene_check", JsonObj().add("what", name).add("moved_s", v).add("playing", explore::sequence_playing()).add("cinematic", game::playing_cinematic())
-                                              .add("paused", ue::get_bool(cs, STR("CinematicPaused"))).add("sequences", static_cast<int64_t>(before.size())));
-        };
+        const bool paused = ue::get_bool(cs, STR("CinematicPaused"));
+        if (g.step_t < next) return;
+        next = g.step_t + 0.25;
+        const auto look = explore::scene_look();
+        log().write("tr_scene_at", JsonObj().add("at", look.at).add("waits", look.waits).add("on", on).add("paused", paused).add("ends", ends).add("part", part));
+        const double step = look.at - was;
+        was = look.at;
         auto call = [&](const wchar_t* fn) { if (ue::Call c(cs, fn); cs && c) c.invoke(); };
-        if (part > 0 && g.step_t - at < 4.0) return;
-        at = g.step_t;
+        auto say = [&](const char* name) { log().write("tr_scene_pair", JsonObj().add("what", name).add("at", look.at).add("paused", ue::get_bool(cs, STR("CinematicPaused")))); };
+        const double t = g.step_t - at;
+        auto go = [&](const char* name) { say(name); ++part; at = g.step_t; };
         switch (part) {
-        case 0: if (!explore::sequence_playing()) return; break;                                     // then 4 s of watching
-        case 1: before = game::playing_sequences(); break;
-        case 2: say("running", moved()); explore::hold_pause("scene_check", true); before = game::playing_sequences(); break;
-        case 3: say("game_paused", moved()); explore::hold_pause("scene_check", false); before = game::playing_sequences(); break;
-        case 4: say("running_again", moved()); call(STR("PauseCinematic")); break;
-        case 5: say("skip_menu", 0); ue::set_bool(cs, STR("CinematicPaused"), false); call(STR("SkipCinematic")); ue::set_bool(cs, STR("CinematicPaused"), true); break;
-        case 6: say("skip_refused", 0); game::skip_cinematic(); break;
-        default: say("skip_allowed", 0); next_step("done"); return;
+        case 0:
+            if (!on || look.at <= 1.0 || look.waits) break;
+            go("plays");
+            if (st["until"].as_string("") == "plays") next_step("done");
+            break;
+        case 1: stood = look.waits ? stood + 0.25 : stood; if (stood >= 2.0 || t > 40) go("other_paused"); break;             // the other player's pause
+        case 2: went = step > 0.1 ? went + 0.25 : 0; if (went >= 3.0 || t > 40) { call(STR("PauseCinematic")); go("own_pause"); } break;
+        case 3: if (t > 4) { call(STR("PauseCinematic")); go("pause_again"); } break;                                           // does the same call end the pause?
+        case 4:
+            if (t < 4) break;
+            if (!paused && t < 6) { call(STR("PauseCinematic")); break; }   // the game takes a skip only while its own pause is on
+            call(STR("SkipCinematic"));
+            go("wants_skip");
+            break;   // the other player hasn't said so yet
+        case 5: if (ends >= 1) go("skipped"); else if (t > 30) { say("never_skipped"); next_step("no skip"); return; } break;
+        case 6: if (ends >= 2) go("title_over"); else if (t > 60) { say("no_title"); next_step("no title"); return; } break;
+        default: if (t > 25) { next_step("done"); return; }
         }
-        ++part;
     } else if (what == "to_flag") {   // beside the closest expedition flag, where heroes are leveled up, or "actor": somebody of that class
         UObject* pawn = game::explore_pawn();
         double me[3]{}, best = 1e18, at[3]{};
@@ -2498,6 +2508,7 @@ void tick(float dt)
     case Phase::LoadSave:
         if (g.sc.join) {   // client qui rejoint : le module coop charge l'instantané de l'hôte
             if (explore::joined()) set_phase(Phase::WaitWorld);
+            else if (explore::sequence_playing() && g.sc.explore.size() > 0 && g.sc.explore[0]["do"].as_string("") == "scene_pair") set_phase(Phase::Explore);   // a new game with the host
             else if (g.phase_t > g.sc.join_timeout_s) fail("join: snapshot not loaded");
             break;
         }

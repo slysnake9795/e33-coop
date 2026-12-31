@@ -17,7 +17,16 @@ string(REPLACE "." "," E33COOP_VERSION_COMMAS "${E33COOP_VERSION}")
 add_compile_definitions(E33COOP_VERSION="${E33COOP_VERSION}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../VERSION)
 
+# The number of the GitHub build, only in the one file that needs it: everything else stays in the build cache.
+if(DEFINED ENV{GITHUB_RUN_NUMBER})
+    set(E33COOP_BUILD "b$ENV{GITHUB_RUN_NUMBER}")
+else()
+    set(E33COOP_BUILD "local")
+endif()
+set_source_files_properties(${NATIVE}/common/version_name.cpp PROPERTIES COMPILE_DEFINITIONS "E33COOP_BUILD=\"${E33COOP_BUILD}\"")
+
 add_library(e33proto STATIC
+    ${NATIVE}/common/version_name.cpp
     ${NATIVE}/protocol/messages.cpp
     ${NATIVE}/net/link.cpp
     ${NATIVE}/net/udp.cpp

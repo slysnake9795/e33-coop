@@ -1,0 +1,14 @@
+{"about": "What the game does in the test with late-joiner, for the check of two stand-ins on GitHub",
+ "steps": [
+  {"after_s": 1, "do": "new_game"},
+  {"after_s": 1, "do": "narrative"},
+  {"do": "reached", "scene": "MyFlowerP1"},
+  {"wait": "paused"},
+  {"wait": "playing", "after_s": 3, "do": "pause"},
+  {"after_s": 4, "do": "resume"},
+  {"after_s": 2, "do": "skip"},
+  {"wait": "skip"},
+  {"do": "reached", "scene": "PrologueTitle"},
+  {"wait": "reached", "scene": "PrologueTitle", "after_s": 3, "do": "over"},
+  {"wait": "over"}
+]}

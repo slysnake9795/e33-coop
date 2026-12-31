@@ -282,6 +282,7 @@ constexpr Entry kTexts[] = {
     {"wait_menu", "En attente de {0}, qui est dans un menu", "Waiting for {0}, who is in a menu"},
     {"wait_reconnecting", "En attente de {0}, qui se reconnecte…", "Waiting for {0} to reconnect…"},
     {"wait_battle_prep", "En attente de {0}, qui entre en combat…", "Waiting for {0} to enter the battle…"},
+    {"scene_paused_by", "{0} a mis la scène en pause", "{0} paused the cutscene"},
     {"wait_generic", "En attente de {0}…", "Waiting for {0}…"},
     // Attentes bornées : la partie ne reste jamais figée sur un joueur qui ne répond plus
     {"battle_started_without", "{0} n'entre pas dans le combat : il commence sans attendre", "{0} is not entering the battle: it starts without them"},
@@ -320,6 +321,7 @@ constexpr Entry kTexts[] = {
                               "{0} has a newer coop mod ({1}, you {2}): press U at the main menu to update"},
     {"update_need_ours_host_auto", "{0} a une version plus récente du mod coop ({1}, vous {2}) : mise à jour installée à la fermeture du jeu",
                                    "{0} has a newer coop mod ({1}, you {2}): the update installs when you close the game"},
+    {"builds_differ", "{0} a un autre build du mod coop ({1}, vous {2}) : installez le même sur les deux PC", "{0} has a different build of the coop mod ({1}, yours is {2}): install the same one on both PCs"},
     {"update_need_other", "{0} doit mettre à jour le mod coop (sa version : {1}, la vôtre : {2})", "{0} must update the coop mod (their version: {1}, yours: {2})"},
     {"update_no_installer", "Installateur absent : téléchargez « Installer E33 Coop.exe » sur github.com/kipavy/e33-coop/releases",
                             "Installer missing: download \"Installer E33 Coop.exe\" from github.com/kipavy/e33-coop/releases"},

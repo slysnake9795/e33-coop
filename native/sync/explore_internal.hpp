@@ -180,8 +180,12 @@ struct S {
     std::set<uint8_t> new_game_with;              // new game together: who else is in it (known_players only knows them once they have joined)
     std::string gate_scene;                       // cutscene that has just begun here and waits for the others, empty: none
     double gate_since = -1;
+    double began_at = -1;                         // the cutscene that is on, or was last
     std::deque<std::string> scenes_seen;          // the last ones that began here
     std::map<uint8_t, proto::Reached> at_scene;   // the last cutscene that began at each other player's
+    std::map<uint8_t, std::string> last_scene;    // the same, kept after its end: who had it and is through isn't asked about skipping
+    struct ScenePlace { proto::ScenePos p; double at = 0; };
+    std::map<uint8_t, ScenePlace> scene_place;    // how far each other player's cutscene is
     std::map<uint8_t, double> coming_at;          // last time each other player was on the way (loading, in a scene, in a menu)
     std::map<uint8_t, proto::Reached> at_question; // the last question each other player got to, in their current talk
     int questions = 0;                            // questions of the current talk so far, here
@@ -399,7 +403,7 @@ struct SceneSync {
     bool skip_blocked = false;                    // the game's own skip was refused, its pause flag has to be put back
     // Mesures (tests) : début de la scène ici après le début chez un autre, fin ici après la fin chez lui
     std::map<uint8_t, double> remote_end_at;
-    int lag_max_ms = 0, end_late_max_ms = 0, barrier_wait_max_ms = 0;
+    int ahead_max_ms = 0, lag_max_ms = 0, end_late_max_ms = 0, barrier_wait_max_ms = 0;
 };
 
 extern SceneSync sc;

@@ -1,3 +1,4 @@
+#include "version_name.hpp"
 #include "joinbutton.hpp"
 
 #include <atomic>
@@ -453,7 +454,7 @@ void place_version(UObject* menu)
         if (j) j.set_int(STR("InJustification"), 2).invoke();   // ETextJustify::Right
         g_version = w;
     }
-    set_tb_text(w, std::string("E33 Coop ") + E33COOP_VERSION);   // reposé à chaque passage (Construct peut le remettre)
+    set_tb_text(w, std::string("E33 Coop ") + e33::version_name());   // reposé à chaque passage (Construct peut le remettre)
     const bool placed = position_version(panel, anchor, w);
     // Invisible tant que la largeur du numéro est inconnue (sinon il le chevaucherait un instant).
     ue::Call op(w, STR("SetRenderOpacity"));
@@ -463,7 +464,7 @@ void place_version(UObject* menu)
     }
     if (fresh) {
         UObject* aslot = ue::get_object(anchor, STR("Slot"));
-        log().write("ui_version", JsonObj().add("version", E33COOP_VERSION).add("parent", ue::short_name(panel->GetClassPrivate()))
+        log().write("ui_version", JsonObj().add("version", e33::version_name()).add("parent", ue::short_name(panel->GetClassPrivate()))
                                         .add("anchor", ue::short_name(anchor)).add("anchor_class", ue::short_name(anchor->GetClassPrivate()))
                                         .add("slot", aslot ? ue::short_name(aslot->GetClassPrivate()) : std::string()).add("placed", placed));
     }
