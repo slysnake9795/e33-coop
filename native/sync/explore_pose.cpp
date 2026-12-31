@@ -5,7 +5,9 @@
 // skeleton animation (ALS). So the moves aren't started again on the body: it is placed where the player is, and gets
 //  - the montage that plays on the hero (GetCurrentMontage), at the same point and pace,
 //  - the state of the character (MovementState, MovementAction: ALS picks the ledge pose from them),
-//  - the variables of the animation blueprint whose name speaks of climbing, ropes, grapples or ledges.
+//  - the variables of the animation blueprint whose name speaks of climbing, ropes, grapples or ledges,
+//  - on a rope or a wall, the variables of the animation blueprints linked to it that make the pose there (ABP_Rope_C, ABP_Climbing_V2_C; build 135 test).
+//    Which of them shows is up to ABP_CustomMovement_C, by the way of moving the body is given.
 #include "explore_internal.hpp"
 
 #include "../hooks/reflect.hpp"
@@ -184,6 +186,33 @@ UObject* playing_on(UObject* anim)
     return anim && c && c.invoke() ? c.out_object(STR("ReturnValue")) : nullptr;
 }
 
+// The animation blueprints linked to the body's own that belong to ropes and walls.
+std::vector<UObject*> rope_and_wall(UObject* pawn)
+{
+    std::vector<UObject*> out;
+    UObject* mesh = ue::get_object(pawn, STR("Mesh"));
+    auto* ap = mesh ? CastField<FArrayProperty>(ue::prop(mesh, STR("LinkedInstances"))) : nullptr;
+    if (!ap || !CastField<FObjectProperty>(ap->GetInner())) return out;
+    auto* arr = static_cast<FScriptArray*>(ap->ContainerPtrToValuePtr<void>(mesh));
+    for (int32 i = 0; i < std::min(arr->Num(), 8); ++i)
+        if (UObject* o = static_cast<UObject**>(arr->GetData())[i]) {
+            const std::string cls = ue::short_name(o->GetClassPrivate());
+            if (cls == "ABP_Rope_C" || cls.rfind("ABP_Climbing", 0) == 0) out.push_back(o);
+        }
+    return out;
+}
+
+// Their own variables, without those every animation blueprint has.
+const std::vector<Field>& own_fields(UObject* o)
+{
+    static std::map<UClass*, std::vector<Field>> known;
+    auto [it, fresh] = known.try_emplace(o->GetClassPrivate());
+    if (fresh)
+        for (const auto& f : fields(o, true))
+            if (f.name != "RootMotionMode" && f.name != "DeltaTime" && f.name.rfind("__", 0) != 0 && !(f.name.size() > 1 && f.name[0] == 'b' && std::isupper(static_cast<unsigned char>(f.name[1])))) it->second.push_back(f);
+    return it->second;
+}
+
 // In a test: what changes in the animation when the hero begins or ends such a move, to learn what makes the pose.
 void study(UObject* anim, const std::string& what)
 {
@@ -252,15 +281,15 @@ void climb_look(UObject* pawn, UObject* anim, bool climbing, const char* who)
 
 // Hanging on a rope or a wall without a montage: which of the game's animations shows it, how far into it and how fast. On a rope it follows the way the
 // hero goes, and stops with it.
-void hang(UObject* pawn, proto::PilotState& m)
+void hang(proto::PilotState& m)
 {
     static double at = -100, z = 0, up = 0, pos = 0;
     static std::string path;
-    if (m.move != 6 || !m.montage.empty()) { at = -100; path.clear(); return; }
+    if (m.move != 6 || (m.custom != 6 && m.custom != 8) || !m.montage.empty()) { at = -100; path.clear(); return; }
     const double dt = s.now - at;
     if (dt > 0.5) { up = pos = 0; path.clear(); }
     else if (dt > 0.001) up += ((m.z - z) / dt - up) * std::min(1.0, dt / 0.15);
-    const bool wall = ue::get_int(ue::get_object(pawn, STR("BP_ClimbingComponent")), STR("CurrentState")) != 0;
+    const bool wall = m.custom == 6;   // 8 a rope, 7 the grapple, which has a montage (build 135 test)
     const std::string& want = wall ? kWallHang : up < -20 ? kRopeDown : up > 20 || path.empty() ? kRopeUp : path;
     const double rate = wall || std::fabs(up) > 20 ? 1 : 0;
     if (want != path) { path = want; pos = 0; }
@@ -289,22 +318,21 @@ void read(UObject* pawn, proto::PilotState& m)
             const size_t sp = name.find(' ');
             m.montage = sp == std::string::npos ? name : name.substr(sp + 1);
             if (m.montage.rfind("/Engine/Transient", 0) == 0) m.montage = anim_inside(montage);
-            if (m.montage.size() > 250) m.montage.clear();
+            // The little steps when a hero stops or turns: the body's own animation makes them by itself, and they would lie over a rope's pose.
+            if (m.montage.size() > 250 || m.montage.rfind("anim|Grounded Slot|", 0) == 0) m.montage.clear();
             else {
                 m.montage_pos = static_cast<float>(ask_montage(anim, STR("Montage_GetPosition"), montage, 0));
                 m.montage_rate = static_cast<float>(ask_montage(anim, STR("Montage_GetPlayRate"), montage, 1));
             }
         }
-    hang(pawn, m);
+    hang(m);
     if (special(m)) {
         for (const wchar_t* f : {STR("MovementState"), STR("MovementAction")})
             m.pose += "@" + ue::to_utf8(f) + "=" + std::to_string(ue::get_int(pawn, f)) + ";";
-        if (anim) for (const auto& f : fields(anim, false)) {
-            const std::string v = text_of(anim, f);
-            if (v == "0" || v == "0,0,0") continue;
-            if (m.pose.size() + f.name.size() + v.size() + 2 > kMaxText) break;
-            m.pose += f.name + "=" + v + ";";
-        }
+        auto add = [&](const std::string& name, const std::string& v) { if (v != "0" && v != "0,0,0" && m.pose.size() + name.size() + v.size() + 2 <= kMaxText) m.pose += name + "=" + v + ";"; };
+        if (m.move == 6) for (UObject* o : rope_and_wall(pawn))
+            for (const auto& f : own_fields(o)) add("~" + ue::short_name(o->GetClassPrivate()) + "." + f.name, text_of(o, f));
+        if (anim) for (const auto& f : fields(anim, false)) add(f.name, text_of(anim, f));
     }
     const std::string what = std::to_string(m.move) + "/" + std::to_string(m.custom) + (m.flags & proto::kPilotAttached ? "/attached" : "") + " " + shorter(m.montage);
     static std::string last;
@@ -391,6 +419,18 @@ void Shown::show_state(UObject* pawn, UObject* anim, const proto::PilotState& p)
             if (c) c.set_int(state ? STR("NewState") : STR("NewAction"), want).set_bool(STR("bForce"), true).invoke();
         }
     }
+    for (UObject* o : rope_and_wall(pawn)) {
+        const std::string at = "~" + ue::short_name(o->GetClassPrivate()) + ".";
+        for (const auto& f : own_fields(o)) {
+            const std::string name = at + f.name, is = text_of(o, f);
+            if (const auto was = links.find(name); was != links.end()) ++(was->second == is ? links_kept : links_lost);
+            const auto it = pose_now.find(name);
+            if (it == pose_now.end() && !links.count(name)) continue;
+            const std::string want = it != pose_now.end() ? it->second : f.kind == 'v' ? "0,0,0" : "0";
+            if (is != want) { before.emplace(name, is); set_text(o, f, want); }
+            links[name] = text_of(o, f);
+        }
+    }
     if (!anim) return;
     for (const auto& f : fields(anim, false)) {   // written every frame: the animation blueprint may set them again by itself
         const auto it = pose_now.find(f.name);
@@ -407,17 +447,29 @@ void Shown::apply(UObject* pawn, const proto::PilotState& p)
     UObject* anim = anim_of(pawn);
     if (!anim) return;
     climb_look(pawn, anim, special(p), "body");
-    if (!p.montage.empty() || !playing.empty()) show_montage(anim, p);
-    if (special(p)) { posed = true; show_state(pawn, anim, p); }
-    else if (posed) {
+    if (special(p)) {
+        if (!posed) { posed = true; special_since = s.now; }
+        show_state(pawn, anim, p);
+    } else if (posed) {
         posed = false;
+        if (!links.empty()) log().write("own_links", JsonObj().add("kept", links_kept).add("lost", links_lost).add("n", static_cast<int64_t>(links.size())).add("instead", playing.find("|hang|") != std::string::npos));
+        for (UObject* o : rope_and_wall(pawn))
+            for (const auto& f : own_fields(o)) if (const auto it = before.find("~" + ue::short_name(o->GetClassPrivate()) + "." + f.name); it != before.end()) set_text(o, f, it->second);
         for (const auto& f : fields(anim, false)) if (const auto it = before.find(f.name); it != before.end()) set_text(anim, f, it->second);
         before.clear();
+        links.clear();
+        links_kept = links_lost = 0;
         pose_text.clear();
         pose_now.clear();
         if (ue::Call c(pawn, STR("SetMovementAction")); c) c.set_int(STR("NewAction"), 0).set_bool(STR("bForce"), true).invoke();
         if (ue::Call c(pawn, STR("SetMovementState")); c) c.set_int(STR("NewState"), p.move == 3 ? 2 : 1).set_bool(STR("bForce"), true).invoke();   // ALS: 1 on the ground, 2 in the air
     }
+    // The game's own pose for a rope or a wall comes from the linked blueprints. If they don't keep what they are given, the plain animation is played instead.
+    if (p.montage.find("|hang|") != std::string::npos && (s.now - special_since < 0.15 || links_kept > 4 * links_lost)) {
+        if (!playing.empty()) { proto::PilotState none = p; none.montage.clear(); show_montage(anim, none); }
+        return;
+    }
+    if (!p.montage.empty() || !playing.empty()) show_montage(anim, p);
 }
 
 } // namespace e33::explore::detail::pose

@@ -286,7 +286,7 @@ std::string load_scene_part(const std::string& path, bool cutscene, ScenePart& o
 // them, or the two would be in one place (build 129 test).
 struct Copycat {
     std::deque<std::pair<double, proto::PilotState>> way;
-    double at = 0, lag = 0;
+    double at = 0, lag = 0, side[2]{};   // side: how far beside the other's way it is
     void add(double now, const proto::PilotState& p)
     {
         if (!way.empty() && (way.back().second.level != p.level || std::hypot(way.back().second.x - p.x, way.back().second.y - p.y) > 1500)) { way.clear(); lag = 0; }   // put somewhere else: along at once
@@ -301,16 +301,28 @@ struct Copycat {
         lag = std::max(lag, behind);
         const proto::PilotState& to = way.back().second;
         auto close = [&](const proto::PilotState& p) { return std::hypot(p.x - to.x, p.y - to.y) < 170 && std::fabs(p.z - to.z) < 200; };
-        if (idle(to) && idle(way.front().second) && std::all_of(way.begin(), way.end(), [&](const auto& w) { return w.second.move == 1 && close(w.second); })) {
-            lag += step;
-            proto::PilotState st = way.front().second;
-            if (std::hypot(st.x - to.x, st.y - to.y) < 110) { const double r = to.yaw / 57.29578; st.x = to.x - 140 * std::sin(r); st.y = to.y + 140 * std::cos(r); st.yaw = to.yaw; }
-            st.vx = st.vy = st.vz = 0;
-            return st;
+        const bool rest = idle(to) && idle(way.front().second) && std::all_of(way.begin(), way.end(), [&](const auto& w) { return w.second.move == 1 && close(w.second); });
+        if (rest) lag += step;
+        else {
+            while (lag > behind && way.size() > 2 && idle(way[0].second) && idle(way[1].second)) { lag -= way[1].first - way[0].first; way.pop_front(); }   // the time they stood still is left out
+            while (way.size() > 1 && way[1].first <= now - lag) way.pop_front();
         }
-        while (lag > behind && way.size() > 2 && idle(way[0].second) && idle(way[1].second)) { lag -= way[1].first - way[0].first; way.pop_front(); }   // the time they stood still is left out
-        while (way.size() > 1 && way[1].first <= now - lag) way.pop_front();
-        return way.front().second;
+        proto::PilotState st = way.front().second;
+        if (!rest && way.size() > 1) {   // between two of them, or it goes in jerks
+            const auto& [t0, a] = way[0];
+            const auto& [t1, b] = way[1];
+            const double k = std::clamp((now - lag - t0) / std::max(1e-3, t1 - t0), 0.0, 1.0);
+            auto mid = [&](double x, double y) { return x + (y - x) * k; };
+            if (t1 - t0 < 0.3) { st.x = mid(a.x, b.x); st.y = mid(a.y, b.y); st.z = mid(a.z, b.z); st.vx = mid(a.vx, b.vx); st.vy = mid(a.vy, b.vy); st.vz = mid(a.vz, b.vz); st.yaw = a.yaw + std::remainder(b.yaw - a.yaw, 360.0) * k; }
+        }
+        // Beside the other one while both stand, not inside; it walks there and back.
+        const double r = to.yaw / 57.29578, want[2] = {rest ? to.x - 140 * std::sin(r) - st.x : 0, rest ? to.y + 140 * std::cos(r) - st.y : 0};
+        const bool there = rest && std::hypot(st.x + side[0] - to.x, st.y + side[1] - to.y) >= 110;
+        const double dx = want[0] - side[0], dy = want[1] - side[1], d = std::hypot(dx, dy), go = there ? 0 : std::min(d, 200 * std::min(step, 0.1));
+        if (rest) st.vx = st.vy = st.vz = 0;
+        if (go > 0.01) { side[0] += dx / d * go; side[1] += dy / d * go; if (std::hypot(st.vx, st.vy) < 5 && st.move == 1) { st.vx = dx / d * 200; st.vy = dy / d * 200; st.yaw = std::atan2(dy, dx) * 57.29578; } }
+        st.x += side[0]; st.y += side[1];
+        return st;
     }
 };
 

@@ -119,11 +119,10 @@ if ($log) {
     $mv = @(& $ev '"ev":"hero_moves"' | Where-Object { $_.data.move -eq 0 -or ($_.data.move -ge 4 -and $_.data.move -ne 255) })
     $on = @(& $ev '"ev":"own_move"' | Where-Object { $_.data.on })
     $pl = @(& $ev '"ev":"own_pose"')
-    $aired = @(& $ev '"ev":"own_air"')
     $items = @(& $ev '"ev":"coop_interaction"'); $said = @(& $ev '"ev":"coop_dialogue_trigger"'); $cuts = @(& $ev '"ev":"coop_cinematic_trigger"')
     $areas = @(& $ev '"ev":"coop_map_load_end"' | ForEach-Object { $_.data.level } | Select-Object -Unique)
     Write-Host "   $(if ($joined) { 'OK ' } else { 'BAD' }) you got into your level as Lune: $joined"
-    Write-Host "       you climbed, pulled up or were carried: $($mv.Count) changes. Gustave was shown doing such a move: $($on.Count) times, falling or jumping: $($aired.Count)"
+    Write-Host "       you climbed, pulled up or were carried: $($mv.Count) changes. Gustave was shown doing such a move: $($on.Count) times"
     Write-Host "       your animations shown on Gustave: $(@($pl | Where-Object { $_.data.ok }).Count) of $($pl.Count), not known there: $(@(& $ev '"ev":"own_pose_unknown"').Count)"
     Write-Host "       things you used: $($items.Count), talks: $($said.Count), cutscenes: $($cuts.Count), areas: $($areas -join ', '), fights begun: $(@(& $ev '"ev":"coop_world_battle_early"').Count)"
 } else { Write-Host "BAD the mod wrote no log" }

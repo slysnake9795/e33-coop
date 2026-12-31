@@ -1326,13 +1326,13 @@ bool move_pawn(UObject* pawn, double dir_x, double dir_y, double scale)
     return c.invoke();
 }
 
-bool teleport_pawn(UObject* pawn, const double pos[3], double yaw)
+bool teleport_pawn(UObject* pawn, const double pos[3], double yaw, bool jump)
 {
     ue::Call c(pawn, STR("K2_SetActorLocationAndRotation"));
     if (!c) return false;
     if (auto* d = static_cast<double*>(c.param_ptr(STR("NewLocation")))) { d[0] = pos[0]; d[1] = pos[1]; d[2] = pos[2]; }
     if (auto* r = static_cast<double*>(c.param_ptr(STR("NewRotation")))) { r[0] = 0; r[1] = yaw; r[2] = 0; }
-    c.set_bool(STR("bSweep"), false).set_bool(STR("bTeleport"), true);
+    c.set_bool(STR("bSweep"), false).set_bool(STR("bTeleport"), jump);
     return c.invoke();
 }
 

@@ -199,7 +199,7 @@ std::string current_level();
 struct PawnState { double pos[3]{}; double yaw = 0; double vel[3]{}; };
 bool pawn_state(UObject* pawn, PawnState& out);
 bool move_pawn(UObject* pawn, double dir_x, double dir_y, double scale);   // AddMovementInput (monde)
-bool teleport_pawn(UObject* pawn, const double pos[3], double yaw);
+bool teleport_pawn(UObject* pawn, const double pos[3], double yaw, bool jump = true);   // jump false: moved there, hair and clothes swing along
 // Allure ALS du pion d'exploration (0 marche, 1 course, 2 sprint) : réelle (GetGait) ou voulue (GetDesiredGait) ; -1 si
 // inconnue. Sprint : SprintAction(bValue), comme la touche du joueur ; SetDesiredGait en repli.
 int pawn_gait(UObject* pawn, bool desired = false);

@@ -447,6 +447,9 @@ struct Shown {                                      // on one body
     bool posed = false;
     std::string pose_text;
     std::map<std::string, std::string> pose_now, before;
+    std::map<std::string, std::string> links;   // what was written into the rope's and the wall's own animation, and whether it was still there a frame later
+    int links_kept = 0, links_lost = 0;
+    double special_since = -1;
     void apply(UObject* pawn, const proto::PilotState& p);
 private:
     void show_montage(UObject* anim, const proto::PilotState& p);

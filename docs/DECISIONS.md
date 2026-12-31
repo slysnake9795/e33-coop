@@ -770,3 +770,12 @@ The other player's hero stays the game's own follower (D-notes in `explore_own.c
 the first pawn of that class for the player. So the player's game tells what is seen (on a rope going up, down or still, hanging on a wall), and the other
 one plays the game's own animation for it on the body, which is placed along the player's way (`hang` in `explore_pose.cpp`). Ledges, grapples and strikes
 run as montages and are told as such. Not yet seen in the game.
+
+## D44 — Another player's hero is placed, not steered (2026-12-31)
+
+Up to build 136 the body of another player's hero walked by itself towards where its player was. It lagged a meter or more at a sprint, ran past a player who
+stopped and came back, hung on ground the game's followers can't walk on, and lost the player at jumps (build 135 test). Now its own movement is off, and
+it is put on the player's way frame by frame, 0.1 s behind, with the player's speed, gait and way of moving written into it, from which the game's animation
+makes the steps (`place` in `explore_own.cpp`). On ropes and walls it also gets the variables of the linked blueprints that make the pose (ABP_Rope_C:
+RopeMovementStep and RopeMovementDirection; ABP_Climbing_V2_C: ClimbingState and ClimbingDirection). If they don't stay, the plain animation of D43 is played.
+The custom ways of moving are 6 for a wall, 7 for the grapple, 8 for a rope. Not yet seen in the game.
