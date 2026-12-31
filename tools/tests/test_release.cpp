@@ -112,7 +112,7 @@ static void test_balance()
         CHECK(near(armor_lets_through(n, 16, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 16, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
         CHECK(near(without_defense(110, 7) * 110 / 124, 1) && without_defense(0, 7) == 1 && without_defense(110, 0) == 1);
         CHECK(sent.breakers == r.breakers && sent.piercing == r.piercing && r.piercing.count("Percee") && text(r).size() < 3000 && from_host("boss 1 1 1").breakers.empty());
-        CHECK(r.breakers.size() == 1 && (breaks(r.breakers, "UnleashCharge") == Breaks{1, 2}) && breaks(r.breakers, "Immolation") == Breaks{} && breaks(r.breakers, "counter:Maelle") == Breaks{});
+        CHECK(r.breakers.size() == 1 && (breaks(r.breakers, "UnleashCharge") == Breaks{0, 1}) && breaks(r.breakers, "Immolation") == Breaks{} && breaks(r.breakers, "counter:Maelle") == Breaks{});
         const Rules z = from_host(text(parse("breakers off\nbreak_plates = 2", defaults(), &bad)));
         CHECK(bad.size() == 4 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
         const Rules v = from_host(text(parse("plates SM_Boss_Eveque = 0\r\nhero_armor off\r\nbroken = 0, 25\r\n", defaults(), &bad)));   // the three switches

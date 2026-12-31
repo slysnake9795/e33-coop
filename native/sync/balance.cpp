@@ -201,7 +201,7 @@ constexpr const char* kTemplate =
     "# broken = 20, 25\r\n"
     "# Plates that a skill takes off by itself, and with full charges (Overcharge), the right Stain spent (Lune) or Foretell on the enemy (Sciel). 0, 0: none.\r\n"
     "# Only Overcharge does so far. The others here are examples; counter:Maelle is Maelle's counterattack:\r\n"
-    "# breaker UnleashCharge = 1, 2\r\n"
+    "# breaker UnleashCharge = 0, 1\r\n"
     "# breaker PerfectBreak_Gustave = 2, 2\r\n"
     "# breaker RockSlide = 2, 2\r\n"
     "# breaker counter:Maelle = 1, 1\r\n"

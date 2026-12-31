@@ -74,10 +74,10 @@ struct Breaks { int plates = 0, more = 0; };
 inline bool operator==(const Breaks& a, const Breaks& b) { return a.plates == b.plates && a.more == b.more; }
 using Breakers = std::map<std::string, Breaks>;
 
-// Besides a Break, which always does. Only this one early on (Dan, 2026-12-31). A later skill is one more entry here, or a line in balance.txt: "breaker RockSlide 2 2".
+// Besides a Break, which always does. Only this one early on, and only with full charges: it is cheap, and would be used all the time (Dan, 2026-12-31). A later skill is one more entry here, or a line in balance.txt: "breaker RockSlide 2 2".
 inline Breakers default_breakers()
 {
-    return {{std::string(hero_skills::kOvercharge), {1, 2}}};
+    return {{std::string(hero_skills::kOvercharge), {0, 1}}};
 }
 
 inline Breaks breaks(const Breakers& all, const std::string& what)

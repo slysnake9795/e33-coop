@@ -27,7 +27,7 @@ foreach ($t in 1..9) {
     $l += '{"ev":"armor_hit","turn":' + $t + ',"data":{"on":"Frey","enemy":false,"armored":true,"times":0.8,"lost":30,"landed":true,"ok":true}}'
 }
 $l += '{"ev":"armor_hit","turn":7,"data":{"on":"SM_Boss_Eveque","enemy":true,"broken":true,"element":1,"times":1.2,"lost":50,"allowed":2225,"landed":true}}'
-foreach ($b in "UnleashCharge 1", "UnleashCharge 2", "break 1") { $l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"' + $b.Split(" ")[0] + '","plates":' + $b.Split(" ")[1] + ',"left":2}}' }
+foreach ($b in "UnleashCharge 1", "break 1") { $l += '{"ev":"armor_plate_broken","turn":5,"data":{"why":"' + $b.Split(" ")[0] + '","plates":' + $b.Split(" ")[1] + ',"full_charge":' + $(if ($env:SPOIL -and $client) { "false" } else { "true" }) + ',"left":2}}' }
 $n = $(if ($sc.name -like "*play") { 3 } else { 10 })
 $l += '{"ev":"plates_bar","turn":1,"data":{"found":false,"name":"","end":349,"y":75}}'
 $l += '{"ev":"plates_card","turn":1,"data":{"open":true}}', '{"ev":"coop_pause_local","turn":1,"data":{"paused":true,"in_battle":true}}', '{"ev":"plates_card","turn":1,"data":{"open":false,"why":"test","after_s":6.1}}'
@@ -47,7 +47,7 @@ try {
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 3) "three fights"
-        Check ($(if ($spoil) { $said.Count -eq 4 } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
+        Check ($(if ($spoil) { $said.Count -eq 5 } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
         Check (Test-Path "$run.zip") "zip written"

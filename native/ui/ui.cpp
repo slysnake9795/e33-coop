@@ -197,7 +197,7 @@ constexpr Entry kTexts[] = {
     {"plates_card_title", "Plaques", "Plates"},
     {"plates_card_1", "Cet ennemi est blindé. Chaque plaque affaiblit vos coups.", "This enemy is armored. Each plate weakens your hits."},
     {"plates_card_2", "Brisez-le pour en faire sauter une, puis frappez fort tant qu'il est à terre !", "Break it to knock one off, then hit it hard while it's down!"},
-    {"plates_card_3", "La Surcharge de Gustave brise aussi des plaques.", "Gustave's Overcharge also breaks plates."},
+    {"plates_card_3", "La Surcharge de Gustave en brise aussi une, à pleine charge.", "Gustave's Overcharge at full charge breaks one too."},
     {"plates_card_close", "Espace : continuer", "Space: continue"},
     {"parry_tag", "PARADES {0}", "PARRY {0}"},
     {"taunt_end", "Fin de la provocation", "The taunt is over"},

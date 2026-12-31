@@ -4,7 +4,7 @@
 // (common/lineups.hpp): smaller numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or
 // "none"): another one there, or several enemies. "duo off": one hero against a merchant, as in the game. "skills off": bosses' own skills as in the game.
 // "plates <enemy> 3": that enemy starts with three plates (also "plates boss 3"). "plate 9.5 20 5" and "picto_armor 50 2 40": the numbers of common/armor.hpp.
-// "breaker UnleashCharge 1 2": plates that a skill takes off, and how many when it has what it is built around. "pierce Percee on": goes past plates and limit when it spends its parries.
+// "breaker UnleashCharge 0 1": plates that a skill takes off, and how many when it has what it is built around. "pierce Percee on": goes past plates and limit when it spends its parries.
 // "broken 20 25": while it is broken, percent more physical damage, and percent of its health that one attack can take (0: no limit).
 // "break_plates 1": plates that go when the enemy is broken. "breakers off": only that takes plates off, no skill of the list.
 // "hero_armor off": heroes without armor, Defense against every hit as in the game; plates stay.

@@ -118,9 +118,10 @@ function Show-Armor($ev, $stage) {
     $broken = @(& $ev '"ev":"armor_plate_broken"')
     Say ($broken.Count -or $stage -eq "play") "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
     if ($stage -ne "play") {
-        $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, not full"; "UnleashCharge 2" = "Overcharge, full"; "break 1" = "a Break" }
+        $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, full"; "break 1" = "a Break" }
         foreach ($k in $want.Keys) { Say (@($broken | Where-Object { "$($_.data.why) $($_.data.plates)" -eq $k }).Count) "   seen: $($want[$k]), $($k.Split(' ')[1]) off" }
     }
+    $weak = @($broken | Where-Object { $_.data.why -eq "UnleashCharge" -and -not $_.data.full_charge }); Say (-not $weak) "plates taken by Overcharge without full charges: $($weak.Count)"
     $other = @($broken | Where-Object { $_.data.why -notin "UnleashCharge", "break" })
     Say (-not $other) "plates taken by anything but a Break or Overcharge: $($other.Count)$(if ($other) { ' (' + (@($other | ForEach-Object { $_.data.why } | Sort-Object -Unique) -join ', ') + ')' })"
     Write-Host "   Breaks (yellow bar full, then a skill that can Break): $(@(& $ev '"ev":"armor_break"').Count)"
