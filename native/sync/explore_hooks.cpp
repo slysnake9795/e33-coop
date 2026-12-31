@@ -229,7 +229,7 @@ void subscribe()
         log().write("coop_way_out", JsonObj().add("point", ue::short_name(ctx.Context)).add("pilot", is_pilot()));
     });
     bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_GI_Custom.BP_jRPG_GI_Custom_C:ChangeMap", [](HookCtx&, UFunction*) {
-        if (s.replaying || !s.active || s.ended || !sharing() || (!is_pilot() && !own::free_on())) return;   // pas pendant le chargement de l'instantané
+        if (s.replaying || !s.active || s.ended || !sharing()) return;   // pas pendant le chargement de l'instantané
         std::string level, tag;
         if (!game::map_destination(level, tag) || is_menu_level(level)) return;   // retour au menu : pas une transition
         if (!own::claim_area(level)) return;

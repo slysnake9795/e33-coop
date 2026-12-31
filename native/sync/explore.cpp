@@ -309,19 +309,14 @@ bool handle(uint8_t from, const proto::Message& m)
         return true;
     }
     if (auto* p = std::get_if<proto::PilotState>(&m)) {
-        if (own::on()) {   // everybody's position counts, the leader's also steers this game's own hero below
-            if (s.host) {
-                if (p->pilot != from) return true;
-                s.net.relay(m, from, false);
-            }
-            if (p->pilot == s.me) return true;
-            if (s.host || sharing()) own::received(*p);
-            if (p->pilot != s.pilot) return true;
-        } else if (s.host) {
-            if (p->pilot != s.pilot || p->pilot != from) return true;   // seul le pilote publie sa position
+        // Everybody's position counts for the body that stands for them (explore_own.cpp). What follows is for the leader's.
+        if (s.host) {
+            if (p->pilot != from) return true;
             s.net.relay(m, from, false);
         }
         if (p->pilot == s.me) return true;
+        if (s.host || sharing()) own::received(*p);
+        if (p->pilot != s.pilot) return true;
         follow_stats_rx(*p);
         // Position de l'ancien niveau arrivée après le MapChange (non fiable, peut doubler le message fiable) : ignorée
         // jusqu'à la première position du pilote dans le nouveau niveau (30 s au plus).
@@ -336,7 +331,7 @@ bool handle(uint8_t from, const proto::Message& m)
     }
     if (auto* pr = std::get_if<proto::PilotRequest>(&m)) {
         if (!s.host) return true;
-        const bool back = own::free_on() && from == s.pilot;   // free walking: the lead given back after one thing
+        const bool back = from == s.pilot;   // free walking: the lead given back after one thing
         if (pr->player != from && !back) return true;
         if (!own::grants(from)) { s.net.send_to(from, proto::PilotChange{s.pilot}); return true; }
         set_pilot(pr->player, back ? "given back" : "request");
@@ -394,7 +389,7 @@ bool handle(uint8_t from, const proto::Message& m)
         log().write("coop_scene_remote", JsonObj().add("player", static_cast<int>(ss->player)).add("scene", ss->scene).add("sequence", ss->sequence)
                                              .add("cause", static_cast<int>(ss->cause)).add("cause_path", ss->cause_path).add("action", ss->action));
         if (ss->player == s.pilot && ss->player != s.me && sharing()) { sc.pending = *ss; sc.pending_at = s.now; sc.scene_rx_at = s.now; bump("scenes_received"); }
-        else if (!s.host && ss->player == 0 && is_pilot() && own::free_on() && sharing()) { sc.contested = *ss; sc.contested_at = s.now; }   // both at once: the host says who leads
+        else if (!s.host && ss->player == 0 && is_pilot() && sharing()) { sc.contested = *ss; sc.contested_at = s.now; }   // both at once: the host says who leads
         touch();
         return true;
     }
@@ -466,8 +461,6 @@ uint8_t pilot() { return s.pilot; }
 bool is_pilot() { return s.pilot == s.me; }
 
 bool claim_lead(const char* why) { return own::claim(why); }
-
-bool free_walking() { return own::free_on(); }
 
 bool enemies_here() { return own::hunted(); }
 

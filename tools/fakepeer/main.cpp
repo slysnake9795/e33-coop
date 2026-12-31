@@ -371,7 +371,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     std::optional<Inbound> inbound;
     bool session_errors = false;
     const json::Value& tp = script["take_pilot"];
-    //   "own_hero": {"hero":"Lune","behind_s":0.6,"circle":250}   the fake player walks as their own hero (-e33ownheroes=1): the leader's way,
+    //   "own_hero": {"hero":"Lune","behind_s":0.6,"circle":250}   the fake player walks as their own hero: the leader's way,
     //                                       behind_s later; once the leader has stood still for 3 s, circles of that radius (units).
     const json::Value& oh = script["own_hero"];
     std::deque<std::pair<double, proto::PilotState>> host_way;
@@ -1410,7 +1410,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                         continue;
                     }
                 }
-                if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero (-e33ownheroes=1): nothing waits for that
+                if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero: nothing waits for that
                     if (a.serve) {
                         const bool map = ps->flags & (proto::kPilotWorldMap | proto::kPilotMount);
                         if (map || !map_lead) off_map_at = now_s();

@@ -268,7 +268,7 @@ void tick(double dt)
     // que le client n'avait pas touché -> combat imposé. Ennemis rendus au jeu dès que ce joueur redevient meneur.
     {
         // Free walking: the host has just announced a fight. No other enemy may catch this player on the way into it.
-        const bool called = s.role == Role::Client && explore::free_walking() && s.early_start && s.now - s.early_start_at < 20.0 && !game::in_battle();
+        const bool called = s.role == Role::Client && s.early_start && s.now - s.early_start_at < 20.0 && !game::in_battle();
         const bool lead_here = explore::shared() && explore::enemies_here() && !called;
         const bool want_passive = s.role == Role::Client ? !lead_here : (explore::shared() && !explore::enemies_here());
         static bool was_passive = false;

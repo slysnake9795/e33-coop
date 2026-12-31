@@ -32,15 +32,6 @@ void pilot_tick()
     s.net.publish(m, false);
 }
 
-// Maximum d'une mesure, tenu dans un compteur (les scénarios vérifient les compteurs) : on ajoute la différence.
-void gauge_max(const char* name, double v)
-{
-    static std::map<std::string, int> mx;
-    const int iv = static_cast<int>(std::lround(v));
-    int& cur = mx[name];
-    if (iv > cur) { bump(name, iv - cur); cur = iv; }
-}
-
 void follow_buf_reset(FollowCtl& c, const char* why)
 {
     if (!c.buf.empty()) log().write("coop_follow_buffer_reset", JsonObj().add("why", why).add("samples", static_cast<int64_t>(c.buf.size())));
@@ -189,74 +180,7 @@ void sprint_release()
     sprint_stop(game::in_battle() ? nullptr : game::explore_pawn());
 }
 
-// Défaut de fluidité journalisé (au plus un par seconde ; les compteurs comptent tout).
-void follow_event(const char* what, double v, double rv, double own, double gap)
-{
-    if (s.now - fc.last_event_log < 1.0) return;
-    fc.last_event_log = s.now;
-    log().write("coop_follow_glitch", JsonObj().add("what", what).add("value", std::round(v)).add("pilot_speed", std::round(rv))
-                                         .add("own_speed", std::round(own)).add("gap", std::round(gap)).add("sprint", fc.sprint)
-                                         .add("starved", s.now - fc.last_arrival));
-}
-
-// Mesures de fluidité chez le suiveur (compteurs vérifiés par les scénarios ; D23) :
-//  - follow_gap_max_{walk,run,sprint} : écart max (u) au pilote (sa dernière position prolongée jusqu'à maintenant),
-//    allure du pilote stable (vitesse rendue et actuelle dans la même classe : marche 40-260, course 260-500, sprint
-//    > 500) ; follow_gap_rest_max : écart au pilote arrêté depuis 2 s ;
-//  - follow_stalls : pion presque arrêté (< 30 % de la vitesse du pilote) >= 150 ms alors que le pilote bouge (> 150
-//    u/s depuis 0,5 s) ; follow_frozen_ms_max : plus longue immobilité du pion (< 20 u/s) pilote en mouvement (> 100) ;
-//  - follow_dips : vitesse du pion < 60 % de celle du pilote >= 150 ms pendant une course / un sprint continu (> 300
-//    u/s depuis 1 s) ; follow_speed_drops : chute de vitesse du pion > 250 u/s en 0,1 s sans ralentissement du pilote ;
-//  - follow_parasitic_stops (follow_tick) : arrêt du pion alors que le pilote bouge et que ses positions arrivent.
-// Hors mesure : 2 s après un trou de données ou une téléportation, positions vieilles de plus de 0,5 s, 2 premières s.
-void follow_metrics(const Rendered& R, double rv, double own, double gap_now, double rest_gap, double pilot_now_speed)
-{
-    const bool excluded = s.now - fc.discontinuity_at < 2.0 || s.now - fc.teleport_at < 2.0 || s.now - fc.last_arrival > 0.5 ||
-                          fc.follow_since < 0 || s.now - fc.follow_since < 2.0 || R.stale;
-    fc.hist.push_back({s.now, own, rv});
-    while (!fc.hist.empty() && s.now - fc.hist.front()[0] > 0.3) fc.hist.pop_front();
-    if (rv > 150) { if (fc.rv_move_since < 0) fc.rv_move_since = s.now; } else fc.rv_move_since = -1;
-    if (rv > 300) { if (fc.rv_fast_since < 0) fc.rv_fast_since = s.now; } else fc.rv_fast_since = -1;
-    if (excluded) { fc.stall_since = fc.frozen_since = fc.dip_since = fc.rest_since = -1; return; }
-    // Écarts par allure du pilote
-    auto cls = [](double v) { return v < 5 ? 0 : v <= 40 ? -1 : v <= 260 ? 1 : v <= 500 ? 2 : 3; };
-    const int c1 = cls(rv), c2 = cls(pilot_now_speed);
-    if (c1 != fc.cls) { fc.cls = c1; fc.cls_since = s.now; }   // allure stable : même classe depuis 0,5 s
-    if (c1 == c2 && c1 > 0 && s.now - fc.cls_since >= 0.5) gauge_max(c1 == 1 ? "follow_gap_max_walk" : c1 == 2 ? "follow_gap_max_run" : "follow_gap_max_sprint", gap_now);
-    if (c1 == 0 && c2 == 0) { if (fc.rest_since < 0) fc.rest_since = s.now; else if (s.now - fc.rest_since >= 2.0) gauge_max("follow_gap_rest_max", rest_gap); }
-    else fc.rest_since = -1;
-    // Pion arrêté alors que le pilote bouge
-    if (fc.rv_move_since >= 0 && s.now - fc.rv_move_since >= 0.5 && own < 0.3 * rv) {
-        if (fc.stall_since < 0) { fc.stall_since = s.now; fc.stall_counted = false; }
-        const double ms = (s.now - fc.stall_since) * 1000.0;
-        gauge_max("follow_stall_ms_max", ms);
-        if (ms >= 150 && !fc.stall_counted) { fc.stall_counted = true; bump("follow_stalls"); follow_event("stall", ms, rv, own, gap_now); }
-    } else fc.stall_since = -1;
-    if (rv > 100 && own < 20) {
-        if (fc.frozen_since < 0) fc.frozen_since = s.now;
-        gauge_max("follow_frozen_ms_max", (s.now - fc.frozen_since) * 1000.0);
-    } else fc.frozen_since = -1;
-    // Creux de vitesse pendant une course / un sprint continu
-    if (fc.rv_fast_since >= 0 && s.now - fc.rv_fast_since >= 1.0 && own < 0.6 * rv) {
-        if (fc.dip_since < 0) { fc.dip_since = s.now; fc.dip_counted = false; }
-        if (s.now - fc.dip_since >= 0.15 && !fc.dip_counted) { fc.dip_counted = true; bump("follow_dips"); follow_event("dip", own / std::max(1.0, rv) * 100.0, rv, own, gap_now); }
-    } else fc.dip_since = -1;
-    // Chute brusque de la vitesse du pion (à-coup) : > 250 u/s en ~0,1 s, sous 85 % de la vitesse du pilote, qui n'a
-    // pas ralenti de plus de 10 % sur les 0,3 dernières s (sinon le pion ne fait que le suivre).
-    double rv_max = rv;
-    for (const auto& h : fc.hist) rv_max = std::max(rv_max, h[2]);
-    for (const auto& h : fc.hist) {
-        if (s.now - h[0] > 0.13) continue;
-        if (s.now - h[0] < 0.09) break;
-        if (rv > 150 && h[1] - own > 250 && rv >= 0.9 * rv_max && own < 0.85 * rv && s.now - fc.last_drop_at > 0.3) {
-            fc.last_drop_at = s.now;
-            bump("follow_speed_drops");
-            follow_event("speed_drop", h[1] - own, rv, own, gap_now);
-        }
-        break;
-    }
-}
-
+// --- On the world map, where only the leader moves: this player's figure is steered behind the leader's.
 void teleport_follower(UObject* pawn, const Rendered& R, const char* why, double err, double dz, double rv, double own_speed)
 {
     game::location(pawn, fc.tp_from);
@@ -271,6 +195,8 @@ void teleport_follower(UObject* pawn, const Rendered& R, const char* why, double
                                              .add("age_ms", static_cast<int64_t>((s.now - s.last_pilot_at) * 1000.0)));
 }
 
+// The leader's position, seen from here. In a level each player walks by their own stick (explore_free.cpp), so nothing below touches their hero:
+// only the world map is left, where the leader moves for everybody.
 void follow_tick()
 {
     if (!s.last_pilot || s.last_pilot->pilot != s.pilot) { sprint_release(); return; }
@@ -302,23 +228,17 @@ void follow_tick()
         return;
     }
     s.level_mismatch_since = -1;
-    // Personnage affiché (changement de personnage en exploration, essai à deux PC du 2026-10-24) : le même que le
-    // pilote. Un essai par seconde au plus ; le pion d'un personnage inconnu ici (vide) est laissé tel quel.
-    if (!own::on() && !p.chr.empty() && s.now >= s.next_char_fix) {   // own::on: explore_own.cpp chooses the hero
-        auto it = g_char_of.find(pawn);
-        if (it == g_char_of.end() || it->second != p.chr) {
-            s.next_char_fix = s.now + 1.0;
-            ue::Call c(pawn, STR("LoadAndActivateCharacter"));
-            const bool ok = c && c.set_fname(STR("CharacterName"), ue::from_utf8(p.chr).c_str()).set_bool(STR("HasSwitchCharacter"), true).invoke();
-            bump(ok ? "follower_character_switches" : "follower_character_switch_errors");
-            log().write("coop_follower_character", JsonObj().add("from", it == g_char_of.end() ? std::string() : it->second).add("to", p.chr).add("ok", ok));
-            if (ok) g_char_of[pawn] = p.chr;   // le hook le note aussi ; sans lui, pas de nouvel essai chaque seconde
-        }
-    }
     // Carte du monde : pilote sur Esquie (vol, nage) non reproductible ici -> pion tenu en fantôme sur le pilote (D19).
-    // Not for a player who walks by their own stick: it also ended their own climb 0.6 s after they took a rope, because the leader wasn't climbing, and
-    // put them back beside the leader (build 129 and 131 tests).
-    if (!own::walks_free() && mount::follow(pawn, p, s.now - s.last_pilot_at, s.now, s.net.bump)) {
+    if (own::walks_free()) {
+        sprint_release();
+        game::PawnState at;
+        if (fc.buf.empty() || !game::pawn_state(pawn, at)) return;
+        s.local_speed = std::hypot(at.vel[0], at.vel[1]);
+        s.local_speed_at = s.now;
+        own::free_tick();
+        return;
+    }
+    if (mount::follow(pawn, p, s.now - s.last_pilot_at, s.now, s.net.bump)) {
         if (fc.sprint || fc.max_written || s.follow_sprint) sprint_stop(pawn);
         fc.moving = false;
         fc.follow_since = -1;
@@ -330,13 +250,6 @@ void follow_tick()
     const double own_speed = std::hypot(me.vel[0], me.vel[1]);
     s.local_speed = own_speed;
     s.local_speed_at = s.now;
-    if (own::walks_free()) {   // this player walks by their own stick
-        if (fc.sprint || fc.max_written || s.follow_sprint) sprint_stop(pawn);
-        fc.moving = false;
-        fc.follow_since = -1;
-        own::free_tick();
-        return;
-    }
     if (fc.follow_since < 0) fc.follow_since = s.now;
     const double ctl_dt = std::clamp(s.now - fc.ctl_last, 0.0, 0.1);
     fc.ctl_last = s.now;
@@ -344,14 +257,6 @@ void follow_tick()
     if (s.now - fc.speeds_at > 2.0 && !fc.max_written) {   // pas pendant que le mod a relevé le sprint
         fc.speeds_at = s.now;
         fc.speeds_ok = game::pawn_gait_speeds(pawn, fc.speeds);
-        if (!fc.speeds_logged) {
-            fc.speeds_logged = true;
-            const float* mws = game::pawn_max_walk_speed(pawn);
-            log().write("coop_follow_als", JsonObj().add("ok", fc.speeds_ok).add("walk", fc.speeds.walk).add("run", fc.speeds.run)
-                                              .add("sprint", fc.speeds.sprint).add("max_walk", mws ? static_cast<double>(*mws) : -1.0)
-                                              .add("gait", game::pawn_gait(pawn)).add("desired", game::pawn_gait(pawn, true))
-                                              .add("clock", fc.clock));
-        }
     }
     const double run_speed = fc.speeds_ok ? fc.speeds.run : 350.0, sprint_speed = fc.speeds_ok ? fc.speeds.sprint : 720.0;
     // Pilote rendu (tampon d'interpolation)
@@ -364,7 +269,6 @@ void follow_tick()
     const double ex = R.pos[0] - me.pos[0], ey = R.pos[1] - me.pos[1], dz = R.pos[2] - me.pos[2];
     const double err = std::hypot(ex, ey);
     const double gap_now = std::hypot(last.pos[0] + last.vel[0] * ex_now - me.pos[0], last.pos[1] + last.vel[1] * ex_now - me.pos[1]);
-    const double rest_gap = std::hypot(last.pos[0] - me.pos[0], last.pos[1] - me.pos[1]);
     s.follow_error = gap_now;
     const double rv = std::hypot(R.vel[0], R.vel[1]);
     // Statistiques (résumé toutes les 15 s)
@@ -418,27 +322,8 @@ void follow_tick()
         fc.moving = false;
         ++f.stops;
         stopped = 1;
-        if (s.now - fc.last_arrival < 0.3 && pilot_now_speed > 100 && s.now - fc.follow_since >= 2.0) {
-            bump("follow_parasitic_stops");
-            follow_event("parasitic_stop", pilot_now_speed, rv, own_speed, gap_now);
-        }
     }
     if (fresh) mt_follow(gap_now, false, started, stopped);
-    follow_metrics(R, rv, own_speed, gap_now, rest_gap, pilot_now_speed);
-    // Trace détaillée (-e33followtrace=1, réglage du suivi) : une ligne toutes les 0,1 s.
-    static const bool trace = !cmdline::arg(L"e33followtrace").empty();
-    static double next_trace = 0;
-    if (trace && s.now >= next_trace) {
-        next_trace = s.now + 0.1;
-        const float* m = game::pawn_max_walk_speed(pawn);
-        log().write("coop_follow_trace", JsonObj().add("err", std::round(err)).add("gap", std::round(gap_now)).add("rv", std::round(rv))
-                                            .add("own", std::round(own_speed)).add("vc", std::round(vc)).add("mv", fc.moving).add("sp", fc.sprint)
-                                            .add("mws", m ? std::round(static_cast<double>(*m)) : -1.0).add("gait", game::pawn_gait(pawn))
-                                            .add("st", R.starved).add("buf", static_cast<int64_t>(fc.buf.size())).add("dz", std::round(dz))
-                                            .add("ss", std::round(fc.sprint_set))
-                                            .add("ang", own_speed > 50 && vc > 1 ? std::round(std::acos(std::clamp((me.vel[0] * vx + me.vel[1] * vy) / (own_speed * vc), -1.0, 1.0)) * 57.2958) : 0.0)
-                                            .add("x", std::round(me.pos[0])).add("y", std::round(me.pos[1])));
-    }
     // Pion bloqué (obstacle) : vitesse voulue nette mais immobile 2 s -> téléportation.
     if (fc.moving && vc > 200 && own_speed < 40 && err > 150) {
         if (fc.stuck_since < 0) fc.stuck_since = s.now;
@@ -456,28 +341,6 @@ void follow_tick()
     if (fc.sprint) {
         f.sprint_s += fdt;
         if (own_speed > run_speed + 50) f.sprint_gait_ok_s += fdt;
-        // Diagnostic : sprint voulu mais pas accordé par l'ALS (hôte suiveur à 300 u/s, allure 1, pendant que le client
-        // sprintait, 2026-10-25 ; jamais vu chez le client suiveur). L'ALS refuse le sprint si l'entrée < 0,9 ou, en mode
-        // « LookingDirection », si le mouvement s'écarte de plus de 50° de la visée : on relève ces valeurs.
-        static double refused_since = -1, next_refused_log = 0;
-        if (own_speed < run_speed + 20 && fc.moving) {
-            if (refused_since < 0) refused_since = s.now;
-            if (s.now - refused_since > 1.5 && s.now >= next_refused_log) {
-                next_refused_log = s.now + 10.0;
-                bump("follow_sprint_refused");
-                const auto* rm = ue::value_ptr<uint8_t>(pawn, STR("RotationMode"));
-                const auto* st = ue::value_ptr<uint8_t>(pawn, STR("Stance"));
-                const auto* in = ue::value_ptr<float>(pawn, STR("MovementInputAmount"));
-                const auto* aim = ue::value_ptr<double>(pawn, STR("AimingRotation"));
-                const double vel_yaw = std::atan2(me.vel[1], me.vel[0]) * 57.2958;
-                log().write("coop_follow_sprint_refused", JsonObj().add("own", std::round(own_speed)).add("rv", std::round(rv))
-                                                            .add("gait", game::pawn_gait(pawn)).add("desired", game::pawn_gait(pawn, true))
-                                                            .add("rot_mode", rm ? static_cast<int>(*rm) : -1).add("stance", st ? static_cast<int>(*st) : -1)
-                                                            .add("input", in ? static_cast<double>(*in) : -1.0)
-                                                            .add("aim_yaw", aim ? std::round(aim[1]) : 0.0).add("vel_yaw", std::round(vel_yaw))
-                                                            .add("speeds", fc.speeds_ok).add("sprint_set", std::round(fc.sprint_set)));
-            }
-        } else refused_since = -1;
         if (s.now >= fc.next_gait_assert) {   // le jeu peut remettre l'allure (fin de dialogue, zone…)
             fc.next_gait_assert = s.now + 0.5;
             if (game::pawn_gait(pawn, true) != 2) game::set_pawn_desired_gait(pawn, 2);

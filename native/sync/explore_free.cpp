@@ -1,4 +1,4 @@
-// Both players walk freely (step 3 of free characters). On in normal play since build 106, -e33freewalk=0 turns it off; a test says it itself.
+// Both players walk freely (step 3 of free characters). Always on: no player follows another in a level.
 //
 // One player still leads at any moment, and everything that already works for a leader who changes (F8) is used as it is:
 //  - The other one's own stick and keys work, nothing steers their hero. They are only brought over when they are too far away, or when a scene
@@ -68,27 +68,22 @@ double off_leader()
 
 } // namespace
 
-bool free_on()
-{
-    static const std::wstring a = cmdline::arg(L"e33freewalk");
-    static const bool v = on() && (a == L"1" || (a.empty() && !cmdline::test_mode()));
-    return v;
-}
-
 static bool fights_on()
 {
     static const std::wstring a = cmdline::arg(L"e33freefights");
-    static const bool v = free_on() && (a == L"1" || (a.empty() && !cmdline::test_mode()));
+    static const bool v = (a == L"1" || (a.empty() && !cmdline::test_mode()));
     return v;
 }
 
 // Both players in a level, each on their own two feet.
 static bool both_on_foot()
 {
-    if (!free_on() || !sharing() || !game::explore_pawn()) return false;
+    UObject* pawn = game::explore_pawn();
+    if (!sharing() || !pawn) return false;
     static double next = 0;
     static bool map = false;
-    if (s.now >= next || s.now < next - 1) { next = s.now + 0.2; map = on_world_map(); }
+    static UObject* of = nullptr;   // a new level: looked up at once
+    if (s.now >= next || s.now < next - 1 || pawn != of) { next = s.now + 0.2; of = pawn; map = on_world_map(); }
     return !map;
 }
 
@@ -101,7 +96,7 @@ bool claim(const char* why)
 {
     if (is_pilot()) { if (std::string_view(why) == "scene") w.scene_at = s.now; return true; }
     const std::string what = why;   // a fight or a way out: the game may already be on its way there
-    if (!(what == "fight" || what == "area" ? free_on() && sharing() : walks_free()) || s.replaying || !s.active || s.ended || others_in_narrative()) return false;
+    if (!(what == "fight" || what == "area" ? sharing() : walks_free()) || s.replaying || !s.active || s.ended || others_in_narrative()) return false;
     if (sc.scene_rx_at >= 0 && s.now - sc.scene_rx_at < 10) return false;   // the leader's own scene, starting here
     const uint8_t home = s.pilot;
     if (s.host) { set_pilot(s.me, why); s.net.publish(proto::PilotChange{s.me}, true); }
@@ -117,7 +112,7 @@ bool claim(const char* why)
 static bool exits_on()
 {
     static const std::wstring a = cmdline::arg(L"e33freeexits");
-    static const bool v = free_on() && (a == L"1" || (a.empty() && !cmdline::test_mode()));
+    static const bool v = (a == L"1" || (a.empty() && !cmdline::test_mode()));
     return v;
 }
 
@@ -132,24 +127,24 @@ bool claim_area(const std::string& level)
 {
     if (is_pilot()) return true;
     const bool out = exits_on() && s.now - w.walked_out_at < 3.0 && s.now >= w.walked_out_at;
-    if (free_on()) log().write("free_area", JsonObj().add("level", level).add("walked_out", out).add("settled", static_cast<int>(settled_leader())).add("expected", s.expect_level));
-    if (!free_on() || (settled_leader() != s.me && !out) || level == s.expect_level || (s.last_pilot && s.last_pilot->level == level)) return false;
+    log().write("free_area", JsonObj().add("level", level).add("walked_out", out).add("settled", static_cast<int>(settled_leader())).add("expected", s.expect_level));
+    if ((settled_leader() != s.me && !out) || level == s.expect_level || (s.last_pilot && s.last_pilot->level == level)) return false;
     return claim("area");
 }
 
 // Host: may that player have the lead now? Both can start a talk in the same moment: the host's own one wins, also before poll_tick has seen it.
 bool grants(uint8_t player)
 {
-    if (!free_on() || s.pilot == player || !is_pilot()) return true;
+    if (s.pilot == player || !is_pilot()) return true;
     return !s.local_narr && s.now - w.scene_at > 1.5 && !game::in_dialogue() && !game::playing_cinematic();
 }
 
 // An item lying in the level: picking it up needs no lead, so it is passed on even while the other player's talk begins.
-bool item(const std::string& actor) { return free_on() && actor.find("BP_Chest") != std::string::npos; }
+bool item(const std::string& actor) { return actor.find("BP_Chest") != std::string::npos; }
 
 bool personal(const std::string& actor)
 {
-    return free_on() && (actor.find("BP_GPE_Rope") != std::string::npos || actor.find("BP_Holds") != std::string::npos || actor.find("BP_GrapplePoint") != std::string::npos);
+    return (actor.find("BP_GPE_Rope") != std::string::npos || actor.find("BP_Holds") != std::string::npos || actor.find("BP_GrapplePoint") != std::string::npos);
 }
 
 // A scene or a talk of the leader is about to start here: this hero has to be there.
@@ -179,7 +174,6 @@ void free_tick()
 
 void lead_tick()
 {
-    if (!free_on()) return;
     if (s.pilot != w.seen) { w.seen = s.pilot; w.seen_at = s.now; }
     if (s.now - w.seen_at >= kSettled || s.now < w.seen_at) w.settled = s.pilot;
     if (const bool f = walks_free(); f != w.walking) { w.walking = f; log().write("free_walk", JsonObj().add("on", f).add("leads", is_pilot())); }
@@ -194,6 +188,6 @@ void lead_tick()
 
 void lead_kept() { w.lent = false; }
 
-uint8_t settled_leader() { return free_on() ? w.settled : s.pilot; }
+uint8_t settled_leader() { return w.settled; }
 
 } // namespace e33::explore::detail::own

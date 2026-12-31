@@ -255,7 +255,7 @@ try {
         $limit = $TimeoutSec
         if ($leader) {
             $sc.save = "e33coop-test/REPEAT"
-            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=0", "-e33seed=1234", "-e33updates=off")
+            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33freefights=0", "-e33seed=1234", "-e33updates=off")
             $team = @(if ($Curator) { "Frey", "Lune", "Maelle", "Sciel" } else { "Frey", "Lune" })
             if ($Curator) { $sc.add_heroes = @("Maelle", "Sciel"); $sc.party = $team; $sc.launch_args += "-e33owners=Lune:1" }
             $steps += $wait, @{ do = "set_party"; party = $team }, (Do-Build "stock" "Lune"), (Do-Build "materials" "Lune"), (Do-Build "levels" "Lune"), (Do-Build "levels" "Frey")
@@ -296,7 +296,7 @@ try {
             $limit = $TimeoutSec + $HandsSec
             $sc.timeout_s = $limit
             $sc.join = $true
-            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=0", "-e33updates=off")
+            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33freefights=0", "-e33updates=off")
             if ($Menus) { $steps += $wait, @{ do = "wait"; s = 10 }; $steps += $place; $steps += @{ do = "wait"; s = 4 }, (Do-Build "points" "Lune"), (Do-Build "report" "Lune"); $steps += $hands }
             else {
             $steps += $wait, (Soft "parties_applied" 1 240), @{ do = "wait"; s = 6 }

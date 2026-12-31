@@ -250,7 +250,7 @@ bool special(const proto::PilotState& p)
 
 void read(UObject* pawn, proto::PilotState& m)
 {
-    if (!own::on() || !pawn || (m.flags & (proto::kPilotWorldMap | proto::kPilotMount)) || own::scene_on_here()) return;
+    if (!pawn || (m.flags & (proto::kPilotWorldMap | proto::kPilotMount)) || own::scene_on_here()) return;
     UObject* anim = anim_of(pawn);
     if (ue::Call c(pawn, STR("GetCurrentMontage")); c && c.invoke())
         if (UObject* montage = c.out_object(STR("ReturnValue"))) {

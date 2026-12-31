@@ -56,7 +56,7 @@ void subscribe()
                                     : nullptr;
         if (!p) {
             bump("world_battle_without_host_start");
-            if (explore::free_walking()) s.lone_battle_at = s.now;
+            s.lone_battle_at = s.now;
             log().write("coop_world_battle_early", JsonObj().add("enemy", ue::short_name(ctx.Context)));
             // Client meneur (F8) : son pion a touché l'ennemi, l'hôte n'a rien lancé (son pion suiveur peut être loin :
             // 17 s d'écart le 2026-10-24, chacun son combat). Demande à l'hôte de lancer ce combat (D34) :

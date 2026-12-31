@@ -753,3 +753,12 @@ learned on that hero stayed learned on that PC (`LoadCharacterState` doesn't tak
 **Look again if**: `menu_lock_gate` with ok false (the game has renamed something), `menu_lock_put_back` (a way in that isn't covered), or `hero_menu` with panel false. With `-e33menumap=1` the log
 lists what the menus are made of (`menu_map`) and the parameters of the functions (`menu_lock_function`). Test: `tools/dev/hero-builds.ps1 -Menus`, with
 `-Curator` for the camp.
+
+## D42 — No player follows another in a level (2026-12-31, Dan's choice, replaces D23 there)
+
+Each player walks as their own hero, always. The switches `-e33ownheroes=0` and `-e33freewalk=0` are gone, and so is the code behind them: steering a player's
+own hero after the leader in a level, showing the leader's hero on it, ending its climb when the leader isn't climbing (build 131: that froze Lune on a
+rope), and the measures of how smoothly it followed (`follow_*`, scenarios `p8_sprint_*`).
+
+What still moves a player's hero, on purpose: the world map (the leader moves for both, `mount.cpp` and `follow_tick`), a talk or cutscene of the other player
+(brought over), standing more than 60 m from a leader who stands still (brought over), and a level the leader has gone to (`explore_maps.cpp`).

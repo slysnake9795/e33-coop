@@ -3,7 +3,7 @@
 # Two launches, nothing to press:
 #   leader: the game is Dan's side (Gustave leads). First alone, for the frame rate. Then fakepeer.exe joins as Lune's player: she walks the
 #           leader's way a moment later and goes in circles when he stands still. Walk, sprint, a fight, the camp and back. Everything is recorded.
-#   joined: the game joins that recording as Lune's player. It must play Lune, walk where she wants (-e33freewalk=1: the real W key, a
+#   joined: the game joins that recording as Lune's player. It must play Lune, walk where she wants ( the real W key, a
 #           walk, standing still, the lead for a moment, brought over when far away), and see Gustave where the leader is.
 # -Hands with -From: only her side, and a person plays her: items, a fight (the recorded one begins when hers does and plays by itself, once), and the
 #   way out of the area (Home puts her beside an item, F9 sets off the way out from anywhere). A stand-in Gustave walks behind her. The game closes after she left the area, or earlier by hand.
@@ -144,7 +144,7 @@ try {
             $sc.save = "e33coop-test/REPEAT"
             $sc.enemy_hp = @(@{ turn = 1; pct = 5 })
             $sc.add_heroes = @("Maelle", "Sciel"); $sc.party = @("Frey", "Lune", "Maelle", "Sciel")   # their followers must not be seen
-            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=1", "-e33seed=1234", "-e33updates=off")
+            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33freefights=1", "-e33seed=1234", "-e33updates=off")
             $steps = @($wait, (Follower "scout" @{ far = 2500 }), (Follower "run"), (Follower "watch" @{ s = 6 }))   # alone: the frame rate to compare with
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 4 }
             $steps += (Follower "run"), (Follower "run" @{ sprint = $true }), (Follower "watch" @{ s = 14 })
@@ -191,7 +191,7 @@ try {
         } else {
             if (-not (Test-Path $rec) -or -not (Test-Path $snapshot)) { Write-Host "BAD '$stage' skipped: the leader's launch left no recording"; continue }
             $sc.join = $true
-            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33ownheroes=1", "-e33freewalk=1", "-e33freefights=1", "-e33updates=off")
+            $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33freefights=1", "-e33updates=off")
             # She walks by herself: the real W key, a walk of her own and back, standing still, and the lead for a moment. Then she stays where she is.
             $steps = @($wait, (Follower "keys" @{ s = 2 }), (Follower "scout" @{ far = 800 }), (Follower "run"), (Follower "watch" @{ s = 5 }), (Follower "claim"), (Follower "watch" @{ s = 8 }))
             $steps += @(@{ do = "wait"; until = "map_changes_followed"; is = ">=2"; timeout = ($TimeoutSec - 60) }, @{ do = "wait"; s = 5 }, $wait, @{ do = "wait"; s = 8 }, (Follower "enemies_on"), (Follower "fight"))   # last: an enemy has to catch her

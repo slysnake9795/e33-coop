@@ -109,7 +109,6 @@ struct S {
     double cj_next_diag = 0;                      // client : prochain journal de l'attente du monde
     int join_stuck_test = 0;                      // test : -e33joinstuck=N, monde vu « pas prêt » pendant les N premiers chargements
     int cj_loads_total = 0;                       // client : chargements demandés dans la session (tous instantanés)
-    double next_char_fix = 0;                     // suiveur : prochain essai de copie du personnage affiché
     // Pilote
     uint8_t pilot = 0;
     uint32_t pilot_seq = 0;
@@ -263,7 +262,6 @@ extern FollowStats fstats;
 //    pour rattraper un retard), rendue à l'ALS à la sortie du sprint ;
 //  - téléportation seulement si elle se justifie : trou de données ou saut du pilote (« gap »), écart > 800 u qui ne
 //    se résorbe pas en 1 s ou > 1600 u, pion bloqué 2 s, écart vertical > 400 u pendant 0,5 s ;
-//  - mesures de fluidité en compteurs (follow_metrics), vérifiées par les scénarios p8_*.
 constexpr double kRenderDelay = 0.10;        // retard de rendu au-delà du transit minimal (horloge du pilote)
 
 constexpr double kRenderDelayNoClock = 0.12; // sans horloge (ancien enregistrement) : instants de réception
@@ -300,23 +298,11 @@ struct FollowCtl {
     bool max_written = false;
     game::GaitSpeeds speeds{};
     bool speeds_ok = false;
-    bool speeds_logged = false;
     double speeds_at = -100;
     double far_since = -1, far_err0 = 0;
     double dz_since = -1;
     double stuck_since = -1;
     double follow_since = -1;               // pion conduit depuis
-    // Mesures
-    double rv_move_since = -1;              // vitesse rendue du pilote > 150 depuis
-    double rv_fast_since = -1;              // > 300 depuis
-    double stall_since = -1; bool stall_counted = false;
-    double frozen_since = -1;
-    double dip_since = -1; bool dip_counted = false;
-    double rest_since = -1;
-    int cls = -2; double cls_since = 0;     // classe d'allure du pilote rendu (marche, course, sprint) et depuis quand
-    double last_drop_at = -10;
-    double last_event_log = -10;
-    std::deque<std::array<double, 3>> hist; // (instant, vitesse du pion, vitesse rendue du pilote) sur 0,3 s
 };
 extern FollowCtl fc;
 
@@ -445,7 +431,6 @@ void follow_new_game();
 void client_join_tick();
 void on_chunk(const proto::SaveChunk& c);
 void pilot_tick();
-void gauge_max(const char* name, double v);
 void follow_buf_reset(FollowCtl& c, const char* why);
 void follow_push(FollowCtl& c, const proto::PilotState& p);
 bool follow_render(const FollowCtl& c, double r, Rendered& out);
@@ -471,15 +456,13 @@ private:
 
 // Each player walks as their own hero and sees the other players' heroes (explore_own.cpp).
 namespace own {
-bool on();                                          // on unless -e33ownheroes=0; in a test only with =1
 void received(const proto::PilotState& p);          // where another player is, leader or not
 void trail(const proto::PilotState& p, const double me[3], Rendered& R);   // not leading: the point to walk to, some steps behind the leader on the leader's own way
 void tick(double dt);
 void forget(uint8_t player);
 void release_all(const char* why);
 bool scene_on_here();                               // a talk or a scene in this game
-// Walking freely (explore_free.cpp), -e33freewalk=1.
-bool free_on();
+// Walking freely (explore_free.cpp).
 bool walks_free();                                  // not leading, and nothing steers this player's hero
 bool claim(const char* why);                        // this player starts something: takes the lead for it. true: leads
 bool claim_area(const std::string& level);
@@ -500,8 +483,6 @@ void sprint_start(UObject* pawn);
 void sprint_off(UObject* pawn);
 void sprint_stop(UObject* pawn);
 void sprint_release();
-void follow_event(const char* what, double v, double rv, double own, double gap);
-void follow_metrics(const Rendered& R, double rv, double own, double gap_now, double rest_gap, double pilot_now_speed);
 void teleport_follower(UObject* pawn, const Rendered& R, const char* why, double err, double dz, double rv, double own_speed);
 void follow_tick();
 void set_pilot(uint8_t p, const char* why);

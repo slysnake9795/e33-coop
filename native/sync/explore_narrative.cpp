@@ -246,7 +246,7 @@ void scene_tick()
     if (s.local_narr || game::playing_cinematic() || game::in_dialogue()) {
         // Both started a talk in the same moment, with different people: each stays in their own and answers there.
         const double after = sc.local_scene_at - sc.touched_at;
-        if (own::free_on() && sc.touched_at >= 0 && after >= 0 && after < 1.5 && s.now - sc.local_scene_at < 5.0 && !same_scene(key, sc.local_scene)) {
+        if (sc.touched_at >= 0 && after >= 0 && after < 1.5 && s.now - sc.local_scene_at < 5.0 && !same_scene(key, sc.local_scene)) {
             sc.apart = true;
             s.choices.clear();
             bump("scenes_apart");
@@ -314,7 +314,7 @@ void scene_tick()
             }
         } else {
             sc.next_zone_look = s.now + 0.5;
-            if (own::free_on() && s.now - sc.pending_at < 5.0) return;
+            if (s.now - sc.pending_at < 5.0) return;
             log().write("coop_scene_zone_missing", JsonObj().add("zone", m.cause_path));
         }
     }

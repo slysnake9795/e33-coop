@@ -1,4 +1,4 @@
-// Each player walks as their own hero and sees the others' (step 2 of free characters). On in normal play, -e33ownheroes=0 turns it off; a test says it itself.
+// Each player walks as their own hero and sees the others' (step 2 of free characters). Always on.
 //
 // The game has followers of its own, one body per hero of the party (BP_Pawn_AICompanion_<hero>_C). On each PC the body of another player's
 // hero is taken over: its behavior tree is stopped and it walks where that player's own game says they are. Measured with walk-test.ps1
@@ -521,13 +521,6 @@ void log_tick(double dt)
 
 bool scene_on_here() { return scene_on(); }
 
-bool on()
-{
-    static const std::wstring a = cmdline::arg(L"e33ownheroes");
-    static const bool v = a == L"1" || (a.empty() && !cmdline::test_mode());
-    return v;
-}
-
 void received(const proto::PilotState& p)
 {
     Body& b = bodies[p.pilot];
@@ -542,7 +535,7 @@ void received(const proto::PilotState& p)
 
 void trail(const proto::PilotState& p, const double me[3], Rendered& R)
 {
-    if (!on() || (p.flags & (proto::kPilotWorldMap | proto::kPilotMount))) return;
+    if ((p.flags & (proto::kPilotWorldMap | proto::kPilotMount))) return;
     auto gap = [](const std::array<double, 3>& a, const double* b) { return std::hypot(a[0] - b[0], a[1] - b[1]); };
     if (p.level != way_level || p.pilot != way_leader || (!way.empty() && (gap(way.back(), R.pos) > 400 || std::fabs(way.back()[2] - R.pos[2]) > 400))) {
         way.clear();
@@ -590,11 +583,8 @@ void release_all(const char* why)
 
 void tick(double dt)
 {
-    static const bool measure = on() || !cmdline::arg(L"e33ownheroes").empty();   // =0: only the measures, to compare with
-    if (!measure) return;
     if (!sharing()) { if (!hidden.empty()) unhide_all(); return; }   // nobody else here any more
     log_tick(dt);
-    if (!on()) return;
     UObject* pawn = game::explore_pawn();
     const std::string level = pawn && !game::in_battle() && !game::map_change_in_progress() ? game::current_level() : std::string();
     if (level != level_seen) {   // a fight or a loading: the bodies are not the same ones afterwards
