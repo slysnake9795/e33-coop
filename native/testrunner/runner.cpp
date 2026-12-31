@@ -1785,7 +1785,7 @@ void subscribe()
 //   {"do":"trigger","players":1}          combat du scénario (encounter, party) dès que "players" clients sont connectés
 //   {"do":"build","character":"Verso","op":"reset_attributes"}   modifie un build (comme un menu)
 //   {"do":"mount","op":"call|move|watch|wait_mount",…}   monture d'Esquie (mount.cpp)
-//   {"do":"hero_walk","op":"scout|run|home|watch|keys|claim|enemies_on|fight"}   a script moves this player's hero (hero_walk.hpp)
+//   {"do":"hero_walk","op":"scout|run|home|watch|keys|claim|enemies_on|fight|people|add|as|team|body"}   a script moves this player's hero (hero_walk.hpp)
 //   {"do":"request_pilot"} | {"do":"end"}
 // "check" (facultatif, sur toute étape) : {"<compteur>":"<attente>"} vérifié à la fin de l'étape.
 UObject* find_interactable(const std::string& prefix)

@@ -282,6 +282,82 @@ bool keys(const json::Value& st, bool first, double t, std::string& err)
     return true;
 }
 
+// Which people of the story can a second player be (the prologue: Maelle, Sophie)? Everybody in the level is written down: the closest 60, and all whose
+// name has one of these two in it, however far away.
+void who_is_here(const std::string& why)
+{
+    std::vector<UObject*> all;
+    UObjectGlobals::FindAllOf(STR("Pawn"), all);
+    UObject* me = game::explore_pawn();
+    P3 mp{};
+    where(me, mp);
+    struct Row { double off; bool named; std::string line; };
+    std::vector<Row> rows;
+    for (UObject* o : all) {
+        P3 p{};
+        const std::string name = o ? ue::to_utf8(o->GetName()) : std::string("Default__");
+        if (name.rfind("Default__", 0) == 0 || !where(o, p)) continue;
+        const std::string cls = ue::short_name(o->GetClassPrivate());
+        const std::string both = name + " " + cls;
+        const bool named = both.find("Maelle") != std::string::npos || both.find("Sophie") != std::string::npos;
+        const double off = flat(p, mp);
+        rows.push_back({off, named, JsonObj().add("class", cls).add("name", name).add("off", std::round(off)).add("hidden", ue::get_bool(o, STR("bHidden"))).add("me", o == me).str()});
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.named != b.named ? a.named : a.off < b.off; });
+    std::string list = "[";
+    for (size_t i = 0; i < rows.size() && i < 60; ++i) list += (i ? "," : "") + rows[i].line;
+    auto joined = [](const std::vector<std::string>& v) { std::string out; for (const auto& n : v) out += (out.empty() ? "" : ",") + n; return out; };
+    UObject* man = ue::get_object(me, STR("BP_AICompanion_CompanionManager"));
+    ue::Call can(man, STR("CanSpawnCompanions"));
+    const bool asked = man && can && can.invoke();
+    log().write("fl_people", JsonObj().add("why", why).add("level", game::current_level()).add("team", joined(game::party_names())).add("known", joined(game::character_names()))
+                                 .add("looks_like", looks_like(me)).add("manager", man != nullptr).add("can_spawn", asked ? (can.out_bool(STR("ReturnValue")) ? 1 : 0) : -1)
+                                 .add("pawns", static_cast<int64_t>(rows.size())).raw("list", list + "]"));
+}
+
+// "add": the hero's starting state is put into the game, as the story does. "as": the player walks as that hero.
+void be(const std::string& hero, bool add)
+{
+    UObject* me = game::explore_pawn();
+    const std::string before = looks_like(me);
+    std::string err;
+    bool ok = false;
+    if (add) ok = game::add_story_hero(hero, 1, err);
+    else {
+        ue::Call c(me, STR("LoadAndActivateCharacter"));
+        ok = me && c && c.set_fname(STR("CharacterName"), ue::from_utf8(hero).c_str()).set_bool(STR("HasSwitchCharacter"), true).invoke();
+    }
+    log().write("fl_be", JsonObj().add("hero", hero).add("add", add).add("ok", ok).add("err", err).add("before", before));
+}
+
+// The team outside fights, and the game asked for a body for each of them.
+void team(const json::Value& st)
+{
+    std::vector<std::string> names;
+    std::string err;
+    const std::string list = st["heroes"].as_string("Frey");
+    for (size_t at = 0; at <= list.size();) {
+        const size_t end = std::min(list.find(',', at), list.size());
+        if (end > at) names.push_back(list.substr(at, end - at));
+        at = end + 1;
+    }
+    const bool ok = game::set_party_names(names, err);
+    UObject* man = ue::get_object(game::explore_pawn(), STR("BP_AICompanion_CompanionManager"));
+    if (ue::Call on(man, STR("SetCompanionsEnabled")); man && on) on.set_bool(STR("Enabled"), true).invoke();
+    ue::Call all(man, STR("SpawnAllCompanions"));
+    const bool asked = man && all && all.invoke();
+    log().write("fl_team", JsonObj().add("heroes", list).add("ok", ok && game::party_names() == names).add("err", err).add("asked", asked));
+}
+
+// Shows a hero's body, if the game made one.
+void show_body(const std::string& hero)
+{
+    UObject* f = follower(hero);
+    const bool ok = f && game::set_pawn_visible(f, true);
+    if (ue::Call a(f, STR("MakeCompanionAppear")); f && a) a.invoke();
+    log().write("fl_body", JsonObj().add("hero", hero).add("found", f != nullptr).add("shown", ok));
+}
+
 // Free walking: put near the closest enemy, then only that enemy and this player's own steps. The enemy has to start the fight itself.
 bool fight(const json::Value& st, bool first, double t, std::string& err)
 {
@@ -360,6 +436,10 @@ static bool run_step(const json::Value& st, bool first, double t, float dt, std:
         put_player_home();
         return true;
     }
+    if (op == "people") { who_is_here(st["why"].as_string("")); return true; }
+    if (op == "add" || op == "as") { be(st["hero"].as_string("Maelle"), op == "add"); return true; }
+    if (op == "team") { team(st); return true; }
+    if (op == "body") { show_body(st["hero"].as_string("Maelle")); return true; }
     if (op == "enemies_on") { game::restore_world_enemies(); return true; }
     err = "unknown hero_walk op: " + op;
     return false;
