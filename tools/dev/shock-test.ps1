@@ -1,14 +1,16 @@
 # Shock, Conductive Shock and Overloaded, and the picto Critical Burn, see docs/DECISIONS.md D62. One fight by itself, one launch, four turns of Lune's, 26 turns at most.
-# Only Lune, against a Portier, a Lancelier and a Volester, at level 6 so that Electrify doesn't kill them. Electrify every time, its first three hits are critical for sure. Lune wears Critical Burn.
+# Lune takes every hit: a parry would bring a counterattack, which can jump too. Only Lune, against a Portier, a Lancelier and a Volester, at level 6 so that Electrify doesn't kill them. Electrify every time, its first three hits are critical for sure. Lune wears Critical Burn.
 #   turn 1   the first enemy, one Fire Stain: shock, and it jumps to the ones beside it
 #   turn 2   the second one, a Lightning Stain too: Conductive Shock, that Stain is spent
 #   turn 3   the third one burns and is one stack short: Overloaded, with Rush
 #   turn 4   Immolation on the third one: fire hurts it 25 percent more
 #   -Stage long: Conductive Shock on the Portier on turn 1 (a Volester in the air dodges skills, so it stayed unseen in the first run), two Immolations whose damage jumps, then Thunderfall.
+#   -Stage gustave: only Gustave. The test shocks the Portier, one stack short. Overcharge with full Charges makes it conductive, its sure critical hit adds no stack (or the Portier would be
+#            Overloaded). Then two Lumiere Assaults whose damage jumps, and another full Overcharge.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
-    [ValidateSet("first", "long")][string]$Stage = "first",
+    [ValidateSet("first", "long", "gustave")][string]$Stage = "first",
     [int]$SettleSec = 8,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -65,7 +67,7 @@ function New-Scenario {
         pictos = @{ Lune = @("CritChanceOnBurn") }; learn = @(, (Asset "Lune" "Electrify"))
         close_pause = $true; action_delay_s = 3; combo_auto_success = 0; timeout_s = 560; hero_ap = 9
         immortal_heroes = $true; hero_hp = 99999; heal_enemies = $true; enemy_hp_x = 1; break_after = 99
-        target_hero = "Lune"; defense_turns = @(@("fail"), @("parry"), @("fail", "dodge")); sure_crits = @(, "Electrify")
+        target_hero = "Lune"; defense_turns = @(, @("fail")); sure_crits = @(, "Electrify")
         lune_stains = @(@(, 2), @(2, 4), @(, 2), @(, 3))
         prep = @{ Lune = @(@{}, @{}, @{ shock = @(, "E2"); statuses = @(, @{ unit = "E2"; buff = "Burn"; stacks = 3; turns = 3 }) }, @{}) }
         actions = @((& $elec 0), (& $elec 1), (& $elec 2), $fire)
@@ -74,6 +76,13 @@ function New-Scenario {
     if ($Stage -eq "long") {
         $fire.target = "enemy:0"; $sc.learn = @((Asset "Lune" "Electrify"), (Asset "Lune" "Thunderfall")); $sc.sure_crits = @("Electrify", "ThunderFall"); $sc.prep = @{}
         $sc.lune_stains = @(@(2, 4), @(, 3), @(, 3), @(2, 4)); $sc.actions = @((& $elec 0), $fire, $fire, (Skill "Lune" "ThunderFall"))
+    }
+    if ($Stage -eq "gustave") {
+        $over = Skill "Frey" "UnleashCharge"; $over.target = "enemy:0"; $plain = Skill "Frey" "Combo1_Gustave"; $plain.target = "enemy:0"
+        $sc.party = @(, "Frey"); $sc.target_hero = "Frey"; $sc.Remove("pictos"); $sc.Remove("learn"); $sc.Remove("lune_stains")
+        $sc.builds = @{ Frey = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
+        $sc.sure_crits = @(, "UnleashCharge"); $sc.full_charge = @(1, 4); $sc.prep = @{ Frey = @(, @{ shock = @(, "E0") }) }
+        $sc.actions = @($over, $plain, $plain, $over); $sc.done = @{ Frey = 4 }
     }
     $sc
 }
@@ -90,6 +99,8 @@ function Show-Shock($ev) {
             "shock_ui" { "   shown at the health bar: $($d.text)" }
             "shock_conductive" { "   CONDUCTIVE on $($d.spot), $($d.turns) turns" }
             "hs_second_stain" { "   second Stain spent: $($d.before) -> $($d.after)" }
+            "shock_test" { "   the test gives $($d.spot) $($d.stacks) of $($d.needs) shock" }
+            "shock_overcharge" { "   OVERCHARGE makes it conductive: $($d.stacks) of $($d.needs), $($d.turns) turns" }
             "shock_overload" { "   OVERLOADED: $($d.spot)" }
             "shock_gone" { "   shock over on $($d.spot)" }
             "shock_over_hit" { "   hit on the overloaded one, element $($d.final_element), times $($d.times)" }
@@ -99,12 +110,18 @@ function Show-Shock($ev) {
     $of = { param($n) @($all | Where-Object { $_.ev -eq $n }) }
     $first = @(& $ev '"ev":"tr_turn"')[0]; $foes = @($first.data.state.enemies).Count; Say ($foes -eq 3) "enemies in the fight: $foes"
     $rules = @(& $of "balance_rules"); Say ($rules.Count -and "$($rules[0].data.rules)" -match 'shock on;shock 1 ') "shock is on: $([regex]::Match("$($rules[0].data.rules)", 'shock on.*?overload [\d. ]+').Value)"
-    $gain = @(& $of "shock_gain"); Say ($gain.Count) "critical lightning hits that gave shock: $($gain.Count)"
+    $gain = @(& $of "shock_gain"); Say ($gain.Count -or $Stage -eq "gustave") "critical lightning hits that gave shock: $($gain.Count)"
     $jump = @(& $of "shock_jump"); $wrong = @($jump | Where-Object { -not $_.data.ok -or ([math]::Abs($_.data.took - $_.data.wanted) -gt 1.5 -and -not $_.data.dead) })
     Say (@($jump | Where-Object { $_.data.took -gt 0 }).Count -and -not $wrong) "jumped to neighbors: $($jump.Count) times, with a wrong amount: $($wrong.Count)"
     $fixed = @($all | Where-Object { $_.ev -like "fixed_hit_*" }); Say (-not $fixed) "jumps that the game changed or refused: $($fixed.Count)"
     $ui = @(& $of "shock_ui"); Say ($ui.Count -and -not @($ui | Where-Object { -not $_.data.icon }).Count) "shown at a health bar: $($ui.Count) times"
-    $gone = @(& $of "shock_gone"); Say ($gone.Count) "shock that ended by itself: $($gone.Count)"
+    $gone = @(& $of "shock_gone"); Say ($gone.Count -or $Stage -eq "gustave") "shock that ended by itself: $($gone.Count)"
+    if ($Stage -eq "gustave") {
+        $over = @(& $of "shock_overcharge"); Say ($over.Count -and -not @($over | Where-Object { -not $_.data.conductive -or $_.data.turns -lt 3 }).Count) "Overcharge made shock conductive: $($over.Count)"
+        Say (-not $gain.Count -and -not @(& $of "shock_overload").Count) "stacks that Gustave added: $($gain.Count)"
+        $later = @($jump | Where-Object { $over.Count -and $_.turn -gt $over[0].turn }); Say ($later.Count) "jumps on later turns, which plain shock wouldn't have: $($later.Count)"
+        return
+    }
     $cond = @(& $of "shock_conductive"); $cond += @($gain | Where-Object { $_.data.conductive }); Say ($cond.Count -or $Stage -eq "first") "Conductive Shock: $($cond.Count)"
     $stain = @(& $of "hs_second_stain"); Say ($stain.Count -and -not @($stain | Where-Object { -not $_.data.ok }).Count) "second Stain spent: $($stain.Count) "
     if ($Stage -eq "long") {

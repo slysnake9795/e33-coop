@@ -13,6 +13,7 @@
 
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 
+#include "../common/hero_skills.hpp"
 #include "../common/jsonlog.hpp"
 #include "../common/shock.hpp"
 #include "../hooks/game.hpp"
@@ -38,6 +39,7 @@ struct Fight {
     uint32_t turn = 0;
     std::map<UObject*, Unit> units;     // by stats, only those that had anything
     std::map<UObject*, Stand> places;   // by stats: where each one stood at the first turn that it was there for, before any attack moved it
+    bool overcharge = false;            // it is Gustave's Overcharge with full Charges
     bool all = false;                   // the attack that runs is aimed at the whole side
     std::set<UObject*> cast;            // those that the skill that runs has shocked
 };
@@ -207,12 +209,14 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
     if (!damages || lost <= 0 || !ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false) || ue::read_out_bool(ctx, f, STR("ParrySuccess")).value_or(false)
         || ue::read_out_bool(ctx, f, STR("DodgeSuccess")).value_or(false)) return;
     const int element = static_cast<int>(ue::get_int(damages, STR("FinalAttackElement"), b.element));
-    const bool shocks = element == Lightning && ue::get_bool(damages, STR("IsCriticalHit"));
-    const auto had = g.units.find(b.target);
-    if (!shocks && (had == g.units.end() || !had->second.s.any())) return;
     UObject* who = ue::component_owner(b.target);
     UObject* by = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
-    if (!who || !by || game::is_player(by) == game::is_player(who) || hero_skills::from_burn(ctx)) return;
+    if (!who || !by) return;
+    const bool gustave = game::hardcoded_name(by) == "Frey";   // he never adds shock: his full Overcharge makes what is there conductive (Dan, 2027-01-01)
+    const bool shocks = element == Lightning && !gustave && ue::get_bool(damages, STR("IsCriticalHit"));
+    const auto had = g.units.find(b.target);
+    if (!shocks && (had == g.units.end() || !had->second.s.any())) return;
+    if (game::is_player(by) == game::is_player(who) || hero_skills::from_burn(ctx)) return;
     Unit& u = unit(b.target);
     if (u.s.over > 0) {
         log().write("shock_over_hit", JsonObj().add("spot", game::spot(who)).add("enemy", !game::is_player(who)).add("element", b.element).add("final_element", element).add("times", b.times).add("lost", lost).add("immune", shocks), turn());
@@ -226,6 +230,10 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
         conduct();
         log().write("shock_gain", JsonObj().add("who", game::hardcoded_name(who)).add("spot", game::spot(who)).add("enemy", !game::is_player(who)).add("by", game::hardcoded_name(by)).add("lost", lost).add("max_hp", max_hp)
                                       .add("got", got).add("stacks", u.s.stacks).add("needs", u.needs).add("turns", u.s.turns).add("conductive", u.s.conductive), turn());
+    }
+    if (g.overcharge && gustave && u.s.stacks > 0 && by == game::current_character() && !countering()) {
+        make_conductive(numbers(), u.s);   // three turns again, as many stacks as before
+        tell("shock_overcharge", who, u);
     }
     if (u.s.stacks > 0) jump(b.target, who, by, lost, mirrored(numbers(), u.s, u.needs));
     if (game::is_dead_fast(who)) u.s = {};
@@ -322,7 +330,7 @@ void init(HookBus& bus)
         g_blows.clear();
         g_done.clear();
         if (!on() || countering()) return;
-        g.all = false;
+        g.all = g.overcharge = false;
         g.cast.clear();
         look_over();
         for (auto& [stats, u] : g.units) if (u.s.begun) own_turn_ends(ue::component_owner(stats), u);   // a turn whose end didn't come through here
@@ -336,7 +344,7 @@ void init(HookBus& bus)
     });
     bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
         if (!on()) return;
-        g.all = false;
+        g.all = g.overcharge = false;
         g.cast.clear();
         UObject* cur = game::current_character();
         if (!cur || !game::is_player(cur) || ue::get_int(game::battle_manager(), STR("SelectedAction")) != game::ActSkill) return;
@@ -344,7 +352,8 @@ void init(HookBus& bus)
         int targeting = -1, cost = 0;
         game::skill_info(cur, ue::from_utf8(skill), targeting, cost);
         g.all = hits_all(targeting, skill);
-        log().write("shock_skill", JsonObj().add("skill", skill).add("targeting", targeting).add("all", g.all), turn());
+        g.overcharge = hero_skills::skill_name(skill) == hero_skills::kOvercharge && hero_skills::full_charge(cur);
+        log().write("shock_skill", JsonObj().add("skill", skill).add("targeting", targeting).add("all", g.all).add("overcharge", g.overcharge), turn());
     });
     // An enemy's attack on the whole team asks for all heroes, any other for one.
     static constexpr const wchar_t* kEnemy = L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Enemy_Battle_Base.BP_jRPG_Enemy_Battle_Base_C:";
