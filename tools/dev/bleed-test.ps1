@@ -6,7 +6,7 @@
 #            Sciel's turns: Twilight Slash without Twilight; with cards from the test, Twilight Slash leaves stacks; End Slice rips them open. Gustave breaks the Portier again, right after
 #            Twilight: that card has to wait for Sciel's next skill. Then a Sun card from the test brings a second Twilight and new stacks. (Harvest: proven in build 184.)
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same bleed at every moment.
-#   play     by hand: all four heroes, one player; Sciel has Harvest and End Slice, too. Ends when the fight is won or lost.
+#   play     by hand: all four heroes against the Eveque, one player; Sciel has Harvest and End Slice, too, and gets a Sun and a Moon card on the second turn. Ends when the fight is won or lost.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -92,6 +92,8 @@ function New-Scenario($stage) {
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Sciel" "Harvest"), (Asset "Sciel" "EndSlice"))
     if ($stage -eq "play") {
         $sc.manual = $true; $sc.defense = @("manual"); $sc.max_turns = 1000; $sc.timeout_s = $PlaySec - 60
+        # The boss has the health for several of Sciel's turns: against the Portier, Lancelier and Volester there were only three, all without a Moon card, so no bleed at all (build 194).
+        $sc.encounter = "SM_Eveque*1"; $sc.prep = @{ Sciel = @(@{}, @{ cards = @("Sun", "Moon") }) }
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1")
         return $sc
     }
@@ -134,6 +136,7 @@ function Show-Bleed($ev, $stage) {
     Say ($in.Count -or -not $auto) "Twilight: $(@($tw | ForEach-Object { "turn $($_.turn) $(if ($_.data.on) { "on, $($_.data.cards) cards" } else { 'off' })" }) -join ', ')"
     $hit = @(& $ev '"ev":"bleed_hit"')
     Say ($hit.Count -or -not $auto) "hits that left bleed: $($hit.Count)"
+    if (-not $auto -and -not $hit.Count) { Write-Host "   NOT SEEN: there was no bleed in this fight, so the lines about bleed below say nothing" -ForegroundColor Yellow }
     foreach ($h in $hit) { Write-Host "      turn $($h.turn) $($h.data.skill) on $($h.data.enemy): $($h.data.cards) cards, took $([math]::Round($h.data.all)), $($h.data.new_stacks) new stacks of $($h.data.each) a turn, now $($h.data.stacks) with $([math]::Round($h.data.left)) left" }
     $seen = @(& $ev '"ev":"bleed_ui"'); Say ($seen.Count -or -not $auto) "stacks shown at a health bar: $($seen.Count) times ($(@($seen | Select-Object -First 6 | ForEach-Object { $_.data.text }) -join ', '))"
     foreach ($k in @(@("bleed_tick", "bleed at the end of the enemy's turn"), @("bleed_burst", "End Slice ripped it open"))) {
@@ -243,7 +246,7 @@ try {
         if ($stage -eq "play") {
             try { [console]::Beep(880, 400); [console]::Beep(1175, 600) } catch { }
             Write-Host ""
-            Write-Host "YOUR TURN: the game opens now. You play all four heroes against a Portier, a Lancelier and a Volester. Get a Sun and a Moon card with Sciel, then hit in Twilight, then try Harvest or End Slice. Play until you win or lose, the game then closes by itself." -ForegroundColor Green
+            Write-Host "YOUR TURN: the game opens now. You play all four heroes against the Eveque. On Sciel's second turn Twilight starts by itself: use Twilight Slash there, and End Slice or Harvest on Sciel's next turn. Later you get Twilight again with a Sun card (Focused Foretell) and a Moon card (Twilight Slash). Play until you win or lose, the game then closes by itself." -ForegroundColor Green
             if (-not $NoWait) { Read-Host "Press Enter when you are back at the PC" | Out-Null }
         } else { Write-Host "Fight '$stage': by itself, hands off." }
         $size = $(if ($stage -eq "play") { @() } else { @("-windowed", "-ResX=1280", "-ResY=720") })
