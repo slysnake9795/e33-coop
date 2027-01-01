@@ -13,6 +13,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [ValidateSet("first", "long", "gustave", "look")][string]$Stage = "first",
+    [int]$First = 1,     # look: begin with that number
     [int]$SettleSec = 8,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -74,17 +75,17 @@ effect|FX/FX_Leo/FX/Lune/Thunder_Fall/Systems/NS_Impact_Electric1|Thunderfall im
 effect|FX/Packs/Realistic_Starter_VFX_Pack_Niagara/Niagara/Destruction/NS_Destruction_Electric|Short circuit
 effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_BallLightning|Ball lightning
 effect|FX/FX_Leo/FX/Weapons/Systems/FX_ShardsLightning|Lightning shards
-effect|FX/FX_Leo/FX/Generic/Systems/FX_MecanicalSparks|Blue sparks all over|0.35,0.6,1|||spread
+effect|FX/FX_Leo/FX/Generic/Systems/FX_MecanicalSparks|Sparks all over||||spread
 effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_ExplosionLightning|Lightning bursts
-surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Electric glow|0.35,0.6,1
+surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Electric glow|1,0.8,0.15
 skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Thunder Eveque, metal
 skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Wood_Lightning_Alpha|Thunder Eveque, wood
-surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Glow and sparks|0.35,0.6,1
-+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning
-surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Glow and small arcs|0.35,0.6,1
-+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_LightningOnceSmall|||||spread
-skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Thunder Eveque and small arcs
-+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_LightningOnceSmall|||||spread
+surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Glow and lightning sparks|1,0.8,0.15
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||more
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_BallLightning|Small ball lightning and sparks||0.45
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||more
+skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Thunder Eveque and lightning sparks
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||more
 '@
 function Write-Looks($path) {
     $lines = $looks -split "\r?\n" | Where-Object { $_ } | ForEach-Object { $f = $_ -split "\|"; $f[1] = "/Game/$($f[1]).$(($f[1] -split '/')[-1])"; $f -join "|" }
@@ -120,7 +121,7 @@ function New-Scenario {
         $sc.party = @("Frey", "Lune", "Maelle", "Sciel"); $sc.encounter = "SM_Portier*1"; $sc.Remove("pictos"); $sc.Remove("lune_stains"); $sc.action_delay_s = 6
         foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
         $sc.prep = @{ Lune = @(, @{ shock = @("E0", "H0", "H1", "H2") }) }; $sc.actions = @(, (& $elec 0)); $sc.done = @{ Lune = 1 }; $sc.max_turns = 14
-        $sc.launch_args += "-e33shocklooks=$(Join-Path $dir "looks.txt")"
+        $sc.launch_args += "-e33shocklooks=$(Join-Path $dir "looks.txt")", "-e33lookfirst=$First"
     }
     $sc
 }

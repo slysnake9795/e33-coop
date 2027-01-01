@@ -44,7 +44,7 @@ namespace {
 // The looks, in the same words as a line of the trial's list (see parse). Empty: none chosen yet.
 constexpr const char* kFrozen = "skin|/Game/FX/FX_Leo/Materials/MI_Ice_Eveque_Alpha.MI_Ice_Eveque_Alpha";   // Dan's pick from the trial (2026-12-31)
 constexpr const char* kFrost = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Ice/FX_PermeateIce.FX_PermeateIce||||0.6";   // while there is frost but no ice yet: cold wisps, slower than the game has them ("it went a little fast")
-constexpr const char* kShock = "";        // not chosen yet
+constexpr const char* kShock = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||more";   // Dan's pick from the trial (2027-01-01)
 constexpr const char* kOverloaded = "";   // not chosen yet
 constexpr int kSpread = 5;                 // how many of a "spread" effect
 constexpr double kEach = 4, kWait = 3;     // the trial: seconds per look, and before the first
@@ -52,11 +52,12 @@ constexpr double kEach = 4, kWait = 3;     // the trial: seconds per look, and b
 // One thing of a look.
 struct Part {
     std::string kind, path;      // surface: a second surface over the body, skin: in place of the body's own, own: the body's own surfaces in another color, effect, piece: 5 of them around the feet
-    bool colored = false;        // otherwise it stays as the game has it (own: icy blue)
+    bool colored = false;        // surfaces only, otherwise they stay as the game has them (own: icy blue)
     float color[4] = {0.16f, 0.5f, 1.0f, 1.0f};
     double size = 1, speed = 1;
     bool feet = false;           // effect: at the feet, not at the middle
     bool spread = false;         // effect: several of them all over the body, each one somewhere else whenever it starts again
+    bool more = false;           // effect: several of them on a large body, where one looks thin
 };
 struct Look { std::string words; std::vector<Part> parts; };
 enum Kind { Ice, Lightning, Kinds };   // a layer's state: 0 nothing, Ice 1 frost 2 frozen, Lightning 1 shock 2 Overloaded
@@ -98,6 +99,7 @@ std::vector<Look> parse(std::istream& in)
         if (!f[5].empty()) p.speed = std::atof(f[5].c_str());
         p.feet = f[6] == "feet";
         p.spread = f[6] == "spread";
+        p.more = f[6] == "more";
         if (!more || out.empty()) out.push_back({f[2], {}});
         out.back().parts.push_back(p);
     }
@@ -224,18 +226,26 @@ void put_anywhere(UObject* who, UObject* effect)
     set_vec(effect, L"K2_SetWorldLocation", L"NewLocation", mid[0] + x * wide, mid[1] + y * wide, mid[2] + z * half[2] * 0.75);
 }
 
-int show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
+// How many of an effect a body needs to look as full of it as a hero does with one.
+int fill(UObject* who)
+{
+    double mid[3], half[3];
+    if (!bounds(who, mid, half)) return 1;
+    return std::clamp(static_cast<int>(std::lround(std::max(half[0], half[1]) * half[2] / (60.0 * 95.0))), 1, 4);   // a hero's, in cm
+}
+
+void show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
 {
     ue::Call root(who, L"K2_GetRootComponent");
     UObject* at = root && root.invoke() ? root.out_object(L"ReturnValue") : nullptr;
     const bool old = ue::is_a(system, L"ParticleSystem");   // Unreal's older sort of effect
     ue::Call c(ue::find_object(old ? L"/Script/Engine.Default__GameplayStatics" : L"/Script/Niagara.Default__NiagaraFunctionLibrary"), old ? L"SpawnEmitterAttached" : L"SpawnSystemAttached");
-    if (!at || !c) return 0;
+    if (!at || !c) return;
     const double one[3] = {1, 1, 1};
     if (old && c.param_size(L"Scale") == sizeof one) c.set_raw(L"Scale", one);
     c.set_object(old ? L"EmitterTemplate" : L"SystemTemplate", system).set_object(L"AttachToComponent", at).set_int(L"LocationType", 2).set_bool(L"bAutoDestroy", false).set_bool(L"bAutoActivate", true);   // 2: at the same place
     UObject* made = c.invoke() ? c.out_object(L"ReturnValue") : nullptr;
-    if (!made) return 0;
+    if (!made) return;
     l.made.push_back(made);
     l.effects.push_back({made, p.spread});
     double mid[3], half[3];
@@ -243,13 +253,6 @@ int show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
     else if (bounds(who, mid, half)) set_vec(made, L"K2_SetWorldLocation", L"NewLocation", mid[0], mid[1], p.feet ? mid[2] - half[2] : mid[2]);
     if (p.size != 1) set_vec(made, L"SetWorldScale3D", L"NewScale", p.size, p.size, p.size);
     if (ue::Call fast(made, L"SetCustomTimeDilation"); p.speed != 1 && fast) fast.set_real(L"Dilation", p.speed).invoke();
-    int colors = 0;
-    if (p.colored) for (const auto& [path, name] : reflect::field(system, L"ExposedParameters")) {
-        if (!path.ends_with(".Name") || !is_color(name)) continue;
-        ue::Call v(made, L"SetVariableLinearColor");
-        if (v && v.param_size(L"InValue") == sizeof p.color) { v.set_fname(L"InVariableName", ue::from_utf8(name).c_str()).set_raw(L"InValue", p.color).invoke(); ++colors; }
-    }
-    return colors;
 }
 
 // Five of them around the feet, as high as the knee or so at size 1, each turned another way and leaning out a little.
@@ -379,7 +382,7 @@ std::string dress(UObject* who, Body& b, Kind kind, const Look* look)
         const auto semi = p.path.find(';');
         UObject* o = load(p.path.substr(0, semi), bad);
         if (!o) continue;
-        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0; i < (p.spread ? kSpread : 1); ++i) colors += show_effect(who, l, o, p);
+        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0, n = p.spread ? kSpread : p.more ? fill(who) : 1; i < n; ++i) show_effect(who, l, o, p);
         else if (p.kind == "piece" && ue::is_a(o, L"StaticMesh")) show_piece(who, l, o, semi == std::string::npos ? nullptr : game::load_asset(ue::from_utf8(p.path.substr(semi + 1)).c_str()), p);
         else bad += "wrong kind " + p.kind + " " + p.path + "; ";
     }
@@ -502,7 +505,7 @@ void tick_trial()
         for (const auto& [who, b] : g_bodies) if (ue::is_object(who)) log_body(who, b);
     }
     if (t.at >= 0 && g_now - t.shown < kEach) return;
-    ++t.at;
+    if (++t.at == 0 && !cmdline::arg(L"e33lookfirst").empty()) t.at = std::max(0, std::atoi(ue::to_utf8(cmdline::arg(L"e33lookfirst")).c_str()) - 1);   // from that number on
     const bool over = t.at >= static_cast<int>(t.looks.size());
     const Look* look = over ? nullptr : &t.looks[static_cast<size_t>(t.at)];
     std::string bad;
