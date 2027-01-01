@@ -905,8 +905,10 @@ The card comes at the first enemy with plates, so now at a Portier.
 would promise what doesn't work there. With the game's tutorials off it is `SM_First_Portier_NoTuto` (80%), which has 2. `SM_Portier` is also used in some later areas.
 **The numbers** (Hard, level 3, data test): 696 health, bar full after 278 (40%), so one Break per fight. Two plates hold back 19%, one attack takes 127 at most, 139
 with one plate, 174 while broken. Early hits do 50 to 190, so the block is felt a little and the limit mostly by a full Overcharge, which would do about 600.
-**Pictures**: smaller (0.62), in the canvas of the enemy's own health bar, found among the widgets that the enemy or its parts point at, by shape and name; else along with
-the bar, else next to the enemy. The log says which (`plates_place`, `plates_bar_parts`). Not yet seen in the game.
+**Pictures**: in the canvas of the enemy's own health bar, found among the widgets that the enemy or its parts point at, by shape and name; else along with
+the bar, else next to the enemy. The log says which (`plates_place`, `plates_bar_parts`).
+**Seen in the game** (build 169, one PC, Dan's hands): found in `WidgetComponent.Widget`, a `WBP_Battle_CharacterOverheadState_C`; plates follow the bar, fall on a Break, popup at
+the Portier. They were about 6 by 9 pixels on a picture 1280 wide, too small: now as large as at a boss's bar in the bar's own units, which the game draws at about two thirds.
 
 ## D52 — Scenery in front of the fight camera: first the right arena, and a note in the log (2026-12-31)
 
