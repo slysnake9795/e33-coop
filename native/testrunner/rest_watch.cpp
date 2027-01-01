@@ -222,7 +222,7 @@ bool step(HookBus& bus, const json::Value& st, bool first, double t)
         return true;
     }
     if (what == "hurt") {
-        for (auto& [name, cd] : heroes()) ue::set_double(cd, STR("CurrentHP"), std::max(1.0, std::floor(ue::get_double(cd, STR("CurrentHP"), 2) / 2)));
+        for (auto& [name, cd] : heroes()) ue::set_double(cd, STR("CurrentHP"), (std::max)(1.0, std::floor(ue::get_double(cd, STR("CurrentHP"), 2) / 2)));
         return true;
     }
     static double next = 0;
