@@ -96,9 +96,12 @@ inline Breaks breaks(const Breakers& all, const std::string& what)
 // Spring Meadows (Dan, 2026-12-31): the Portier two, Eveque and the two Chromatic ones there three; Lancelier, Abbest, Volester and Mime none.
 // SM_First_Portier is left out: the game's teaching fight, whose yellow bar needs ten times its health, so nobody can ever break it. The same fight with the game's tutorials off is
 // SM_First_Portier_NoTuto, an ordinary Portier. SM_Portier is also the Portier of some later areas.
+// The other story bosses of Act 1 (Dan, 2027-01-01: "all of act one story bosses"): the Curator at the Manor, Goblu, the Ultimate Sakapatate, Francois, the Lampmaster.
+// None on purpose: Maelle's duel in Lumiere (a Break bar of ten times her health), the tournament's duels (most heroes have nothing that takes a plate off) and Renoir on the cliffs (can't be won).
 inline std::map<std::string, int> default_plates()
 {
-    return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3}, {"SM_Lancelier_Alpha", 3}, {"SM_Abbest_Alpha", 3}};
+    return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3}, {"SM_Lancelier_Alpha", 3}, {"SM_Abbest_Alpha", 3},
+            {"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4}};
 }
 
 // The story has the same enemy under other names: the boss of Spring Meadows is SM_Boss_Eveque_ShieldTutorial while the game's tutorials are on (Dan's fight of 2027-01-01 had no plates),
