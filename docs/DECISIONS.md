@@ -903,6 +903,9 @@ the card holds the fight and closes with Space. On by default since then; `-e33p
 The card comes at the first enemy with plates, so now at a Portier.
 **The first Portier has none** (`SM_First_Portier`): it is the game's teaching fight, its yellow bar needs ten times its health, so it can't be broken and the card
 would promise what doesn't work there. With the game's tutorials off it is `SM_First_Portier_NoTuto` (80%), which has 2. `SM_Portier` is also used in some later areas.
+**Évêque in the story had none** (Dan, 2027-01-01): with the game's tutorials on the boss is `SM_Boss_Eveque_ShieldTutorial`, and the rules only knew `SM_Boss_Eveque`, which the tests fight.
+The game gives an enemy the name of its row in `DT_jRPG_Enemies`, not that row's `EnemyHardcodedName` (seen with `SM_Boss_EvequeLuneScript`). Such names now count as the usual one (`usual_name`), the
+Portiers of other colors (`SM_Portier_AlternativA` to `E`) too. `armor-test.ps1 -Against story` fights the story's Évêque.
 **The numbers** (Hard, level 3, data test): 696 health, bar full after 278 (40%), so one Break per fight. Two plates hold back 19%, one attack takes 127 at most, 139
 with one plate, 174 while broken. Early hits do 50 to 190, so the block is felt a little and the limit mostly by a full Overcharge, which would do about 600.
 **Pictures**: in the canvas of the enemy's own health bar, found among the widgets that the enemy or its parts point at, by shape and name; else along with

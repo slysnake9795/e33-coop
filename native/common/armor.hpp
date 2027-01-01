@@ -101,10 +101,20 @@ inline std::map<std::string, int> default_plates()
     return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3}, {"SM_Lancelier_Alpha", 3}, {"SM_Abbest_Alpha", 3}};
 }
 
-// How many plates an enemy starts with: by its own name in the game's files, else "boss" or "normal".
+// The story has the same enemy under other names: the boss of Spring Meadows is SM_Boss_Eveque_ShieldTutorial while the game's tutorials are on (Dan's fight of 2027-01-01 had no plates),
+// and a Portier of another color is SM_Portier_AlternativA to E. The name of the enemy behind such a name, or the name itself. _NoTuto isn't in here: SM_First_Portier is another fight.
+inline std::string usual_name(const std::string& enemy)
+{
+    for (const char* mark : {"_ShieldTutorial", "LuneScript", "_Alternativ"})
+        if (const size_t at = enemy.find(mark); at != std::string::npos && at > 0) return enemy.substr(0, at);
+    return enemy;
+}
+
+// How many plates an enemy starts with: by its own name in the game's files, by its usual name, else "boss" or "normal".
 inline int plates_for(const std::map<std::string, int>& rules, const std::string& enemy, bool boss)
 {
     auto it = rules.find(enemy);
+    if (it == rules.end()) it = rules.find(usual_name(enemy));
     if (it == rules.end()) it = rules.find(boss ? "boss" : "normal");
     return it == rules.end() ? 0 : std::clamp(it->second, 0, kMaxPlates);
 }
