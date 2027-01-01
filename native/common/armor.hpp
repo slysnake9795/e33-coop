@@ -96,15 +96,28 @@ inline Breaks breaks(const Breakers& all, const std::string& what)
 // Spring Meadows (Dan, 2026-12-31): the Portier two, Eveque and the two Chromatic ones there three; Lancelier, Abbest, Volester and Mime none.
 // SM_First_Portier is left out: the game's teaching fight, whose yellow bar needs ten times its health, so nobody can ever break it. The same fight with the game's tutorials off is
 // SM_First_Portier_NoTuto, an ordinary Portier. SM_Portier is also the Portier of some later areas.
+// The other story bosses of Act 1 (Dan, 2027-01-01: "all of act one story bosses"): the Curator at the Manor, Goblu, the Ultimate Sakapatate, Francois, the Lampmaster.
+// None on purpose: Maelle's duel in Lumiere (a Break bar of ten times her health), the tournament's duels (most heroes have nothing that takes a plate off) and Renoir on the cliffs (can't be won).
 inline std::map<std::string, int> default_plates()
 {
-    return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3}, {"SM_Lancelier_Alpha", 3}, {"SM_Abbest_Alpha", 3}};
+    return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3}, {"SM_Lancelier_Alpha", 3}, {"SM_Abbest_Alpha", 3},
+            {"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4}};
 }
 
-// How many plates an enemy starts with: by its own name in the game's files, else "boss" or "normal".
+// The story has the same enemy under other names: the boss of Spring Meadows is SM_Boss_Eveque_ShieldTutorial while the game's tutorials are on (Dan's fight of 2027-01-01 had no plates),
+// and a Portier of another color is SM_Portier_AlternativA to E. The name of the enemy behind such a name, or the name itself. _NoTuto isn't in here: SM_First_Portier is another fight.
+inline std::string usual_name(const std::string& enemy)
+{
+    for (const char* mark : {"_ShieldTutorial", "LuneScript", "_Alternativ"})
+        if (const size_t at = enemy.find(mark); at != std::string::npos && at > 0) return enemy.substr(0, at);
+    return enemy;
+}
+
+// How many plates an enemy starts with: by its own name in the game's files, by its usual name, else "boss" or "normal".
 inline int plates_for(const std::map<std::string, int>& rules, const std::string& enemy, bool boss)
 {
     auto it = rules.find(enemy);
+    if (it == rules.end()) it = rules.find(usual_name(enemy));
     if (it == rules.end()) it = rules.find(boss ? "boss" : "normal");
     return it == rules.end() ? 0 : std::clamp(it->second, 0, kMaxPlates);
 }
