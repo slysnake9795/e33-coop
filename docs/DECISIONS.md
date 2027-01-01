@@ -1237,3 +1237,19 @@ the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits 
 **Limit**: Sky Break and Elemental Genesis don't say in the game's text whether they spend Stains. If they do so the way the other skills do, they pay too, but their text doesn't promise it.
 
 **To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
+
+## D73 — A Mark is for the others (2027-01-01, Dan: "make it only an ally useable thing", "that mark has to come from somewhere else. coop baby")
+
+**Why**: in the two-PC run on build 228 Gustave's own hits, mostly parry counters, used up 3 of 4 Marks from Marking Shot, so the ally got its AP once.
+
+**Rule**: whoever places a Mark on an enemy hits as if it weren't there and leaves it on. That goes for basic attacks, skills, counterattacks, aimed shots and Burn, and for Marks from skills and pictos. Every other hero uses it as in the game. It goes by hero, not by player.
+No exception for Maelle: Percée, Momentum Strike, Gustave's Memory and Mezzo Forte want a Mark of somebody else's, so does Immolation's 5 Burn. One exception: with every other hero down, one's own Mark works. Marks on heroes are unchanged.
+**Marked twice**: whoever marked last is the one who placed it. Also where the game only makes the old Mark last longer.
+
+**How** (`sync/marks.cpp`): the game never asks who placed a Mark, but notes it on the status (`SourceCharacterStats`), and StateSync compares that already. So the Mark leaves the enemy's `ActiveBattleBuffs` while its own hero's skill effect
+(`ActivateActionEffect`, where the skills look for a Mark: logs of 2026-12-30) or hit (`ReceiveDamageFromObject`) runs, and returns to its place before the call is over. `IgnoreMarkedRemoval` is set for such a hit as well.
+Nothing is sent. Rewarding Mark and Healing Mark look at the hit, so they follow by themselves.
+
+**Texts**: the skills that want a Mark say "an ally's Mark"; Marking Shot, Marking Card, Mezzo Forte, Rewarding Mark and Healing Mark say who can use it. All still fit six lines by the measure of D65. Other pictos that speak of Marks keep the game's words.
+
+**Test**: `tools/dev/mark-test.ps1`, one fight of three heroes, two turns each. Not seen in the game yet, as are the joining side and two real PCs.

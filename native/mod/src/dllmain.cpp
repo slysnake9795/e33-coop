@@ -26,6 +26,7 @@
 #include "../../sync/fight_stats.hpp"
 #include "../../sync/skills.hpp"
 #include "../../sync/hero_skills.hpp"
+#include "../../sync/marks.hpp"
 #include "../../sync/pictos.hpp"
 #include "../../sync/armor.hpp"
 #include "../../sync/frost.hpp"
@@ -116,6 +117,7 @@ public:
         e33::four::init(e33::HookBus::get());
         e33::balance::init(e33::HookBus::get());
         e33::skills::init(e33::HookBus::get());
+        e33::marks::init(e33::HookBus::get());   // first: what follows sees a hit as the game will deal it
         e33::hero_skills::init(e33::HookBus::get());
         e33::pictos::init(e33::HookBus::get());
         e33::armor::init(e33::HookBus::get());   // after the others that change a hit: it is worked out last and taken back first

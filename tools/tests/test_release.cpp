@@ -429,6 +429,8 @@ static void test_hero_texts()
     const std::string over = of("DA_Skill_Gustave_UnleashCharge", false, {}), slow = of("DA_Skill_Gustave_UnleashCharge", false, {true, true, 50, 25, 3, 1, 0});
     CHECK(over.find("-1 plate, Shock lasts 3 turns") != std::string::npos && slow.find("plate") == std::string::npos && slow.find(": Shock lasts 3 turns") != std::string::npos);
     CHECK(of("DA_Skill_Sciel_BadOmen", false, {}).find("2 hits.\n") != std::string::npos && of("DA_Skill_Sciel_BadOmen", true, {}).empty());
+    for (const Text& t : kTexts)   // nobody can use a Mark of their own
+        if (const std::string en = of(t.asset, false, {}); en.find("Mark") != std::string::npos) CHECK(en.find("Marked") == std::string::npos && en.find("ally") != std::string::npos);
     for (const Text& t : kTexts)   // every skill of Lune's that spends Stains says that 1 AP comes back
         if (t.asset.find("_Lune_") != std::string_view::npos && of(t.asset, false, {}).find("Consumes</>") != std::string::npos) CHECK(of(t.asset, false, {}).find("(+1 ") != std::string::npos && of(t.asset, true, {}).find("(+1 ") != std::string::npos);
     CHECK(of("DA_Skill_Lune_TreeOfLife", false, {}).empty() && of("DA_Skill_Lune_Revitalization", false, {}).find("(+1 ") != std::string::npos && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
