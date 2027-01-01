@@ -64,7 +64,7 @@ struct Part {
     bool feet = false;           // effect: at the feet, not at the middle
     bool spread = false;         // effect: several of them all over the body, each one somewhere else whenever it starts again
     bool more = false;           // effect: several of them on a large body, where one looks thin
-    int count = 1;               // effect: so many of them, a number in the same place
+    int count = 1;               // effect: so many of them, a number in the same place; still more on a large body
     bool once = false;           // effect: only as the look begins
 };
 struct Look { std::string words; std::vector<Part> parts; };
@@ -212,9 +212,19 @@ double capsule(UObject* who, const wchar_t* fn)
     return v > 1 && v < 5000 ? v : 0;
 }
 
-// Middle and half size of a character, from its capsule. The bounds of the whole actor count its weapon and every effect on it, so that what was put at their middle stood beside the body (build 221).
+// Middle and half size of a character. A hero's from its capsule, an enemy's from its main mesh: all of them have a person's capsule, even a Portier (build 224). The bounds of the whole actor
+// count its weapon and every effect on it, so that what was put at their middle stood beside the body (build 221).
 bool bounds(UObject* who, double mid[3], double half[3])
 {
+    if (!game::is_player(who)) {
+        ue::Call c(ue::find_object(L"/Script/Engine.Default__KismetSystemLibrary"), L"GetComponentBounds");
+        UObject* mesh = ue::get_object(who, L"Mesh");
+        if (c && mesh && c.param_size(L"Origin") == 24 && c.param_size(L"BoxExtent") == 24 && c.set_object(L"Component", mesh).invoke()) {
+            std::memcpy(mid, c.param_ptr(L"Origin"), 24);
+            std::memcpy(half, c.param_ptr(L"BoxExtent"), 24);
+            if (half[2] > 1) return true;
+        }
+    }
     const double r = capsule(who, L"GetScaledCapsuleRadius"), h = capsule(who, L"GetScaledCapsuleHalfHeight");
     if (r && h && game::location(who, mid)) { half[0] = half[1] = r; half[2] = h; return true; }
     ue::Call c(who, L"GetActorBounds");
@@ -250,7 +260,7 @@ int fill(UObject* who)
 {
     double mid[3], half[3];
     if (game::is_player(who) || !bounds(who, mid, half)) return 1;
-    return std::clamp(static_cast<int>(std::lround(half[0] * half[2] / (40.0 * 90.0))), 1, 4);   // about a hero's, in cm
+    return std::clamp(static_cast<int>(std::lround(std::max(half[0], half[1]) * half[2] / (60.0 * 95.0))), 1, 4);   // about a hero's, in cm
 }
 
 // What an effect lets the mod change, by name ("User.Color"). Only its list of names is read, the rest of that structure is the engine's own business.
@@ -261,8 +271,9 @@ const std::vector<std::string>& knobs(UObject* system)
     if (const auto it = known.find(name); it != known.end()) return it->second;
     std::vector<std::string>& out = known[name];
     auto* store = CastField<FStructProperty>(system->GetPropertyByNameInChain(L"ExposedParameters"));
-    FProperty* list = store ? ue::struct_member(store->GetStruct(), L"SortedParameterOffsets") : nullptr;
-    if (!list) return out;
+    FProperty* list = nullptr;   // it belongs to the structure that this one comes from, which ue::struct_member doesn't look through
+    if (store) for (FProperty* p : TFieldRange<FProperty>(store->GetStruct(), EFieldIterationFlags::IncludeSuper)) if (p->GetName() == L"SortedParameterOffsets") list = p;
+    if (!list) { log().write("look_effect", JsonObj().add("name", name).add("knobs", "").add("bad", store ? "no list" : "no parameters")); return out; }
     reflect::Leaves all;
     reflect::flatten(list, list->ContainerPtrToValuePtr<void>(store->ContainerPtrToValuePtr<void>(system)), "", all);
     std::string line;
@@ -429,7 +440,7 @@ std::string dress(UObject* who, Body& b, Kind kind, const Look* look)
         UObject* o = load(p.path.substr(0, semi), bad);
         if (!o) continue;
         if (trial_on() && ue::is_a(o, L"NiagaraSystem")) knobs(o);   // into the log, for the next time that one is to be changed
-        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0, n = p.spread ? kSpread : p.more ? fill(who) : p.count; i < n; ++i) colors += show_effect(who, l, o, p);
+        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0, n = p.spread ? kSpread : p.more ? fill(who) : p.count > 1 ? std::min(p.count * fill(who), 10) : 1; i < n; ++i) colors += show_effect(who, l, o, p);
         else if (p.kind == "piece" && ue::is_a(o, L"StaticMesh")) show_piece(who, l, o, semi == std::string::npos ? nullptr : game::load_asset(ue::from_utf8(p.path.substr(semi + 1)).c_str()), p);
         else bad += "wrong kind " + p.kind + " " + p.path + "; ";
     }
