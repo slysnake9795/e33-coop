@@ -50,7 +50,7 @@ class P {
             string o = "";
             if (s.Contains("\"steps\"")) {
                 int lines = s.Split(new string[] { "\"line\"" }, StringSplitOptions.None).Length - 1;
-                if (lines < 17) return;   // 14 pages as in the first launch, and three times "no more lines"
+                if (lines < 15) return;   // 14 pages as in the first launch (12 without it), and three times "no more lines"
                 for (int n = 1; n <= 14; n++) { o += "{\"ts\":" + n + ",\"ev\":\"step\",\"data\":{\"do\":\"line\"}}\n{\"ts\":" + n + ".6,\"ev\":\"talk_seen\",\"data\":{\"what\":\"line\",\"n\":" + n + "}}\n"; }
             }
             File.WriteAllText(log, o);
@@ -63,7 +63,7 @@ class P {
 $env:SIM_SAVES = $saves
 $wrong = 0
 function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) $text"; if (-not $ok) { $script:wrong++ } }
-function Run-It { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "talk-fight-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -Work $work -SteamExe $fake *>&1 | Out-String }
+function Run-It($stages = "play,watch,join,play2") { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "talk-fight-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -Work $work -SteamExe $fake -Stages $stages *>&1 | Out-String }
 try {
     $out = Run-It
     Write-Host $out
@@ -74,6 +74,9 @@ try {
     Check ((Get-Content (Join-Path $saves "123\EXPEDITION_0.sav")) -eq "prologue" -and -not (Test-Path (Join-Path $saves "e33coop-test\talkfight.sav"))) "the saves are back, without the test's own"
     Check (@(Get-ChildItem $work -Filter "*-talkfight.zip").Count -eq 1) "one zip"
     Check (-not (Get-Process "fakepeer" -ErrorAction SilentlyContinue)) "no stand-in is left"
+    $out = Run-It "watch"
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("True") -and $out -match "starts 1 time" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 10) "the launch that matters first, alone"
     $env:SIM_BAD = "1"
     $out = Run-It
     Write-Host $out

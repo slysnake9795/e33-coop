@@ -218,7 +218,6 @@ try {
     $was = Get-Files (Join-Path $safe "saves")
     $good = $true
     New-Item -ItemType Directory -Force (Join-Path $Saves "e33coop-test") | Out-Null
-    
     $runs = @(@(
         @{ name = "play"; text = "You have Gustave, she watches" }
         @{ name = "watch"; text = "She has Gustave, you watch (the evening that broke)"; watches = $true }
