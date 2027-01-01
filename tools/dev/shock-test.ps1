@@ -88,7 +88,7 @@ function New-Scenario {
 }
 # Each turn in a line, then the answers.
 function Show-Shock($ev) {
-    $all = @(& $ev '"ev":"(tr_turn|tr_action_fallback|balance_rules|shock_[a-z_]+|hs_second_stain|hs_take_params|pi_burn_[a-z]+|fixed_hit_[a-z]+)"')
+    $all = @(& $ev '"ev":"(tr_turn|tr_action_fallback|balance_rules|shock_[a-z_]+|hs_second_stain|hs_stain_kept|hs_take_params|pi_burn_[a-z]+|fixed_hit_[a-z]+)"')
     foreach ($e in $all) {
         $d = $e.data
         $line = switch ($e.ev) {
@@ -98,6 +98,7 @@ function Show-Shock($ev) {
             "shock_jump" { "   $([math]::Round(100 * $d.share)) percent of $([math]::Round($d.lost)) jumps from $($d.from) to $($d.to): took $([math]::Round($d.took)), plates and limit leave $([math]::Round($d.wanted))" }
             "shock_ui" { "   shown at the health bar: $($d.text)" }
             "shock_conductive" { "   CONDUCTIVE on $($d.spot), $($d.turns) turns" }
+            "hs_stain_kept" { "   second Stain kept: no shock to extend" }
             "hs_second_stain" { "   second Stain spent: $($d.before) -> $($d.after)" }
             "shock_test" { "   the test gives $($d.spot) $($d.stacks) of $($d.needs) shock" }
             "shock_overcharge" { "   OVERCHARGE makes it conductive: $($d.stacks) of $($d.needs), $($d.turns) turns" }

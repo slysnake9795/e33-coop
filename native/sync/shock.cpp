@@ -282,6 +282,11 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
     tell("shock_from_host", character, u);
 }
 
+bool cast_shocked()
+{
+    return std::any_of(g.cast.begin(), g.cast.end(), [](UObject* stats) { const auto it = g.units.find(stats); return it != g.units.end() && it->second.s.stacks > 0; });
+}
+
 void test_shock(UObject* character)
 {
     UObject* stats = game::stats(character);
