@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <thread>
 #include <memory>
 #include <optional>
 #include <set>
@@ -2406,6 +2407,14 @@ void run_explore_step(float dt)
         if (talk && !stands && g.step_t >= turn) { turn = g.step_t + 1.5; if (explore::choice_pending()) game::choose_dialogue(0); else game::next_dialogue_line(); }
         if (on || cine || talk || moving || stands || game::map_change_in_progress() || !game::explore_pawn()) calm = -1; else if (calm < 0) calm = g.step_t;
         if (seen >= static_cast<int>(st["least"].as_int(1)) && calm >= 0 && g.step_t - calm >= st["calm_s"].as_number(12)) { next_step("done"); return; }
+    } else if (what == "message_box") {
+        // What a crashed game looks like to Windows: a message on the screen and a game that doesn't run on. It closes by itself after "s".
+        std::thread([close = st["s"].as_number(6)] {
+            Sleep(static_cast<DWORD>(close * 1000));
+            if (HWND h = FindWindowW(L"#32770", L"E33Coop test")) PostMessageW(h, WM_CLOSE, 0, 0);
+        }).detach();
+        MessageBoxW(nullptr, L"This closes by itself in a few seconds.", L"E33Coop test", MB_OK);
+        next_step("done");
     } else if (what == "stays_free") {
         // The other player is in a scene that never comes here: the game may not stand still for it (D60).
         static double stood = 0, was = 0;

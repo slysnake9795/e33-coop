@@ -10,7 +10,7 @@
 # The cutscenes up to the beach, one leading to the next (D60), started by the game actions that the story uses:
 #   chain   the game hosts, both skip every cutscene, and the stand-in is in the next one 0.1 s before the game: what left Dan in front of a black picture.
 #   lost    the stand-in leads and begins the Gommage elsewhere: the game has to come after it. Then it is in a talk that the game can't come to: the game goes on.
-#   film    the movie before the beach: paused by her, skipped by both, then the next area at once. The joining PC crashed there on 2026-12-31 (about 3 minutes).
+#   film    the movie before the beach: paused by her, skipped by both, then the next area at once. The joining PC crashed there on 2026-12-31. Three times; the last time the stand-in is suddenly gone (about 5 minutes).
 #   whole   like "chain", but every cutscene is watched to its end (about 20 minutes).
 # The saves and the installed build are put back at the end, also after an error or Ctrl+C.
 param(
@@ -124,14 +124,18 @@ function Get-SceneSteps($r) {
     $skip = if ($r.name -eq "whole") { @{} } else { @{ skip_s = 8 } }
     @{ do = "wait_join"; players = 1; timeout = 300 }; @{ do = "wait"; s = 5 }
     if ($r.name -eq "lost") { return @(@{ do = "reassign"; index = 0 }; (@{ do = "scenes"; least = 1; calm_s = 15; timeout = 500 } + $skip); @{ do = "stays_free"; s = 45; timeout = 90 }; @{ do = "end" }) }
-    if ($r.name -eq "film") { return @((@{ do = "game_action"; path = "$actions/ACT01/DA_GA_SQT_TheDeparture.DA_GA_SQT_TheDeparture"; timeout = 30 }); (@{ do = "scenes"; least = 2; calm_s = 8; timeout = 300 } + $skip); @{ do = "end" }) }
+    if ($r.name -eq "film") { 
+        $once = @{ do = "game_action"; path = "$actions/ACT01/DA_GA_SQT_TheDeparture.DA_GA_SQT_TheDeparture"; timeout = 30 }, (@{ do = "scenes"; least = 1; calm_s = 8; timeout = 200 } + $skip)
+        $back = @{ do = "change_map"; level = $level }, @{ do = "wait"; s = 5 }, @{ do = "wait_world"; timeout = 90 }, @{ do = "wait"; s = 5 }
+        return @($once + $back + $once + $back + $once + @(@{ do = "message_box"; s = 6 }, @{ do = "wait"; s = 2 }, @{ do = "end" }))
+    }
     foreach ($a in "$actions/DA_SEQ_MyFlower_P2.DA_SEQ_MyFlower_P2", $toGommage, "$actions/ACT01/DA_GA_SQT_TheDeparture.DA_GA_SQT_TheDeparture") { @{ do = "game_action"; path = $a; timeout = 30 }; (@{ do = "scenes"; least = 1; calm_s = 12; timeout = 1500 } + $skip) }
     @{ do = "end" }
 }
 function Get-SceneStandIn($r) {
     $w = [ordered]@{ talk_along = @{ line_s = 0.3; question_s = 1 }; scene_along = @{ list = @($gommage + $departure); ahead = $true; late = @{ $gommage[1] = 5 } } }   # her PC takes 5 s for the finished film: yours has to stand still that long
     if ($r.name -ne "whole") { $w.scene_along.skip_s = 6 }
-    if ($r.name -eq "film") { $w.scene_along.list = $departure; $w.scene_along.skip_s = 5; $w.scene_along.late = @{}; $w.scene_along.stop = @{ $departure[0] = 2.9 } }
+    if ($r.name -eq "film") { $w.scene_along.list = $departure; $w.scene_along.ahead = $false; $w.scene_along.skip_s = 5; $w.scene_along.late = @{}; $w.scene_along.stop = @{ $departure[0] = 2.9 }; $w.scene_along.quit = @{ scene = $departure[0]; n = 3; after_s = 4.5 } }   # the third time she is gone before she skips
     if ($r.name -eq "lost") {
         $w.scene_along.list = $gommage
         $w.steps = @(@{ wait = "leads"; after_s = 5; do = "go"; sequence = $gommage[0]; action = $toGommage },
@@ -151,7 +155,12 @@ function Test-Scenes($r, $log, $peerLog) {
     $most = [double]($black | Measure-Object -Maximum).Maximum
     if ($r.name -eq "film") {
         $held = @(Get-Events $log "coop_scene_film" | Where-Object { -not $_.data.on -and $_.data.why -eq "scene_ahead" -and $_.data.over }); $held_s = [double]($held | ForEach-Object { [double]$_.data.held_s } | Measure-Object -Maximum).Maximum
-        Say ($held.Count -ge 1 -and @(Get-Events $log "coop_map_load_end").Count -ge 1) "the movie stood still for $([math]::Round($held_s, 1)) s, was skipped out of that, and the next area came"
+        $movie = @($here | Where-Object { $_.data.scene -eq $departure[0] }); $meadows = @(Get-Events $log "coop_map_load_end" | Where-Object { $_.data.level -like "*SpringMeadows*" })
+        Say ($held.Count -ge 2) "the movie was skipped while it stood still: $($held.Count) times, after up to $([math]::Round($held_s, 1)) s"
+        Say ($movie.Count -eq 3 -and $meadows.Count -ge 3) "the next area came each time: $($meadows.Count) of 3"
+        $quit = @(Get-Events $peerLog "along_quit")[0]; $end = if ($quit) { @($done | Where-Object { $_.ts -gt $quit.ts })[0] }
+        Say ($end -and $end.ts - $quit.ts -lt 20) "she was gone in the middle of the movie, and yours was over $(if ($end) { [math]::Round($end.ts - $quit.ts, 1) }) s later"
+        Say (@(Get-Events $log "game_message_box").Count -ge 1) "a game that is stuck behind an error message stops saying that it is busy"
     } else { Say ($black.Count -ge 2 -and $most -lt 8) "from one cutscene to the next: at most $([math]::Round($most, 1)) s" }
     $holds = @(Get-Events $log "coop_barrier_release" | ForEach-Object { [double]$_.data.waited_s }); $longest = [double]($holds | Measure-Object -Maximum).Maximum
     Say ($longest -lt 31) "the wait after a scene ends by itself: $($holds.Count) time(s), at most $([math]::Round($longest, 1)) s"
@@ -332,7 +341,7 @@ try {
         @{ name = "join"; text = "You join her game and watch"; watches = $true; client = $true }
         @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" }
         @{ name = "chain"; text = "Every cutscene up to the beach, skipped by both, she is in the next one first"; scenes = $true; min = 6 }
-        @{ name = "film"; text = "The movie before the beach, she pauses it, then you both skip it"; scenes = $true; min = 3 }
+        @{ name = "film"; text = "The movie before the beach three times: she pauses it and you both skip it, the last time she is suddenly gone"; scenes = $true; min = 5 }
         @{ name = "lost"; text = "She is in a scene that you aren't in"; scenes = $true; min = 5 }
         @{ name = "whole"; text = "Every cutscene up to the beach, watched to the end"; scenes = $true; min = 25 })
     $runs = @($Stages.Split(",") | ForEach-Object { $n = $_; $all | Where-Object { $_.name -eq $n } })   # in the order asked for; "join" compares with "play", so that comes before it

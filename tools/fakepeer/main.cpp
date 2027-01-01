@@ -254,6 +254,7 @@ struct SceneAlong {
     double told_at = -1, at = 0, next_at = -1, their_s = 0, next_pos = 0, over_at = -1;
     bool active = false, asked = false, game_asked = false;
     int count = 0;
+    std::map<std::string, int> count_of;
     uint32_t seq = 5000;
 
     bool on() const { return cfg.is_object(); }
@@ -278,7 +279,7 @@ struct SceneAlong {
     void go(const std::string& key, uint8_t me, double now, JsonLog& log, Send&& send)
     {
         told_at = now + cfg["late"][key].as_number(0);   // its first picture there: a PC that loads slowly
-        cur = key; at = told_at; asked = game_asked = false; over_at = next_at = -1; ++count;
+        cur = key; at = told_at; asked = game_asked = false; over_at = next_at = -1; ++count; ++count_of[key];
         if (!active) { active = true; send(proto::NarrativeState{me, proto::NarrativeKind::Cinematic, true, ++seq}, true); }
         log.write("along_scene", JsonObj().add("scene", key).add("game_is_in", theirs));
     }
@@ -290,6 +291,12 @@ struct SceneAlong {
         if (next_at >= 0 && now >= next_at) go(next_key, me, now, log, send);
         if (cur.empty() || now < told_at) return false;
         if (told_at >= 0) { told_at = -1; send(proto::Reached{me, proto::ReachedWhat::Scene, 0, cur}, true); }
+        // Gone from one moment to the next, as in a crash, the n-th time that they are in that scene. Nobody hears of it.
+        if (const json::Value& q = cfg["quit"]; q.is_object() && q["scene"].as_string("") == cur && count_of[cur] >= q["n"].as_int(1) && now - at >= q["after_s"].as_number(0)) {
+            log.write("along_quit", JsonObj().add("scene", cur));
+            Sleep(200);
+            std::_Exit(0);
+        }
         const double stop = cfg["stop"][cur].as_number(-1);   // they pause it there (Esc) and go on only by skipping
         if (now >= next_pos) { next_pos = now + 0.25; send(proto::ScenePos{me, stop >= 0 && theirs == cur && their_s >= stop, static_cast<uint32_t>((theirs == cur ? stop >= 0 ? std::min(stop, their_s) : their_s : 0) * 1000), cur}, false); }
         const double skip = cfg["skip_s"].as_number(-1);
