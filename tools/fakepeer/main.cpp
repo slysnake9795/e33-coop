@@ -251,7 +251,7 @@ proto::Defense defense_of(const std::string& d, bool jumpable)
 struct SceneAlong {
     json::Value cfg;
     std::string cur, theirs, next_key;
-    double at = 0, next_at = -1, their_s = 0, next_pos = 0, over_at = -1;
+    double told_at = -1, at = 0, next_at = -1, their_s = 0, next_pos = 0, over_at = -1;
     bool active = false, asked = false, game_asked = false;
     int count = 0;
     uint32_t seq = 5000;
@@ -277,9 +277,9 @@ struct SceneAlong {
     template <class Send>
     void go(const std::string& key, uint8_t me, double now, JsonLog& log, Send&& send)
     {
-        cur = key; at = now; asked = game_asked = false; over_at = next_at = -1; ++count;
+        told_at = now + cfg["late"][key].as_number(0);   // its first picture there: a PC that loads slowly
+        cur = key; at = told_at; asked = game_asked = false; over_at = next_at = -1; ++count;
         if (!active) { active = true; send(proto::NarrativeState{me, proto::NarrativeKind::Cinematic, true, ++seq}, true); }
-        send(proto::Reached{me, proto::ReachedWhat::Scene, 0, key}, true);
         log.write("along_scene", JsonObj().add("scene", key).add("game_is_in", theirs));
     }
     // true: all its scenes are over now.
@@ -288,7 +288,8 @@ struct SceneAlong {
     {
         if (!on()) return false;
         if (next_at >= 0 && now >= next_at) go(next_key, me, now, log, send);
-        if (cur.empty()) return false;
+        if (cur.empty() || now < told_at) return false;
+        if (told_at >= 0) { told_at = -1; send(proto::Reached{me, proto::ReachedWhat::Scene, 0, cur}, true); }
         if (now >= next_pos) { next_pos = now + 0.25; send(proto::ScenePos{me, false, static_cast<uint32_t>((theirs == cur ? their_s : 0) * 1000), cur}, false); }
         const double skip = cfg["skip_s"].as_number(-1);
         if (skip >= 0 && !asked && theirs == cur && now - at >= skip) { asked = true; send(proto::SceneSkip{me, ++seq, cur}, true); }

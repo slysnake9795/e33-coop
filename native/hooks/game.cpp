@@ -1844,18 +1844,36 @@ bool is_game_paused()
     return c.out_bool(STR("ReturnValue"));
 }
 
+// FQualifiedFrameTime: frame (int32), part of a frame (float), frames per second (int32 / int32)
+static double frame_time(UObject* player, const wchar_t* fn)
+{
+    ue::Call at(player, fn);
+    if (!at || at.param_size(STR("ReturnValue")) != 16 || !at.invoke()) return -1;
+    const auto* v = static_cast<const int32_t*>(at.param_ptr(STR("ReturnValue")));
+    return v && v[2] > 0 ? static_cast<double>(v[0]) * v[3] / v[2] : -1;
+}
+
+double sequence_start(UObject* player) { return frame_time(player, STR("GetStartTime")); }
+
 std::map<UObject*, double> playing_sequences()
 {
     std::map<UObject*, double> out;
     for (UObject* p : actor_instances(STR("LevelSequencePlayer"))) {
-        ue::Call on(p, STR("IsPlaying")), at(p, STR("GetCurrentTime"));
+        ue::Call on(p, STR("IsPlaying"));
         if (!on || !on.invoke() || !on.out_bool(STR("ReturnValue"))) continue;
-        // FQualifiedFrameTime: frame (int32), part of a frame (float), frames per second (int32 / int32)
-        if (!at || at.param_size(STR("ReturnValue")) != 16 || !at.invoke()) continue;
-        const auto* v = static_cast<const int32_t*>(at.param_ptr(STR("ReturnValue")));
-        out[p] = v && v[2] > 0 ? static_cast<double>(v[0]) * v[3] / v[2] : -1;
+        out[p] = frame_time(p, STR("GetCurrentTime"));
     }
     return out;
+}
+
+std::string sequence_of(UObject* player) { UObject* q = ue::get_object(player, STR("Sequence")); return q ? ue::full_name(q) : ""; }
+
+double film_time(UObject* media)
+{
+    ue::Call c(media, STR("GetTime"));   // FTimespan: an int64 in steps of 0.1 microseconds
+    if (!c || c.param_size(STR("ReturnValue")) != 8 || !c.invoke()) return -1;
+    const auto* v = static_cast<const int64_t*>(c.param_ptr(STR("ReturnValue")));
+    return v ? static_cast<double>(*v) / 1e7 : -1;
 }
 
 UObject* tutorial_card()

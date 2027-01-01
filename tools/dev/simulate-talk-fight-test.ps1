@@ -26,7 +26,7 @@ if ($stage -in "chain", "lost", "whole") {
     $t = 10
     foreach ($n in $list) {
         if ($env:SIM_BAD -eq "1" -and $n -eq "MCS_TheGommageP2_PreRender") { 1..280 | ForEach-Object { S ($t + $_) "tr_scenes" @{ stands_still = $true; on = $false } }; S ($t + 281) "coop_barrier_release" @{ waited_s = 280 }; break }   # that evening
-        S $t "coop_scene_here" @{ scene = "/Game/Cinematics/$($folder[$n])/$n.$n" }; S ($t + 1) "tr_scenes" @{ stands_still = $false; on = $true }; if ($stage -ne "whole") { S ($t + 8) "tr_scene_skip" @{} }; S ($t + 9) "coop_sequence_finished" @{}; $t += 10 }
+        S $t "coop_scene_here" @{ scene = "/Game/Cinematics/$($folder[$n])/$n.$n" }; S ($t + 1) "coop_scene_wait" @{ on = $false; waited_s = 0.5; timeout = $false }; S ($t + 1) "coop_scene_film" @{ on = $false; moved_s = 0.1 }; S ($t + 1) "coop_scene_place" @{ known = $true; scene = "$n.$n" }; S ($t + 1) "tr_scenes" @{ stands_still = $false; on = $true }; if ($stage -ne "whole") { S ($t + 8) "tr_scene_skip" @{} }; S ($t + 9) "coop_sequence_finished" @{}; $t += 10 }
     if ($stage -eq "lost") { S 90 "tr_stays_free" @{ s = 45; stood_still_s = 0 } }
     [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
     Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"explore end"}'
@@ -114,7 +114,7 @@ try {
     Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "with the recording of \d+" -and $out -match "the same turns as the leader") "the last two alone, with the recording of the run before"
     $out = Run-It "chain,lost,whole"
     Write-Host $out
-    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "about 36 minutes" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 34) "the cutscenes: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count) looks"
+    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "about 36 minutes" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 43) "the cutscenes: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count) looks"
     $env:SIM_BAD = "1"
     $out = Run-It "chain"
     Write-Host $out

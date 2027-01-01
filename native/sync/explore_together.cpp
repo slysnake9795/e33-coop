@@ -33,14 +33,17 @@ struct Still {
     const char* reason;
     double at = 0;
     bool checked = false;
+    int looks = 0;
     std::map<UObject*, double> was{};
     std::vector<UObject*> stopped{};
-    std::vector<UObject*> films{};   // a scene that is a finished film runs in the game's media player, which doesn't know of the pause
+    std::map<UObject*, double> films{};   // where each was stopped; a scene that is a finished film runs in the game's media player, which doesn't know of the pause
 
     bool on() const { return pause_held(reason); }
     void hold()
     {
-        if (!on()) { hold_pause(reason, true); at = s.now; checked = false; was = game::playing_sequences(); films_stop(); return; }
+        if (!on()) { hold_pause(reason, true); at = s.now; checked = false; was = game::playing_sequences(); films.clear(); looks = 0; films_stop(); return; }
+        // The film itself opens a moment after the scene's first picture (build 198: it ran on through the whole wait). A few looks, not all the time.
+        if (looks < 4 && s.now - at >= looks * 1.0) films_stop();
         if (checked || s.now - at < 1.0) return;
         checked = true;
         double moved = 0;
@@ -57,26 +60,32 @@ struct Still {
     {
         if (!on()) return;
         hold_pause(reason, false);
+        double moved = 0;
         if (!films.empty())
             for (UObject* p : game::actor_instances(STR("MediaPlayer")))
-                if (std::find(films.begin(), films.end(), p) != films.end()) call(p, STR("Play"));
+                if (const auto it = films.find(p); it != films.end()) { moved = std::max(moved, game::film_time(p) - it->second); call(p, STR("Play")); }
+        if (!films.empty()) log().write("coop_scene_film", JsonObj().add("on", false).add("why", reason).add("films", static_cast<int64_t>(films.size())).add("moved_s", moved).add("held_s", s.now - at));
         films.clear();
         if (!stopped.empty())
             for (UObject* p : game::actor_instances(STR("LevelSequencePlayer")))   // only those that still exist
                 if (std::find(stopped.begin(), stopped.end(), p) != stopped.end()) call(p, STR("Play"));
         stopped.clear();
     }
-    void films_stop()   // once for each wait, not over and over
+    void films_stop()
     {
-        films.clear();
+        ++looks;
         if (!s.sequence_playing) return;
+        int there = 0;
+        bool found = false;
         for (UObject* p : game::actor_instances(STR("MediaPlayer"))) {
+            ++there;
             ue::Call c(p, STR("IsPlaying"));
             if (!c || !c.invoke() || !c.out_bool(STR("ReturnValue"))) continue;
             call(p, STR("Pause"));
-            films.push_back(p);
+            films[p] = game::film_time(p);
+            found = true;
         }
-        if (!films.empty()) log().write("coop_scene_film", JsonObj().add("why", reason).add("stopped", static_cast<int64_t>(films.size())));
+        if (found || looks == 4) log().write("coop_scene_film", JsonObj().add("on", true).add("why", reason).add("films", static_cast<int64_t>(films.size())).add("there", there).add("look", looks));
     }
     static void call(UObject* player, const wchar_t* fn) { if (ue::Call c(player, fn); c) c.invoke(); }
 };
@@ -106,6 +115,9 @@ std::vector<uint8_t> missing_at_scene()
 {
     std::vector<uint8_t> out;
     for (uint8_t p : players_here()) {
+        // They say right now that they are in it. Their "reached" can have come earlier and be gone again with the end of the scene before (build 198: three
+        // times 45 s in front of a picture that stood still, for somebody who was there all along).
+        if (const auto it = s.scene_place.find(p); it != s.scene_place.end() && it->second.p.scene == s.gate_scene && s.now - it->second.at < 3.0) continue;
         if (const auto it = s.at_scene.find(p); it != s.at_scene.end()) {
             if (it->second.n == 255 || it->second.scene == s.gate_scene) continue;
             // In a scene that never was here: elsewhere, or further on. Two players who wait in two scenes would wait for each other.
@@ -151,6 +163,7 @@ void scene_gate_tick()
 constexpr double kAhead = 1.0, kLevel = 0.25;   // s: ahead by more than this waits, until it is about level again
 UObject* g_main = nullptr;       // the sequence of the cutscene that is on
 double g_main_t = -1;            // where it is
+double g_main_from = 0;          // what it counts from
 
 void place_tick()
 {
@@ -163,12 +176,21 @@ void place_tick()
     next = s.now + 0.25;
     const auto playing = game::playing_sequences();   // without those that are paused: they stay where they were
     if (!g_main) for (auto& [p, t] : playing) if (t >= 0 && t < 3.0 && (!g_main || t < g_main_t)) { g_main = p; g_main_t = t; }   // just begun
+    // Not every cutscene counts from 0: Sophie's and the festival never had a place, so nobody waited for anybody in them (build 194, 198). By its file, then.
+    if (!g_main) for (auto& [p, t] : playing) if (t >= 0 && game::sequence_of(p).ends_with(sc.cine_key)) { g_main = p; g_main_from = std::max(0.0, game::sequence_start(p)); g_main_t = t - g_main_from; break; }
+    static double told = 0;
+    if (told != s.began_at && !g_start.on() && (g_main || s.now - s.began_at > 3.0)) {
+        told = s.began_at;
+        std::string all;
+        if (!g_main) for (auto& [p, t] : playing) all += game::sequence_of(p) + " " + std::to_string(t) + "; ";
+        log().write("coop_scene_place", JsonObj().add("scene", sc.cine_key).add("known", g_main != nullptr).add("at", g_main_t).add("from", g_main_from).add("playing", static_cast<int64_t>(playing.size())).add("others", all));
+    }
     if (g_start.on() || s.began_at > quiet_since) quiet_since = s.now;
     if (!g_main) {   // its first picture isn't there yet: the opening takes 5 s more after the wait (build 159). Without a sequence at all: not for long
         if (s.now - quiet_since < 15.0) tell(proto::ScenePos{s.me, false, 0, sc.cine_key});
         return;
     }
-    if (const auto it = playing.find(g_main); it != playing.end() && it->second >= 0) g_main_t = it->second;
+    if (const auto it = playing.find(g_main); it != playing.end() && it->second >= 0) g_main_t = it->second - g_main_from;
     const bool paused = ue::get_bool(ue::get_object(game::controller(), STR("BP_CinematicSystem")), STR("CinematicPaused"));
     static bool was_paused = false;
     if (paused != was_paused) { was_paused = paused; log().write("coop_scene_paused", JsonObj().add("on", paused).add("scene", sc.cine_key).add("at_s", g_main_t)); }
@@ -318,6 +340,7 @@ void sequence_began()
     if (sc.cine_key.empty()) sc.cine_key = "?";
     g_main = nullptr;
     g_main_t = -1;
+    g_main_from = 0;
     s.began_at = s.now;
     s.scenes_seen.push_back(sc.cine_key);
     if (s.scenes_seen.size() > 8) s.scenes_seen.pop_front();

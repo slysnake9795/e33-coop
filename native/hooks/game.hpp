@@ -273,6 +273,9 @@ bool press_space();
 std::string close_card_key(int attempt);   // presses a key that may close the open tutorial card, another one with each attempt; the key's name
 // Level sequences that are playing now, and where each one is, in seconds. Goes through all objects: only for a single look.
 std::map<UObject*, double> playing_sequences();
+std::string sequence_of(UObject* player);   // the file that a sequence player plays (full name)
+double sequence_start(UObject* player);      // the time that it counts from, in s
+double film_time(UObject* media);           // where a finished film is, in s; -1 if unknown
 double world_seconds();            // UGameplayStatics::GetTimeSeconds : n'avance pas quand le jeu est en pause
 bool back_to_title();              // contrôleur : BackToTitleMenu (retour au menu principal)
 // Exécute l'action « au passage » d'une zone de déclenchement (BP_GameActionTriggerZone_C dont le nom contient name_part).

@@ -1031,7 +1031,9 @@ gray grid. Names of everything in the game: `tools/dev/list-game-files.ps1`. The
 3. It is closed with `OnVictoryScreenClosedFlow`, as the button does; a talk goes on right after it (build 183). If that fails, Space, four tries in all. The game's pause menu on top of it stays the player's own to close.
 4. For 2.5 s after it, the mod starts no scene or change of area here: the game may start the same one by itself. A fight that the other player ran into while the host was on the screen starts as soon as
    the host is back in the level.
-**Test**: `tools/dev/talk-fight-test.ps1 -Stages victory` (one PC, one launch). **Open**: not yet run in the game; two real PCs.
+**Test**: `tools/dev/talk-fight-test.ps1 -Stages victory` (one PC, one launch). **First run** (build 198, `chain`): all nine scenes came and nobody waited after one, but three times the game stood 45 s at a first picture for somebody who was there all along: their "reached" was forgotten with the end
+of the scene before. Whoever says right now that they are in the scene is there. The stand-in brought that order about, a real second PC tells it in the right one. The test said OK all the same and now looks at those waits too. The finished film also ran on during the wait, since it opens a moment after the scene's first picture; the mod now looks for it up to four times.
+Sophie's scene and the festival never had a place, as they seem not to count from 0; they are now found by their file. **Open**: not yet run in the game since; two real PCs.
 
 ## D60 — One cutscene leads to the next, for both (2026-12-31, Dan: "we had skipped a cutscene which leads to another cutscene", "I am sick and tired of seeing this")
 **Seen** (both PCs' logs, build 194): both skipped the first part of the Gommage. The host looked at the game in the 0.1 s between its end and the second part, saw "no scene here, the other player is in one", and
@@ -1049,4 +1051,6 @@ questions and all six fights were together.
 5. Waits at the first picture end after 45 s (the opening: 300 s), a wait for somebody who stopped the picture after 300 s, and then not again for that scene.
 6. A change of area that a cutscene ends in doesn't tear the other PC out of that cutscene.
 7. Finished films (names with PreRender) are ordinary sequences to the mod: they fire the same events and have a position. Their media player is stopped along with the game.
-**Test**: `talk-fight-test.ps1 -Stages chain,lost` (one PC, skipped), `whole` (watched, 20 minutes). **Open**: not yet run in the game; a one-PC test can't show two real games that load at different speeds.
+**Test**: `talk-fight-test.ps1 -Stages chain,lost` (one PC, skipped), `whole` (watched, 20 minutes). **First run** (build 198, `chain`): all nine scenes came and nobody waited after one, but three times the game stood 45 s at a first picture for somebody who was there all along: their "reached" was forgotten with the end
+of the scene before. Whoever says right now that they are in the scene is there. The stand-in brought that order about, a real second PC tells it in the right one. The test said OK all the same and now looks at those waits too. The finished film also ran on during the wait, since it opens a moment after the scene's first picture; the mod now looks for it up to four times.
+Sophie's scene and the festival never had a place, as they seem not to count from 0; they are now found by their file. **Open**: not yet run in the game since; a one-PC test can't show two real games that load at different speeds.

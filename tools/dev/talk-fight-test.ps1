@@ -127,7 +127,7 @@ function Get-SceneSteps($r) {
     @{ do = "end" }
 }
 function Get-SceneStandIn($r) {
-    $w = [ordered]@{ talk_along = @{ line_s = 0.3; question_s = 1 }; scene_along = @{ list = @($gommage + $departure); ahead = $true } }
+    $w = [ordered]@{ talk_along = @{ line_s = 0.3; question_s = 1 }; scene_along = @{ list = @($gommage + $departure); ahead = $true; late = @{ $gommage[1] = 5 } } }   # her PC takes 5 s for the finished film: yours has to stand still that long
     if ($r.name -ne "whole") { $w.scene_along.skip_s = 6 }
     if ($r.name -eq "lost") {
         $w.scene_along.list = $gommage
@@ -156,7 +156,11 @@ function Test-Scenes($r, $log, $peerLog) {
         $came = @(Get-Events $log "coop_scene_action|coop_scene_catch_up" | Where-Object { $_.data.how -eq "ran" }); Say ($came.Count -ge 1) "the game came after her into the scene that it had missed: $(@($came | ForEach-Object { $_.ev }) -join ' ')"
         $free = @(Get-Events $log "tr_stays_free"); Say ($free.Count -eq 1 -and $free[0].data.stood_still_s -lt 1) "she is in a talk that never comes here, and your game goes on: stood still for $(if ($free) { [math]::Round($free[0].data.stood_still_s, 1) }) of 45 s"
     }
-    $films = @(Get-Events $log "coop_scene_film"); Note "finished films that stood still along with a wait: $($films.Count)"
+    $waits = @(Get-Events $log "coop_scene_wait" | Where-Object { -not $_.data.on }); $vain = @($waits | Where-Object { $_.data.timeout }); $long = [double]($waits | ForEach-Object { [double]$_.data.waited_s } | Measure-Object -Maximum).Maximum
+    Say ($waits.Count -ge 1 -and $vain.Count -eq 0 -and $long -lt 10) "at the first picture your game waited at most $([math]::Round($long, 1)) s, in vain: $($vain.Count)"
+    $films = @(Get-Events $log "coop_scene_film" | Where-Object { -not $_.data.on }); $ran = [double]($films | ForEach-Object { [double]$_.data.moved_s } | Measure-Object -Maximum).Maximum
+    Say ($films.Count -ge 1 -and $ran -lt 1) "a finished film stands still along with a wait: $($films.Count) time(s), ran on for at most $([math]::Round($ran, 1)) s"
+    $lost = @(Get-Events $log "coop_scene_place" | Where-Object { -not $_.data.known }); Say ($lost.Count -eq 0) "the mod knows where each cutscene is, not in: $(@($lost | ForEach-Object { ($_.data.scene -split '\.')[-1] }) -join ', ')"
     Note "where each cutscene comes from: $(@(Get-Events $log 'coop_cinematic_caller' | ForEach-Object { $_.data.action }) -join ' ')"
 }
 $facts = @{}
