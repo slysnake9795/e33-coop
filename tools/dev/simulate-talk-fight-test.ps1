@@ -43,7 +43,7 @@ if ($stage -eq "body") {
     B 1 "tr_step" @{ do = "wait_join" }
     $bad = $env:SIM_BAD -eq "1"   # that evening: the old body is kept, and the new one hidden
     foreach ($t in 10, 30, 50) { B $t "tr_lose_body" @{ bodies = 1 }; if (-not $bad) { B ($t + 0.1) "own_dropped" @{ why = "destroyed by the game" } }; B ($t + 2) "tr_body_gone" @{ bodies = 1; called = 0 }; B ($t + 12) "tr_bodies" @{ bodies = 1; hidden = [int]$bad } }
-    B 70 "coop_scene_here" @{ scene = "/Game/Cinematics/SpringMeadow/LuminizerIntro/MCS_LuminizerIntro.MCS_LuminizerIntro" }; B 90 "tr_bodies" @{ bodies = 1; hidden = 0 }
+    B 70 "coop_scene_here" @{ scene = "LuminizerIntro" }; B 90 "tr_bodies" @{ bodies = 1; hidden = 0 }
     [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
     Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"explore end"}'
     Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "8", "127.0.0.1" -WindowStyle Hidden

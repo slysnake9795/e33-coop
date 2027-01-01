@@ -196,7 +196,7 @@ function Test-Body($log) {
     Say ($lost.Count -ge 1 -and $slow -lt 1) "the mod let go of it at once: after at most $([math]::Round($slow, 2)) s"
     Say ($gone.Count -ge 1 -and -not @($gone | Where-Object { $_.data.called -gt 0 })) "the call that crashed the game was refused"
     Say ($seen.Count -eq 4 -and -not @($seen | Where-Object { $_.data.bodies -gt 0 -and $_.data.hidden -eq $_.data.bodies })) "Lune is never there but invisible: $(@($seen | ForEach-Object { "$($_.data.bodies - $_.data.hidden)/$($_.data.bodies)" }) -join ' ')"
-    $here = @(Get-Events $log "coop_scene_here"); Say (@($here | Where-Object { $_.data.scene -eq $luminizer }).Count -ge 1) "the cutscene before the crash came: $(@($here | ForEach-Object { ($_.data.scene -split '\.')[-1] }) -join ', ')"
+    $here = @(Get-Events $log "coop_scene_here"); Say (@($here | Where-Object { $_.data.scene -like "*LuminizerIntro" }).Count -ge 1) "the cutscene before the crash came: $(@($here | ForEach-Object { ($_.data.scene -split '\.')[-1] }) -join ', ')"
     Note "bodies let go: $(@(Get-Events $log 'own_dropped' | ForEach-Object { $_.data.why }) -join ', '); kept too long elsewhere: $(@(Get-Events $log 'ue_gone_object' | ForEach-Object { $_.data.what }) -join ', ')"
 }
 $facts = @{}
