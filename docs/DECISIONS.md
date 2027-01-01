@@ -1200,3 +1200,15 @@ so that they still see the Ward that breaks. Shock that is there already goes on
 and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cruler, Robust Sakapatate, Mimes.
 **Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
 **Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.
+
+## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
+**Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.
+**Decision**: a normal fight with fewer than four enemies in the game's tables is filled up to four, in every act and with any number of heroes, as soon as co-op is ready (always, once a save is loaded). Stronger stats still need four heroes.
+**Who joins** (`common/lineups.hpp`, 548 fights): a kind that the fight lacks, from the same area, light ones first. At most one heavy one (the game's "Strong") joins, where there is no light kind left and no heavy one yet, and in Spring Meadows never in a fight of one or two
+light enemies. After that, a second light one. Color variants of an enemy get the same company as the enemy itself. Plates and Wards come by the enemy's own name.
+**As before**: tutorials and the story's first fights under all their names (also those ending in NoTuto), scenes, the prologue, fights that are not about winning; the helpers of bosses, the Bourgeon, Chromatics, mimes, Petanks, merchants and the arena. Also left out: the Endless Tower, the one-hero doors of the Chosen Path, the quests' Nevrons.
+**New in the list**: the first Robust Sakapatate of the Ancient Sanctuary, Coastal Cave, Flying Cemetery, the gold Ultimate Sakapatate of the Monolith.
+**Is it fair for two?** In the two-PC session on build 228 (Gustave and Lune, level 3, Hard) about a third of the enemies' hits landed in normal fights, 60 to 120 health each, of about 190 to 210 a hero has. Light fights were over after one turn each. The Portier with Lancelier and Volester took 11 turns; an Abbest more is 23 %
+more health. The same two also beat the Chromatic Lancelier with Portier, Abbest and Volester, on the fourth try. So nothing in the meadows looks unfair, but four enemies give up to four attacks a round, and whoever misses them all at first loses a hero. Flying Waters has not been measured.
+**Side effect**: most likely more experience per fight, since every enemy gives its own.
+**Tests by script** that count enemies pass `-e33rules=extra=off`. **Test**: `tools/dev/four-enemies-test.ps1`, one fight of two heroes against a Portier. Not seen in the game yet.

@@ -1,7 +1,7 @@
 // Balance for four heroes: how much stronger each enemy is, in percent. Only the numbers and their text form (balance.txt, messages).
 // One rule per line (or per ';'): "name hp speed attack". Names: boss, mini, normal (kinds of enemy), or one enemy's own name
-// (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "mixed" (normal enemies) and "mixed_boss" (bosses, Elite, Alpha) are for a fight that gets one more enemy
-// (common/lineups.hpp): smaller numbers, since the extra one already adds HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or
+// (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "mixed" (normal enemies) and "mixed_boss" (bosses, Elite, Alpha) are for a fight that gets more enemies
+// (common/lineups.hpp): smaller numbers, since the extra ones already add HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or
 // "none"): another one there, or several enemies. "duo off": one hero against a merchant, as in the game. "skills off": bosses' own skills as in the game.
 // "plates <enemy> 3": that enemy starts with three plates (also "plates boss 3"). "plate 9.5 20 5" and "picto_armor 50 2 40": the numbers of common/armor.hpp.
 // "breaker UnleashCharge 0 1": plates that a skill takes off, and how many when it has what it is built around. "pierce Percee on": goes past plates and limit when it spends its parries.
@@ -47,7 +47,7 @@ inline bool operator==(const Change& a, const Change& b) { return a.hp == b.hp &
 struct Rules {
     bool on = false;
     std::map<std::string, Change> by_name;
-    bool extra = false;                         // one more enemy in the fights of the list
+    bool extra = false;                         // more enemies in the fights of the lists
     std::map<std::string, std::string> extra_by_encounter;   // instead of the lists ("none": no extra enemy; several: with a space)
     bool duo = false;                           // two heroes in merchant fights (sync/duel.cpp)
     bool skills = false;                        // some bosses' own skills do more (sync/skills.cpp)
@@ -264,11 +264,11 @@ inline std::string kind(std::string_view table, std::string_view enemy)
     return "normal";
 }
 
-// The extra enemies of a fight, none for most bosses. Normal fights: only with four heroes. Bosses with helpers: in every co-op fight.
-inline std::vector<std::string> extra_for(const Rules& r, const std::string& encounter, bool four, bool coop)
+// The extra enemies of a fight, none for most bosses: normal fights are filled up to four, bosses get their helpers. In every co-op fight, however many heroes there are.
+inline std::vector<std::string> extra_for(const Rules& r, const std::string& encounter, bool coop)
 {
+    if (!r.on || !r.extra || !coop) return {};
     const std::string_view helpers = boss_helpers(encounter);
-    if (!r.on || !r.extra || !(helpers.empty() ? four : coop)) return {};
     std::string list(helpers.empty() ? extra_enemy(encounter) : helpers);
     if (auto it = r.extra_by_encounter.find(encounter); it != r.extra_by_encounter.end()) list = it->second == "none" ? "" : it->second;
     std::vector<std::string> out;
