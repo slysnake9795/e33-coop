@@ -35,7 +35,7 @@ $u = '"who":"SM_Portier","spot":0,"enemy":true,"frost":3,"frozen":0,"after":0,"g
 Add "frost_ui" 2 "{`"spot`":0,`"text`":`"FROST 3/9`",`"icon`":true,`"own_bar`":true}"
 foreach ($t in 2, 4) { Add "frost_gain" $t ("{$u,`"speed`":" + $(if ($spoil) { 133 } else { 98 }) + ',"got":3,"lost":60,"max_hp":696}') }
 foreach ($t in 4, 6) { Add "frost_frozen" $t "{$u,`"speed`":87}" }
-Add "frost_test" 6 "{$u,`"speed`":87}"
+if ($sc.name -ne "frost_ice") { Add "frost_test" 6 "{$u,`"speed`":87}" }
 foreach ($a in "true", "false") { Add "frost_skip" 4 ('{"spot":0,"add":' + $a + ',"before":0,"now":1,"ok":' + $(if ($spoil) { "false" } else { "true" }) + '}') }
 Add "frost_turn" 5 ("{$u}" -replace '"frozen":0', '"frozen":1')
 if ($spoil) { Add "frost_acted" 6 '{}' }

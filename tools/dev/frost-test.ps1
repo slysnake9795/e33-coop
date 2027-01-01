@@ -2,7 +2,8 @@
 #   first    by itself, a handful of turns, one launch: only Lune against a Portier, Ice Lance every turn. Does it give frost, and is that to be seen at the health bar?
 #   look     by itself, 16 turns at most, one launch: the icons and the frozen bodies. Lune's Ice Lance gives a Portier frost; on her second turn the test freezes it, Gustave and Lune
 #            herself. They stand still, and what the game has of ice is shown on them, 4 seconds each with a number on the screen (ice_show in the log). Last, the game's own Freeze.
-#   ice      by itself, 14 turns at most, one launch: the looks that Dan chose. Frost from Ice Lance, then the Portier and Gustave frozen, then out of the ice again.
+#   ice      by itself, 14 turns at most, one launch: the looks that Dan chose. Only Lune against a Portier, Ice Lance every turn, nothing forced:
+#            frost, frozen by the real rules, out of the ice, immune. (The first version froze the Portier and Gustave by force, which looked like a mistake of the game to Dan.)
 #   host     by itself, 32 turns at most: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Two Lanceliers: Lune freezes the first one with Ice Lance,
 #            later it is frozen again and Immolation thaws it. The second one is frozen by the test, comes out by itself and is brittle. Maelle's Spark thaws Sciel, Gustave misses a turn.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same frost at every moment.
@@ -123,7 +124,7 @@ function New-Scenario($stage) {
         name = "frost_$stage"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = $party; encounter = "SM_Portier*1Lancelier*1Volester*1"; enemy_level = 4
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{}
     }
-    if ($stage -eq "first") { $sc.party = @("Lune"); $sc.encounter = "SM_Portier*1" }
+    if ($stage -in "first", "ice") { $sc.party = @("Lune"); $sc.encounter = "SM_Portier*1" }
     foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
     if ($stage -eq "play") {
         $sc.manual = $true; $sc.defense = @("manual"); $sc.max_turns = 1000; $sc.timeout_s = $PlaySec - 60
@@ -146,9 +147,8 @@ function New-Scenario($stage) {
         return $sc
     }
     if ($stage -eq "ice") {
-        $sc.encounter = "SM_Portier*1"; $sc.action_delay_s = 5; $sc.actions = @((Skill "Lune" "IceGust")) * 3
-        $sc.prep = @{ Lune = @(@{}, @{ freeze = @("E0", "H2") }) }
-        $sc.done = @{ Lune = 3 }; $sc.max_turns = 14; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
+        $sc.target_hero = "Lune"; $sc.action_delay_s = 5; $sc.actions = @(1..5 | ForEach-Object { Skill "Lune" "IceGust" })
+        $sc.done = @{ Lune = 5 }; $sc.max_turns = 14; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
         return $sc
     }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.actions = $acts
@@ -220,9 +220,10 @@ function Show-Ice($ev) {
     $look = @(& $ev '"ev":"frozen_look"'); $dress = @(& $ev '"ev":"frozen_dress"')
     $frost = @($look | Where-Object { $_.data.on -and -not $_.data.frozen }); $ice = @($look | Where-Object { $_.data.on -and $_.data.frozen }); $off = @($look | Where-Object { -not $_.data.on })
     Say ($frost.Count) "effect while there is frost: $($frost.Count) ($(@($frost | ForEach-Object { "turn $($_.turn) $($_.data.who)" }) -join '; '))"
-    Say ($ice.Count -ge 2 -and -not @($ice | Where-Object { -not $_.data.still }).Count) "in the ice: $($ice.Count) ($(@($ice | ForEach-Object { $_.data.who }) -join '; '))"
+    Say ($ice.Count -and -not @($ice | Where-Object { -not $_.data.still }).Count) "in the ice: $($ice.Count) ($(@($ice | ForEach-Object { $_.data.who }) -join '; '))"
     Say ($off.Count) "own body back: $($off.Count)"
     Say ($dress.Count -and -not @($dress | Where-Object { $_.data.bad }).Count) "looks put on: $($dress.Count) $(@($dress | Where-Object { $_.data.bad } | ForEach-Object { $_.data.bad }) -join ' ')"
+    Say (-not @(& $ev '"ev":"frost_test"').Count) "nothing was frozen by force"
     foreach ($h in @(& $ev '"ev":"frame_hitch"' | Where-Object { $_.data.steps.frozen_look -gt 15 })) { Write-Host "      stutter of $($h.data.dt_ms) ms, $($h.data.steps.frozen_look) of them by the look" }
 }
 # The look: icons, portrait, bodies, and which surface was shown when (the pictures are named after the PC's clock).
