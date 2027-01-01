@@ -154,7 +154,7 @@ function Start-Launch($cases, $mode, $list) {
                 "tr_step" {
                     if (-not $joined) { $script:peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; $joined = $true }
                     $n = [int]$d.step
-                    if ($of.ContainsKey($n) -and $of[$n] -ne $at) { $at = $of[$n]; $x = @{ phase = "area"; since = $now; scenes = @(); on = $false; off = $now; on_at = 0.0; run = 0; still = 0; waitRun = 0; waits = 0; in_vain = $false; held = 0.0; fight = $false; asked = ""; pics = 0; pic = 0.0; title = 0; light = -1 } }
+                    if ($of.ContainsKey($n) -and $of[$n] -ne $at) { $at = $of[$n]; $x = @{ phase = "area"; since = $now; scenes = @(); on = $false; off = $now; on_at = 0.0; run = 0; still = 0; waitRun = 0; waits = 0.0; in_vain = $false; held = 0.0; fight = $false; asked = ""; pics = 0; pic = 0.0; title = 0; light = -1 } }
                     if ($x -and $d.do -in "game_action", "scenes") { if ($x.phase -eq "area") { $x.since = $now }; $x.phase = "$($d.do)"; $x.off = $now }
                 }
                 "tr_game_action" { if ($d.how -ne "ran") { $why = "the game doesn't start it: $($d.how)" } }
