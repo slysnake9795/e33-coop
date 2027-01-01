@@ -33,7 +33,7 @@ public static class UtocNames {
             long at = header + entries * 22 + seeds * 4 + without * 4 + blocks * block + methods * method;
             if ((flags & 4) != 0) { f.Position = at; at += 4 + 2L * r.ReadInt32() + 20 * blocks; }
             // The directory begins with the mount point. Should the layout differ, it is looked for.
-            f.Position = at; int first = r.ReadInt32();
+            f.Position = Math.Min(at, f.Length - 8); int first = r.ReadInt32();
             if (first < 2 || first > 1000 || Encoding.ASCII.GetString(r.ReadBytes(3)) != "../") {
                 f.Position = 0; byte[] all = r.ReadBytes((int)f.Length); at = -1;
                 for (int i = 148; i + 9 < all.Length && at < 0; i++)
