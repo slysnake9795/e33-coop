@@ -311,6 +311,21 @@ void test_freeze(UObject* character)
     changed(stats, character, u);
 }
 
+std::vector<Mark> marks()
+{
+    std::vector<Mark> out;
+    if (!ready() || g.units.empty()) return out;
+    for (UObject* e : game::enemies()) {
+        if (!e || game::is_dead_fast(e)) continue;
+        UObject* stats = game::stats(e);
+        const auto it = g.units.find(stats);
+        if (it == g.units.end() || !it->second.s.any()) continue;
+        const Unit& u = it->second;
+        out.push_back({e, game::spot(e), ue::get_bool(stats, STR("IsBoss")), u.s.frost, needed(numbers(), u.own, u.step), u.s.frozen, u.s.after});
+    }
+    return out;
+}
+
 void tick()
 {
     static double next = 0;
@@ -328,7 +343,7 @@ void tick()
                                    : ui::text("frost_line", {label(who), std::to_string(u.s.frost), std::to_string(needed(numbers(), u.own, u.step))});
             line += (line.empty() ? "" : "   ·   ") + part;
         }
-    ui::set_status_text("frost", "frost_line", line);
+    ui::set_status_text("_frost", "frost_line", line);   // "_": in front of plates and armor, that line is long
 }
 
 void init(HookBus& bus)
