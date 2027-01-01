@@ -480,7 +480,7 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
     }
     case MsgType::Reached: {
         Reached x; x.player = r.u8(); const uint8_t what = r.u8(); x.n = r.u8(); x.scene = r.str(kMaxStr);
-        if (what > 1 || x.player > 3) r.fail();
+        if (what > 2 || x.player > 3) r.fail();
         x.what = static_cast<ReachedWhat>(what); return finish(x);
     }
     case MsgType::ScenePos: {

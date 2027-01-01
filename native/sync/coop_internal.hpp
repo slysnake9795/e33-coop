@@ -243,6 +243,8 @@ struct Battle {
     int local_end = -1;
     int host_end = -1;
     double host_end_at = -1;                               // client : réception du BattleEnd de l'hôte
+    int owner_end = -1;                                    // host who only watches: how the fight ended for the player with all its heroes
+    double owner_end_at = -1;
     double end_flow_at = -1;                              // fin sans victoire : clôture différée (tick), jamais bloquante dans le flux de fin
     std::optional<proto::BattleRewards> host_rewards;
     // Client : fin de l'hôte sans fin locale -> fin imposée par étapes (tick) ; force_now : un tour a recommencé ici après
@@ -449,7 +451,7 @@ struct RandomFn { const wchar_t* name; RandomKind kind; };
 constexpr size_t kTurnContexts = 3;
 constexpr double kAlignTimeout = 4.0;
 constexpr double kDefeatHostSilentS = 120.0;
-constexpr double kForceEndGrace = 5.0;
+constexpr double kForceEndGrace = 5.0, kWatcherEndGrace = 15.0;
 
 // --- Fonctions internes (définies dans les coop*.cpp) ---
 std::wstring arg(const wchar_t* key);
@@ -625,11 +627,13 @@ bool wait_for(const char* site, Cond cond, double timeout_s)
     return ok;
 }
 
+bool owns_all(uint8_t player);   // every hero of this fight
+
 } // namespace e33::coop::detail
 
 namespace e33::coop {
 using namespace detail;
-void client_force_end_tick();
+void force_end_tick();
 void start_pending_battle();
 bool replay_free_aim(const std::pair<uint32_t, int>& key, UObject* hero);
 void run_remote_action();

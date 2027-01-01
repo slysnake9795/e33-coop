@@ -890,7 +890,7 @@ void give_pictos(UObject* hero, const char* when)
 }
 
 // Carte de tutoriel (premier effet de statut jamais vu par la save…) : elle attend un appui et bloque le combat du test.
-// Fermée comme par un joueur (touche Espace envoyée à la fenêtre du jeu) ; si elle reste, DeactivateWidget.
+// Fermée comme par un joueur (game::press_space).
 void tick_tutorial_card()
 {
     static double since = -1, tried_at = -1;
@@ -910,26 +910,9 @@ void tick_tutorial_card()
     if (g.t - since < hold || (tried_at >= 0 && g.t - tried_at < 1.5) || tries >= 12) return;
     tried_at = g.t;
     ++tries;
-    const char* how = "deactivate";
-    if (tries % 2 == 0) {
-        ue::Call c(card, STR("DeactivateWidget"));
-        if (c) c.invoke();
-    } else {
-        how = "space";
-        HWND win = nullptr;
-        EnumWindows([](HWND h, LPARAM out) -> BOOL {
-            DWORD pid = 0;
-            GetWindowThreadProcessId(h, &pid);
-            wchar_t cls[64]{};
-            GetClassNameW(h, cls, 63);
-            if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || std::wstring(cls) != L"UnrealWindow") return TRUE;
-            *reinterpret_cast<HWND*>(out) = h;
-            return FALSE;
-        }, reinterpret_cast<LPARAM>(&win));
-        if (win) { PostMessageW(win, WM_KEYDOWN, VK_SPACE, 0x00390001); PostMessageW(win, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0390001)); }
-    }
+    const bool ok = game::press_space();
     ++g.metrics["tutorial_cards_closed"];
-    log().write("tr_tutorial_card", JsonObj().add("how", how).add("try", tries).add("shown_s", g.t - since), g.turn);
+    log().write("tr_tutorial_card", JsonObj().add("sent", ok).add("try", tries).add("shown_s", g.t - since), g.turn);
 }
 
 UObject* unit_by_key(const std::string& key)   // "H2" : héros de l'emplacement 2, "E0" : ennemi
@@ -1767,6 +1750,11 @@ void subscribe()
         log().write("tr_revive", JsonObj().add("who", game::char_class(ctx.Context)), g.turn);
     });
 
+    for (size_t i = 0; i < g.sc.data["trace"].size(); ++i) {   // full paths of functions whose calls go into the log
+        const std::string path = g.sc.data["trace"][i].as_string("");
+        bus.pre(ue::from_utf8(path), [name = path.substr(path.find_last_of(':') + 1)](HookCtx&, RC::Unreal::UFunction*) { log().write("tr_call", JsonObj().add("fn", name), g.turn); });
+    }
+
     bus.post(fn(game::path::BattleMgr, L"RollBattleRewards"), [](HookCtx&, RC::Unreal::UFunction*) {
         g.rewards_rolled = true;
         ++g.metrics["rewards_rolled"];
@@ -1792,6 +1780,8 @@ void subscribe()
 //   {"do":"teleport","pos":[x,y,z],"yaw":0} pilote : pion placé à cette position
 //   {"do":"interact","actor":"<préfixe>"}  interaction avec un PNJ / objet (nom d'acteur commençant par)
 //   {"do":"choose","index":1}              choix de dialogue (attend que la question soit posée)
+//   {"do":"talk","every_s":1.5}            turns the pages of a talk until a question or its end ("watch": only looks, "space_at": auto-play at that line)
+//   {"do":"battle","talk":"next"}          waits for a fight; until then the lines go on ("watch": only looks)
 //   {"do":"wait_dialogue_end"}
 //   {"do":"scene_pair"}                    the opening with a second player (fakepeer scenes): writes where it is, pauses it, and wants to skip it ("until":"plays": only its start)
 //   {"do":"change_map","level":"Level_Camp_Main","spawn":"<tag>"}
@@ -1820,6 +1810,15 @@ UObject* find_interactable(const std::string& prefix)
             if (ue::short_name(o).rfind(prefix, 0) == 0) return o;
     }
     return nullptr;
+}
+
+void log_talk(const char* when)
+{
+    std::string fields;
+    for (const auto& [k, v] : reflect::object_fields(game::dialogue_system()))
+        if (v.size() < 80 && fields.size() < 5000) fields += k + "=" + v + ";";
+    log().write("tr_talk_state", JsonObj().add("when", when).add("f", game::active_contexts_with_key("F")).add("e", game::active_contexts_with_key("E"))
+                                     .add("space", game::active_contexts_with_key("SpaceBar")).add("fields", fields));
 }
 
 void next_step(const char* why)
@@ -2120,6 +2119,23 @@ void run_explore_step(float dt)
             ++g.metrics["choices"];
             next_step("done");
         }
+    } else if (what == "talk") {
+        // The lines of a talk, each "every_s" later with the key for the next line, until a question or its end. "space_at": at that line, Space (auto-play).
+        // What F is bound to and what the talk's own fields say is in the log: that showed why F did nothing for somebody (2026-12-31).
+        static double next = 0;
+        static int presses = 0;
+        static bool began = false;
+        if (first) { next = 0; presses = 0; began = false; }
+        const bool on = game::in_dialogue();
+        if (on && !began) { began = true; next = g.step_t + 1.5; log_talk("began"); }
+        if (began && (!on || explore::choice_pending() || game::in_battle())) { log_talk(on ? "question" : "over"); next_step(on ? "question" : "over"); return; }
+        if (!on || g.step_t < next) return;
+        next = g.step_t + st["every_s"].as_number(1.5);
+        ++presses;
+        if (presses == static_cast<int>(st["space_at"].as_int(0))) { game::press_space(); next = g.step_t + 12; log_talk("space"); return; }   // what the game does by itself then is in "coop_line"
+        if (st["watch"].as_bool(false)) { log_talk("watch"); return; }   // the other player turns the pages
+        const bool ok = game::next_dialogue_line();
+        log().write("tr_talk_next", JsonObj().add("press", presses).add("ok", ok));
     } else if (what == "wait_dialogue_end") {
         if (!game::in_dialogue() && !game::playing_cinematic() && g.step_t > 1.0) next_step("done");
     } else if (what == "change_map") {
@@ -2230,6 +2246,30 @@ void run_explore_step(float dt)
             UObject* e = game::find_world_enemy(st["enemy"].as_string(""));
             if (!game::start_world_battle(e, ue::from_utf8(st["encounter"].as_string("")), static_cast<int>(st["engage"].as_int(0)), err)) { fail("world_battle: " + err); return; }
             g.triggered = true;
+        }
+        // "talk": the lines between the answer and the fight; "watch": only looks.
+        const std::string talk = st["talk"].as_string("");
+        static double next = 0, moved = 0;
+        static int line = -1, helps = 0;
+        if (first) { next = 2; moved = 0; line = -1; helps = 0; }
+        // The pages have to turn by themselves for who watches. If they don't, the test turns them, so that the fight is still seen; if that fails too, it ends.
+        if (talk == "watch") {
+            const int now = explore::choice_pending() ? 1000 : explore::talk_line();
+            if (now != line || !game::in_dialogue() || game::in_battle()) { line = now; moved = g.step_t; }
+            if (g.step_t - moved > 15) {
+                if (++helps > 6 || explore::choice_pending() || game::is_game_paused()) {
+                    log_talk("stuck");
+                    fail(std::string("talk stuck at line ") + std::to_string(now) + (game::is_game_paused() ? ", game paused" : ""));
+                    return;
+                }
+                moved = g.step_t - 10;
+                log().write("tr_talk_help", JsonObj().add("line", now).add("help", helps).add("ok", game::next_dialogue_line()));
+            }
+        }
+        if (!talk.empty() && g.step_t >= next && game::in_dialogue() && !game::in_battle()) {
+            next = g.step_t + (talk == "watch" ? 4 : 1.5);
+            if (talk == "watch") log_talk("watch");
+            else log().write("tr_talk_next", JsonObj().add("press", 0).add("ok", game::next_dialogue_line()));
         }
         // Le passage en combat se fait au premier début de tour (hook OnTurnStart).
     } else if (what == "defeat") {
@@ -2626,7 +2666,7 @@ void tick(float dt)
         break;
     case Phase::Battle:
         tick_free_aim();
-        if (!g.sc.manual) tick_tutorial_card();
+        if (!g.sc.manual && g.sc.data["cards"].as_string("") != "mod") tick_tutorial_card();   // "mod": this player only watches, the mod has to close them
         if (g.sc.spam_local_input && coop::active()) tick_spam();
         // Menu pause que le scénario n'a pas demandé (le jeu se met en pause quand sa fenêtre perd le focus, vu le
         // 2026-10-20 sur p3_party_client) : refermé, sinon le combat reste bloqué jusqu'au délai du test.

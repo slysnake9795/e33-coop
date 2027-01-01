@@ -4,7 +4,8 @@
 //    The end was already shared (the barrier in poll_tick).
 //  - In between, both are at the same picture: whoever is ahead waits (place_tick). Up to build 154 the game's pause (Esc) only stopped one PC.
 //  - Skipping: only once everybody who still watches that cutscene wants to (Dan, 2026-12-31). Who is through with it, or gone, isn't asked.
-//  - Questions in a talk: the lines go on at each player's own pace, so one was at the question 19 to 25 s before the other. The leader's answer waits
+//  - The lines of a talk: the leader turns the pages for everybody (line_tick, D57).
+//  - Questions in a talk: the leader's answer waits
 //    until everybody sees the question. A fight that the answer starts then starts on both PCs at once.
 #include "explore_internal.hpp"
 
@@ -346,7 +347,79 @@ void on_reached(const proto::Reached& r)
     log().write("coop_reached", JsonObj().add("player", static_cast<int>(r.player)).add("what", static_cast<int>(r.what)).add("n", static_cast<int>(r.n)).add("scene", r.scene));
     if (r.player == s.me) return;
     if (r.what == proto::ReachedWhat::Scene) { s.at_scene[r.player] = r; s.last_scene[r.player] = r.scene; }
+    else if (r.what == proto::ReachedWhat::Line) s.at_line[r.player] = r;
     else s.at_question[r.player] = r;
+}
+
+// --- The lines of a talk (D57) ---
+// The leader turns the pages, and everybody is at the same line. Before, each player went at their own pace: one waited 22 s at the question for the other,
+// whose lines ran on by themselves (two-PC session of 2026-12-31). n = 255: no more lines for now, the talk is over or its fight begins.
+namespace {
+
+constexpr double kLineMax = 30.0;   // s that somebody who is ahead waits for the leader's next line
+Still g_line{"line_ahead"};
+int g_tries = 0, g_tried_line = -1;  // presses for the same line
+constexpr int kTries = 25;
+
+const proto::Reached* leaders_line()
+{
+    const auto it = s.at_line.find(s.pilot);
+    return it != s.at_line.end() && it->second.n > 0 && it->second.scene == scene_name(sc.local_scene) ? &it->second : nullptr;
+}
+
+// The fight of this talk has begun here: the lines after it are told anew.
+void forget_ends() { std::erase_if(s.at_line, [](const auto& l) { return l.second.n == 255; }); }
+
+void line_tick()
+{
+    static bool shown = false;
+    static double tried = 0, ahead_since = -1;
+    if (g_tried_line != s.lines) { g_tried_line = s.lines; g_tries = 0; }
+    const bool battle = game::in_battle();
+    if (battle) forget_ends();
+    const bool led = !battle && lines_led();
+    if (led != shown) { shown = led; if (led) ui::set_status("talk", "talk_led", {s.net.name_of(static_cast<uint8_t>(s.pilot))}); else ui::clear_status("talk"); }
+    const auto* at = led ? leaders_line() : nullptr;
+    const bool question = at && ahead_at_question(static_cast<uint8_t>(s.pilot));
+    // Only while the line stands there: between two lines the talk needs the game to run, and a held game never got to the next one (test of build 178).
+    const bool stands = at && ue::get_bool(game::dialogue_system(), STR("IsWaitingForDialogInput"));
+    const bool ahead = at && !question && at->n != 255 && at->n < s.lines && !s.choice_pending && (stands || g_line.on());
+    if (!ahead) ahead_since = -1; else if (ahead_since < 0) ahead_since = s.now;
+    const bool hold = ahead && s.now - ahead_since > 1.0 && s.now - ahead_since < kLineMax;
+    if (hold != g_line.on()) {
+        if (hold) { bump("line_waits"); g_line.hold(); } else g_line.go();
+        log().write("coop_line_wait", JsonObj().add("on", hold).add("here", s.lines).add("leader", at ? static_cast<int>(at->n) : -1));
+    }
+    if (!at || s.choice_pending || s.pick_open) return;
+    if (at->n <= s.lines && !question) return;   // 255 is always more
+    if (g_line.on() || game::is_game_paused() || g_tries >= kTries) return;
+    if (stands ? s.now - s.line_at < 0.25 || s.now - tried < 0.4 : s.now - s.line_at < 3.0 || s.now - tried < 1.0) return;
+    tried = s.now;
+    ++g_tries;
+    const bool ok = game::next_dialogue_line();
+    bump("lines_followed");
+    log().write("coop_line_next", JsonObj().add("here", s.lines).add("leader", static_cast<int>(at->n)).add("try", g_tries).add("stands", stands).add("ok", ok));
+    if (g_tries == kTries) { bump("lines_stuck"); log().write("coop_line_stuck", JsonObj().add("here", s.lines)); }   // this player's own keys work again
+}
+
+} // namespace
+
+// In a talk that the leader is in too, and whose lines they tell: this player's own keys for it are off.
+bool lines_led() { return sharing() && !is_pilot() && !sc.apart && g_tries < kTries && leaders_line() && game::in_dialogue(); }
+
+void line_began()
+{
+    if (!s.active || s.ended || !sharing() || game::in_battle()) return;
+    s.lines = std::min(s.lines + 1, 254);
+    s.line_at = s.now;
+    log().write("coop_line", JsonObj().add("n", s.lines).add("leads", is_pilot()));
+    if (!sc.apart) tell(proto::Reached{s.me, proto::ReachedWhat::Line, static_cast<uint8_t>(s.lines), scene_name(sc.local_scene)});
+}
+
+void lines_over()
+{
+    if (!s.active || s.ended || !sharing() || sc.apart || s.lines == 0) return;
+    tell(proto::Reached{s.me, proto::ReachedWhat::Line, 255, scene_name(sc.local_scene)});
 }
 
 // Does that player see a question of this talk that isn't here yet? (They wait for this one: the reminder says so.)
@@ -363,11 +436,14 @@ void together_tick()
     skip_key_tick();
     skip_tick();
     question_tick();
+    line_tick();
 }
 
 } // namespace e33::explore::detail
 
 namespace e33::explore {
+
+void talk_goes_to_fight() { detail::lines_over(); detail::forget_ends(); }
 
 SceneLook scene_look() { return {detail::g_main ? detail::g_main_t : -1, detail::g_start.on() || detail::g_ahead.on()}; }
 

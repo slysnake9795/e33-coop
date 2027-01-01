@@ -241,6 +241,7 @@ void on_peer_left(uint8_t player)
     s.scene_place.erase(player);
     sc.skip_others.erase(player);
     s.at_question.erase(player);
+    s.at_line.erase(player);
     presence::forget(player);
     if (s.host && s.pilot == player) { set_pilot(0, "pilot left"); s.net.publish(proto::PilotChange{0}, true); }
 }
@@ -407,6 +408,7 @@ bool handle(uint8_t from, const proto::Message& m)
     if (std::get_if<proto::BarrierRelease>(&m)) return true;
     if (auto* ss = std::get_if<proto::SceneStart>(&m)) {
         if (s.host) { if (ss->player != from || from != s.pilot) return true; s.net.relay(m, from, true); }
+        if (ss->kind == proto::NarrativeKind::Dialogue) s.at_line.erase(ss->player);   // the same talk once more begins at its first line
         log().write("coop_scene_remote", JsonObj().add("player", static_cast<int>(ss->player)).add("scene", ss->scene).add("sequence", ss->sequence)
                                              .add("cause", static_cast<int>(ss->cause)).add("cause_path", ss->cause_path).add("action", ss->action));
         if (ss->player == s.pilot && ss->player != s.me && sharing()) { sc.pending = *ss; sc.pending_at = s.now; sc.scene_rx_at = s.now; bump("scenes_received"); }
@@ -506,6 +508,13 @@ double last_event_age() { return s.now - s.last_event_at; }
 void set_share_tutorial(bool on) { s.share_tutorial = on; }
 
 bool local_paused() { return s.active && !s.ended && s.local_pause; }
+
+int talk_line() { return s.lines; }
+bool others_in_scene() { return s.active && !s.ended && others_in_narrative(); }
+
+bool free_paused_game() { return s.active && s.pause_reasons.empty() && !s.tutorial_open && !game::pause_menu_visible() && game::is_game_paused() && game::set_game_paused(false); }
+
+bool card_open() { return s.active && !s.ended && s.tutorial_open; }
 
 bool remote_paused() { return s.remote_paused_game; }
 

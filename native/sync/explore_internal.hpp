@@ -189,6 +189,9 @@ struct S {
     std::map<uint8_t, ScenePlace> scene_place;    // how far each other player's cutscene is
     std::map<uint8_t, double> coming_at;          // last time each other player was on the way (loading, in a scene, in a menu)
     std::map<uint8_t, proto::Reached> at_question; // the last question each other player got to, in their current talk
+    std::map<uint8_t, proto::Reached> at_line;    // the same for lines
+    int lines = 0;                                // lines of the current talk so far, here
+    double line_at = -1;
     int questions = 0;                            // questions of the current talk so far, here
     double question_since = -1;
     bool question_held = false;                   // the leader's answer waits for the others
@@ -434,6 +437,9 @@ void tell_newcomers(const proto::NarrativeState& n);
 void question_asked();
 void told_apart();
 bool ahead_at_question(uint8_t player);
+void line_began();
+void lines_over();
+bool lines_led();
 void together_tick();
 std::vector<UObject*> choice_options();
 std::string hex64(uint64_t h);

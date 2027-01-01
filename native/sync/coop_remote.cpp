@@ -278,6 +278,8 @@ void run_remote_action()
     if (s.now - b.turn_started_at < s.action_delay_s) return;
     if (s.now - b.command_time[key] < s.replay_lag_s) return;
     if (explore::remote_paused() || explore::local_paused() || game::pause_menu_visible()) return;   // jeu en pause : l'action attend la reprise
+    // A card on a watcher's screen: started under it, the action never ran and the fight stood in that turn for good (two-PC session of 2026-12-31).
+    if (explore::card_open() || game::is_game_paused()) return;
     // Menus du propriétaire rejoués ici (miroir) : refermés d'abord, l'action part du même état qu'avant le miroir.
     // Clé de l'action : fermeture dans la même image que l'exécution (D29).
     if (!controls(spot) && !intent::mirror_release(s.now, std::to_string(it->second.action_type) + "|" + it->second.secondary)) return;

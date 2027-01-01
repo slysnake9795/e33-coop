@@ -18,7 +18,7 @@ namespace {
 std::map<uint8_t, std::string> g_chosen;          // player -> hero
 std::optional<proto::BattleStart> g_request;      // host: fight asked for by the leading player
 double g_request_until = 0, g_request_next = 0;
-constexpr double kRequestWait = 20.0, kArenaWait = 60.0, kNoticeWait = 10.0;
+constexpr double kRequestWait = 20.0, kArenaWait = 60.0, kNoticeWait = 10.0, kTalkWait = 30.0;
 double g_dialogue_at = -1e9;                      // host: last time a dialogue was seen here
 std::optional<proto::BattleStart> g_notice;       // host: duel that starts right now
 
@@ -50,6 +50,7 @@ void wait_for_notice(const std::string& encounter, const std::string& picked)
 void talk_fight(const std::string& encounter, const std::string& id, const std::vector<std::string>& heroes)
 {
     if (!game::in_dialogue() || !explore::shared()) return;
+    explore::talk_goes_to_fight();
     if (s.role == Role::Host) {
         g_notice.emplace();
         g_notice->encounter = encounter;
@@ -63,7 +64,8 @@ void talk_fight(const std::string& encounter, const std::string& id, const std::
         return (s.pending_start && s.pending_start->encounter == encounter)
             || (s.early_start && s.now - s.early_start_at < 30.0 && s.early_start->encounter == encounter);
     };
-    const bool ok = known() || wait_for("talk_fight", known, kNoticeWait);
+    bool ok = known() || wait_for("talk_fight", known, kNoticeWait);
+    while (!ok && s.now - from < kTalkWait && explore::others_in_scene()) ok = wait_for("talk_fight", known, 1.0);   // the host is still in that talk
     bump(ok ? "talk_fights_together" : "talk_fights_alone");
     log().write("coop_talk_fight", JsonObj().add("encounter", encounter).add("host_there", ok).add("waited_s", s.now - from));
 }

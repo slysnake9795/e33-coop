@@ -239,6 +239,94 @@ proto::Defense defense_of(const std::string& d, bool jumpable)
     return proto::Defense::Fail;
 }
 
+// The stand-in in a talk and the fight it begins (D57): "steps" in the script, one after the other, like the ones of "scenes":
+//   {"wait":"joined"|"leads"|"talk"|"line"|"question"|"choice"|"turn"|"fight_over"|"talk_over", "n":2, "after_s":1, "do":..}
+//   "wait" looks at the game: in a talk, at its line n or its question n, its answer, the fight's turn n... Without it: since the last step.
+//   do: "stand" ("at":[x,y,z],"level":".."), "scene" ("sequence","zone","action"), "narrative"/"narrative_over", "line"/"question" ("n"), "choose" ("index"),
+//   "pause"/"resume" (reads a card in the fight)
+// "talk_along": {"line_s":0.3,"question_s":4}: sees each line and question of the game that much later, as a player who only watches.
+struct TalkSteps {
+    json::Value steps, along;
+    size_t at = 0;
+    double from = -1, next_stand = 0;
+    uint32_t seq = 1000, state_seq = 0;
+    std::map<std::string, double> seen;
+    std::string scene;
+    std::optional<proto::PilotState> place;
+    std::vector<std::pair<double, proto::Message>> later;
+
+    void saw(const std::string& what, double now) { seen.emplace(what, now); }
+    void look(const proto::Message& m, uint8_t me, double now, JsonLog& log)
+    {
+        if (auto* r = std::get_if<proto::Reached>(&m); r && r->player != me && r->what != proto::ReachedWhat::Scene) {
+            const bool line = r->what == proto::ReachedWhat::Line;
+            if (r->scene != scene && along.is_object()) scene = r->scene;
+            saw((line ? "line " : "question ") + std::to_string(r->n), now);
+            log.write("talk_seen", JsonObj().add("what", line ? "line" : "question").add("n", static_cast<int>(r->n)).add("scene", r->scene));
+            if (!along.is_object() || r->n == 255) return;
+            proto::Reached mine = *r;
+            mine.player = me;
+            later.emplace_back(now + along[line ? "line_s" : "question_s"].as_number(0.3), mine);
+        } else if (auto* n = std::get_if<proto::NarrativeState>(&m); n && n->player != me) {
+            saw(n->active ? "talk" : "talk_over", now);
+            if (along.is_object()) later.emplace_back(now + 0.4, proto::NarrativeState{me, n->kind, n->active, ++seq});
+        } else if (auto* p = std::get_if<proto::PilotChange>(&m)) { if (p->pilot == me) saw("leads", now); }
+        else if (auto* c = std::get_if<proto::DialogueChoice>(&m)) { if (c->hover == 0) saw("choice", now); }
+        else if (auto* t = std::get_if<proto::TurnStart>(&m)) saw("turn " + std::to_string(t->turn), now);
+        else if (std::get_if<proto::BattleEnd>(&m)) saw("fight_over", now);
+    }
+    template <class Send>
+    void tick(double joined, uint8_t me, const std::optional<proto::PilotState>& host, double now, JsonLog& log, Send&& send)
+    {
+        for (size_t i = 0; i < later.size();) {
+            if (now < later[i].first) { ++i; continue; }
+            send(later[i].second, true);
+            later.erase(later.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+        if (joined < 0) return;
+        seen.emplace("joined", joined);
+        if (from < 0) from = joined;
+        if (place && now >= next_stand) {
+            next_stand = now + 0.05;
+            place->seq = ++state_seq;
+            place->t_ms = 1 + static_cast<uint32_t>(std::fmod(now * 1000.0, 4.0e9));
+            send(*place, false);
+        }
+        if (!steps.is_array() || at >= steps.size()) return;
+        const json::Value& st = steps[at];
+        std::string wait = st["wait"].as_string("");
+        if (wait == "line" || wait == "question" || wait == "turn") wait += " " + std::to_string(st["n"].as_int(1));
+        double since = from;
+        if (!wait.empty()) { const auto it = seen.find(wait); if (it == seen.end()) return; since = std::max(from, it->second); }
+        if (now - since < st["after_s"].as_number(0)) return;
+        const std::string what = st["do"].as_string("");
+        log.write("step", JsonObj().add("n", static_cast<int64_t>(at)).add("wait", wait).add("do", what));
+        ++at;
+        from = now;
+        const auto n = static_cast<uint8_t>(st["n"].as_int(1));
+        if (what == "stand") {
+            place = host ? *host : proto::PilotState{};
+            place->pilot = me; place->chr = "Frey"; place->level = st["level"].as_string(place->level); place->move = 1;
+            place->x = st["at"][0].as_number(0); place->y = st["at"][1].as_number(0); place->z = st["at"][2].as_number(0);
+            place->vx = place->vy = place->vz = 0;
+        } else if (what == "scene") {
+            seen.erase("talk"); seen.erase("talk_over"); seen.erase("fight_over");
+            for (auto it = seen.begin(); it != seen.end();) it = it->first.starts_with("line ") || it->first.starts_with("question ") || it->first.starts_with("turn ") ? seen.erase(it) : std::next(it);
+            proto::SceneStart s;
+            s.player = me; s.seq = ++seq; s.kind = proto::NarrativeKind::Dialogue; s.cause = proto::SceneCause::Zone;
+            s.sequence = st["sequence"].as_string(""); s.cause_path = st["zone"].as_string(""); s.action = st["action"].as_string("");
+            if (place) { s.x = place->x; s.y = place->y; s.z = place->z; }
+            scene = s.sequence.substr(s.sequence.find_last_of("./") + 1);
+            while (!scene.empty() && scene.back() >= '0' && scene.back() <= '9') scene.pop_back();
+            send(s, true);
+        } else if (what == "narrative" || what == "narrative_over") send(proto::NarrativeState{me, proto::NarrativeKind::Dialogue, what == "narrative", ++seq}, true);
+        else if (what == "line" || what == "question") send(proto::Reached{me, what == "line" ? proto::ReachedWhat::Line : proto::ReachedWhat::Question, n, scene}, true);
+        else if (what == "choose") send(proto::DialogueChoice{++seq, static_cast<int>(st["index"].as_int(0))}, true);
+        else if (what == "pause" || what == "resume") send(proto::PauseState{me, what == "pause", true}, true);
+        else if (!what.empty()) log.write("error", JsonObj().add("what", "unknown step " + what));
+    }
+};
+
 struct RecLine { std::string dir; proto::Message msg; double t = 0; };
 
 // What a player's game sent for the first talk or cutscene they started: from taking the lead to giving it back.
@@ -434,6 +522,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     //   "reading": {"from_turn": 5, "s": 20, "share": true}   au premier tour ennemi à partir de from_turn, le joueur lit une carte
     //                                       de tutoriel s secondes : plus aucune réponse pendant ce temps (envoyées ensuite) ;
     //                                       share : sa pause est annoncée (PauseState), comme le mod avec -e33tutorialpause=1.
+    TalkSteps talk{script["steps"], script["talk_along"]};
     const json::Value& reading = script["reading"];
     double read_until = -1;   // -1 : pas encore lue
     const bool no_ready = script["no_ready"].as_bool(false);
@@ -593,6 +682,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             return true;
         };
         while (next_message()) {
+            talk.look(m, my_id, now_s(), log);
             if (auto* w = std::get_if<proto::Welcome>(&m)) {
                 my_id = w->player_id;
                 if (own_narr_on == "welcome" && own_narr_from < 0) own_narr_from = now_s();
@@ -1196,6 +1286,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 ++counts["pilot_states_sent"];
             }
         }
+        talk.tick(joined_at, my_id, last_host_state, now_s(), log, [&](const proto::Message& x, bool reliable) { lp->send(x, reliable); });
         lp->update(now_s());
         // L'hôte ne répond pas pendant ses chargements de niveau (30 à 60 s) : marge large en session.
         if (lp->timed_out(now_s(), session ? 150.0 : 20.0)) { log.write("error", JsonObj().add("what", "host timed out")); break; }
@@ -1449,6 +1540,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     if (++own_states % 100 == 1) log.write("client_position", JsonObj().add("n", own_states).add("hero", ps->chr).add("level", ps->level).add("x", std::round(ps->x)).add("y", std::round(ps->y)));
                     continue;
                 }
+                if (auto* re = std::get_if<proto::Reached>(&m); re && re->what == proto::ReachedWhat::Line) continue;   // nothing waits for a line
                 client_msgs.push_back(std::move(m));
             }
             // Avancer dans l'enregistrement : envoyer les h2c ; pour un c2h, attendre un message client du même type.
@@ -1543,7 +1635,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                         log.write("snapshot_sent", JsonObj().add("size", static_cast<int64_t>(bytes.size())));
                     }
                     ++cursor;
-                } else if (std::holds_alternative<proto::PilotState>(l.msg) || std::holds_alternative<proto::NarrativeState>(l.msg) || std::holds_alternative<proto::PauseState>(l.msg) ||
+                } else if (const auto* re = std::get_if<proto::Reached>(&l.msg); (re && re->what == proto::ReachedWhat::Line) || std::holds_alternative<proto::PilotState>(l.msg) || std::holds_alternative<proto::NarrativeState>(l.msg) || std::holds_alternative<proto::PauseState>(l.msg) ||
                            std::holds_alternative<proto::BattleReady>(l.msg) || std::holds_alternative<proto::Pong>(l.msg) ||
                            std::holds_alternative<proto::BuildOffer>(l.msg) || std::holds_alternative<proto::BuildChunk>(l.msg) || std::holds_alternative<proto::EconomyDelta>(l.msg) ||
                            std::holds_alternative<proto::IntentPreview>(l.msg) || std::holds_alternative<proto::AimView>(l.msg) ||

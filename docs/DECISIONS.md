@@ -947,4 +947,24 @@ whoever that is meant for. Burn, counterattacks and basic attacks don't.
 **How** (`common/frost.hpp`, `sync/frost.cpp`): own counters; the lowered speed is written where the game keeps it (it works it out anew when its own statuses change), the missed turn
 is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
-**Open**: the second player's side hasn't run. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
+Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
+**Open**: the 70% limit and Slow not counting haven't run in the game; two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
+
+## D57 — Talks that go into a fight: one player turns the pages (2026-12-31, Dan: "there are plenty of fights that start from talking")
+
+**Seen** (build 165, two PCs, the duel with Maelle, both logs): the watching host's game froze in turn 1. The mod closed the third tutorial card with `DeactivateWidget`, which takes
+the card away but skips the game's own "card closed" code, so the game stayed paused. The other side waited 15 s for it in each of Maelle's turns, won alone, and then waited
+for the host's fight, which never ended. In the talk before it F did nothing for the host: the mod gave `IMC_UI_Exploration` back when the talk began, in front of the
+talk's own keys (that this swallowed F is a conclusion). The lines ran at each player's own pace, 22 s apart at the question.
+**Decision**:
+1. A watching player's card is closed by the key press that a player uses (`game::press_space`), half a second after the other player has finished reading.
+2. In every talk the leader turns the pages (`Reached` with `Line`): who is behind goes on by the game's own `OnNextClicked`, who is ahead (auto-play) waits. The follower's keys for the talk are off
+   meanwhile, and the screen says who turns the pages. Auto-play therefore only counts for the leader. If the pages don't turn after 25 tries, the follower's own keys work again.
+3. A fight that a talk starts waits up to 30 s for the other player while they are still in the talk (`talk_fight`).
+4. Safety net: when the player who has all heroes has finished the fight, the other PC's copy is closed after 15 s (`force_end_tick`, before only for the joining PC).
+
+**Test**: `tools/dev/talk-fight-test.ps1` (one PC, four launches by itself, with the save of that evening). **Seen** (build 178, stand-in as the leader): `OnNextClicked` turns the page every time. But the talk stood still before Maelle's question: `PlayNextDialogueLine` runs twice for each line, so the
+count was off, the mod took the host for being ahead and held its game, and a held game never gets to the next line. Now a line counts when it is shown
+(`TryStartTimerToWaitToAutoSkipLines`), only a line that stands there is held, and nobody is held once the leader is at the question.
+**Open**: the duel itself hasn't run with this; talks with merchants and in arenas use
+the same code but aren't in the test; two real PCs.

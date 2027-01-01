@@ -945,7 +945,8 @@ void subscribe()
         enemy_action_done("battle_end");   // D36 : action finie ici (combat fini pendant une attaque ennemie)
         s.battle.ending = true;
         s.battle.local_end = result;
-        if (s.role == Role::Host) broadcast(proto::BattleEnd{s.battle.id, static_cast<uint8_t>(std::clamp(result, 0, 3))});
+        // Host: for everybody. The player who owns every hero here: for a host who only watches (force_end_tick).
+        if (s.role == Role::Host || (!s.battle.owner_by_spot.empty() && owns_all(s.my_player_id))) publish(proto::BattleEnd{s.battle.id, static_cast<uint8_t>(std::clamp(result, 0, 3))});
         log().write("coop_battle_end", JsonObj().add("battle", s.battle.id).add("result", result).add("desyncs", counter("desyncs")));
         // Sans victoire, pas de récompenses : la fin est traitée tout de suite.
         if (result != game::EndVictory) s.battle.end_flow_at = s.now;
