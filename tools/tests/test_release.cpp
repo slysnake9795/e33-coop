@@ -142,6 +142,7 @@ static void test_balance()
         State s;
         for (int i = 0; i < 8; ++i) { ++s.frost; CHECK(!freezes(n, s, 177, 177, step)); }
         CHECK(freezes(n, State{6}, 133, 177, step) == true && !freezes(n, State{}, 60, 177, step));   // with the game's Slow fewer do, without frost none
+        CHECK(needed_now(n, 202, 202, 11.55) == 9 && needed_now(n, 152, 202, 11.55) == 5 && needed(n, 202, 11.55) == 9);   // the game's Slow makes it fewer
         ++s.frost;
         CHECK(freezes(n, s, 177, 177, step) && !freezes(n, s, 230, 177, step));
         freeze(n, s);

@@ -1,8 +1,8 @@
 # Frost and freezing, see docs/DECISIONS.md D55. Four fights in Spring Meadows at level 4 against a Portier, a Lancelier and a Volester.
 #   first    by itself, a handful of turns, one launch: only Lune against a Portier, Ice Lance every turn. Does it give frost, and is that to be seen at the health bar?
 #   look     by itself, short, after the other two since it may crash: the second enemy gets the game's own status Freeze, later the first one its Frozen. The pictures and the log show what each looks like and what ends it.
-#   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Lune freezes the first enemy with Ice Lance, it comes out by itself and is brittle;
-#            later it is frozen again and Immolation thaws it. Gustave is frozen by the test and misses a turn, Sciel is frozen and Maelle's Spark on another enemy thaws Sciel.
+#   host     by itself, 32 turns at most: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Two Lanceliers: Lune freezes the first one with Ice Lance,
+#            later it is frozen again and Immolation thaws it. The second one is frozen by the test, comes out by itself and is brittle. Maelle's Spark thaws Sciel, Gustave misses a turn.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same frost at every moment.
 #   play     by hand: all four heroes, one player, two pictos each. Ends when the fight is won or lost.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [string]$Stages = "host,client,look,play",
     [int]$Seed = 1234,
-    [int]$MaxTurns = 60,
+    [int]$MaxTurns = 29,
     [int]$SettleSec = 8,
     [int]$PlaySec = 3000,
     [switch]$NoWait,           # don't wait for Enter before the fight by hand (simulate-frost-test.ps1)
@@ -107,18 +107,23 @@ function New-Scenario($stage) {
         return $sc
     }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.actions = $acts
-    # H0 Gustave, H3 Sciel. "freeze": the test gives just the frost that freezes them.
-    $sc.prep = @{ Maelle = @(@{}, @{ freeze = @("H0") }, @{}, @{}, @{ freeze = @("H3") }); Lune = @(@{}, @{}, @{}, @{}, @{}, @{ freeze = @("E0") }) }
+    # H2 Gustave, H3 Sciel. "freeze": the test gives just the frost that freezes them.
+    # Two Lanceliers: Lune freezes the first one, the test the second one. So everything fits into 32 turns.
+    $sc.encounter = "SM_Lancelier*2"
+    $sc.prep = @{ Frey = @(, @{ freeze = @("E1") }); Maelle = @(@{ freeze = @("H3") }, @{ freeze = @("H2") }); Lune = @(@{}, @{}, @{}, @{}, @{ freeze = @("E0") }) }
+    $sc.done = @{ Lune = $(if ($stage -eq "host") { 6 } else { 5 }) }
     $sc.max_turns = $MaxTurns + $(if ($stage -eq "host") { 3 } else { 0 })   # the host goes further, so that the recording never ends first
-    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=6") }
+    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=extra=off;normal=200,10,10", "-e33platescard=6") }
     else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off", "-e33platescard=6") }
     $sc
 }
 $defPlan = @(@("fail"), @("parry"), @("fail", "dodge"))
-$spark = Skill "Maelle" "Spark"; $spark.target = "enemy:1"   # fire on another enemy must not thaw the first one
-$acts = @((Skill "Frey" "Combo1_Gustave"),
-          (Skill "Lune" "IceGust"), (Skill "Lune" "IceGust"), (Skill "Lune" "IceGust"), (Skill "Lune" "RockSlide"), (Skill "Lune" "IceGust"), (Skill "Lune" "Immolation"), (Skill "Lune" "IceGust"), (Skill "Lune" "RockSlide"),
-          (Skill "Maelle" "Percee"), (Skill "Maelle" "Percee"), (Skill "Maelle" "FleuretFury"), (Skill "Maelle" "Percee"), $spark, (Skill "Maelle" "Percee"), (Skill "Maelle" "FleuretFury"), (Skill "Maelle" "Percee"),
+$spark = Skill "Maelle" "Spark"; $spark.target = "enemy:0"
+# Lune's always go to the first enemy: fakepeer.exe can't aim at another one.
+$second = @("Combo1_Gustave", "Percee") | ForEach-Object { $x = Skill $(if ($_ -eq "Percee") { "Maelle" } else { "Frey" }) $_; $x.target = "enemy:1"; $x }
+$acts = @($second[0],
+          (Skill "Lune" "IceGust"), (Skill "Lune" "IceGust"), (Skill "Lune" "IceGust"), (Skill "Lune" "RockSlide"), (Skill "Lune" "Immolation"), (Skill "Lune" "IceGust"),
+          $spark, $second[1], $second[1], $second[1],
           (Skill "Sciel" "Foretelling2"))
 
 # What the log says about frost.

@@ -151,6 +151,8 @@ void tell(const char* event, UObject* who, const Unit& u)
                            .add("own", u.own).add("game", u.game).add("speed", u.written).add("step", u.step), turn());
 }
 
+int shown_needs(const Unit& u) { return needed_now(numbers(), u.game > 0 ? u.game : u.own, u.own, u.step); }
+
 void changed(UObject* stats, UObject* who, Unit& u)
 {
     if (freezes(numbers(), u.s, game_speed(stats, u), u.own, u.step)) {
@@ -321,7 +323,7 @@ std::vector<Mark> marks()
         const auto it = g.units.find(stats);
         if (it == g.units.end() || !it->second.s.any()) continue;
         const Unit& u = it->second;
-        out.push_back({e, game::spot(e), ue::get_bool(stats, STR("IsBoss")), u.s.frost, needed(numbers(), u.own, u.step), u.s.frozen, u.s.after});
+        out.push_back({e, game::spot(e), ue::get_bool(stats, STR("IsBoss")), u.s.frost, shown_needs(u), u.s.frozen, u.s.after});
     }
     return out;
 }
@@ -340,7 +342,7 @@ void tick()
             if (it == g.units.end() || !it->second.s.any() || game::is_dead_fast(who)) continue;
             const Unit& u = it->second;
             const std::string part = u.s.frozen ? ui::text("frozen_line", {label(who)}) : u.s.after ? ui::text("brittle_line", {label(who), std::to_string(u.s.after)})
-                                   : ui::text("frost_line", {label(who), std::to_string(u.s.frost), std::to_string(needed(numbers(), u.own, u.step))});
+                                   : ui::text("frost_line", {label(who), std::to_string(u.s.frost), std::to_string(shown_needs(u))});
             line += (line.empty() ? "" : "   ·   ") + part;
         }
     ui::set_status_text("_frost", "frost_line", line);   // "_": in front of plates and armor, that line is long
