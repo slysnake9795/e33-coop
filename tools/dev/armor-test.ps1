@@ -102,9 +102,9 @@ function New-Scenario($stage) {
     if (($meadows -or $story) -and $play) { $sc.add_heroes = @(); $sc.party = @("Frey", "Lune"); $sc.enemy_level = 3 }
     foreach ($h in $sc.party) { $big = $h -eq "Frey" -and -not $play; $sc.builds[$h] = @{ level = $(if ($big) { 40 } elseif ($meadows -and $play) { 3 } else { 4 }); weapon = $(if ($big) { 25 } else { 2 }); attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
     if ($story) {
-        $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = $PlaySec - 60; $sc.max_turns = 8; $sc.hero_ap = 9
+        $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = $PlaySec - 60; $sc.max_turns = 12; $sc.hero_ap = 9; $sc.full_charge = @(2, 3)   # first his combo, which also takes the shields away, then full Overcharges: one plate each
         $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.defense = @("parry")
-        $sc.actions = @((Skill "Frey" "Combo1_Gustave"), (Skill "Lune" "IceGust"))
+        $sc.actions = @((Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "UnleashCharge"), (Skill "Lune" "IceGust"))
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1", "-e33platescard=6")
         return $sc
     }
@@ -141,7 +141,7 @@ function Show-Armor($ev, $stage) {
     Say (-not $over -and ($hard.Count -or $stage -eq "play")) "limit per attack: $($over.Count) hits over it, largest loss in one hit $(@($onEnemy | ForEach-Object { [math]::Round($_.data.lost) } | Measure-Object -Maximum).Maximum)"
     $miss = @(& $ev '"ev":"armor_(limit_missed|error)"'); Say (-not $miss) "problems reported by the mod: $($miss.Count)$(if ($miss) { ' (' + ($miss[0].data | ConvertTo-Json -Compress) + ')' })"
     $broken = @(& $ev '"ev":"armor_plate_broken"')
-    Say ($broken.Count -or $stage -eq "play") "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
+    Say ($broken.Count -or ($stage -eq "play" -and -not $story)) "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
     if ($stage -ne "play") {
         $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, full"; "break 1" = "a Break" }
         foreach ($k in $want.Keys) { Say (@($broken | Where-Object { "$($_.data.why) $($_.data.plates)" -eq $k }).Count) "   seen: $($want[$k]), $($k.Split(' ')[1]) off" }
@@ -176,7 +176,7 @@ function Show-Pictures($ev, $stage) {
     }
     $fail = @(& $ev '"ev":"plates_picture_error"'); if ($fail) { Write-Host "      $($fail[0].data | ConvertTo-Json -Compress)" }
     $fell = @($made | Where-Object { $_.data.falling -gt 0 }); $open = @($made | Where-Object { $_.data.broken })
-    Say (($fell.Count -and $open.Count) -or $stage -eq "play") "seen falling off: $($fell.Count) times, hanging loose during a Break: $($open.Count) times"
+    Say ($(if ($story) { $fell.Count } else { ($fell.Count -and $open.Count) -or $stage -eq "play" })) "seen falling off: $($fell.Count) times, hanging loose during a Break: $($open.Count) times"
     $card = @(& $ev '"ev":"plates_card"'); $shown = @($card | Where-Object { $_.data.open }); $closed = @($card | Where-Object { -not $_.data.open })
     Say ($shown.Count -eq 1 -and $closed.Count -eq 1) "card about plates: shown $($shown.Count) times, closed by $(@($closed | ForEach-Object { "$($_.data.why) after $([math]::Round($_.data.after_s)) s" }) -join ', ')"
     Say (@(& $ev '"ev":"coop_pause_local"' | Where-Object { $_.data.paused -and $_.data.in_battle }).Count) "the fight waited while the card was open"
