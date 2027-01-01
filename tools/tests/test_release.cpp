@@ -165,7 +165,7 @@ static void test_balance()
         const double step = step_of(n, 3, 177);   // Spring Meadows: the faster, the more frost
         CHECK(near(step, 11.05) && needed(n, 177, step) == 9 && needed(n, 287, step) == 13 && needed(n, 380, step) == 18 && needed(n, 221, step) == 10 && near(step_of(n, 0, 100), 5) && needed(n, 100, 5) == 10);
         CHECK(needed(n, 70, 3.5) == 10 && needed(n, 70, 5) == 7 && needed(n, 150, 5) == 15);   // Dan's example
-        CHECK(gained(n, 10, 696) == 1 && gained(n, 50, 696) == 3 && gained(n, 165, 978) == 6 && gained(n, 171, 1125) == 6 && gained(n, 141, 232) == 21 && gained(n, 600, 696) == 29 && gained(n, 0, 696) == 0);
+        CHECK(gained(n, 10, 696) == 2 && gained(n, 60, 696) == 3 && gained(n, 165, 978) == 4 && gained(n, 171, 1125) == 3 && gained(n, 141, 232) == 9 && gained(n, 212, 232) == 13 && gained(n, 600, 696) == 12 && gained(n, 0, 696) == 0);
         State s;
         for (int i = 0; i < 8; ++i) { ++s.frost; CHECK(!freezes(n, s, 177, step)); }
         CHECK(!freezes(n, State{}, 177, step));

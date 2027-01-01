@@ -15,8 +15,8 @@ enum Element : int { Physical = 1, Fire = 2, Ice = 3, Earth = 5 };   // EAttackT
 
 struct Numbers {
     double step = 5;             // speed that one frost takes, in percent of the usual speed of an enemy of the fight's level
-    double per_hit = 1;          // frost of an ice hit at least
-    double share = 3;            // and one more for each time it takes this many percent of the target's health; 0: none
+    double per_hit = 2;          // frost of an ice hit at least
+    double share = 8;            // and one more for each time it takes this many percent of the target's health; 0: none
     double at = 50;              // frozen once the speed is down to this many percent of its own
     double turns = 1;            // own turns that it misses
     double physical = 75;        // while frozen: percent less physical damage

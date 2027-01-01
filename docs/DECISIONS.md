@@ -937,14 +937,15 @@ fight, real ones too, the log says when scenery stood between the camera and the
 
 ## D55 — Frost and freezing (2026-12-31, Dan's design)
 
-**Frost**: an ice hit gives 1, and 1 more for every 3% of the target's maximum health it takes (after plates, armor and the limit per attack). Each frost takes the same
+**Frost**: an ice hit gives 2, and 1 more for every 8% of the target's maximum health it takes (after plates, armor and the limit per attack). Each frost takes the same
 amount of speed from everyone: 5% of an ordinary enemy's speed at the fight's level. At half of its own speed the target is frozen, so a faster one needs more (level 3:
 Portier 9, Lancelier 13, Évêque 18). Only the speed lost to frost counts, not the game's own Slow, which Ice Lance brings along (Claude's choice, Dan told). Frost stays until the freeze, the thaw or the end of the fight.
 **Frozen**: misses one own turn, 75% less physical damage. A fire skill thaws it: one of the other side that hits it (50% more fire damage for that whole skill), or an ally's,
 whoever that is meant for. Burn, counterattacks and basic attacks don't.
 **Not thawed**: it comes out by itself, then for three own turns 25% slower, no frost, and 25% more physical and earth damage. On a broken enemy that multiplies with the Break: 1.8 for physical.
 **No limit per hit** (Dan, 2027-01-01, same as for Shock: who goes all in may freeze on turn one, it just shouldn't be easy). Before, one hit gave at most 70% of the frost that freezes its target.
-By the logs of builds 142 to 194 (Hard, level 3, Lune level 2 in starting gear): Ice Lance does 141 to everyone in Spring Meadows, since all but the Mime are weak to ice. That freezes a Lancelier (21 of 13 frost) and by calculation an Abbest (21 of 10) at once, not a Portier (7 of 8, its plates hold more back) nor Évêque (2 of 17).
+By the logs of builds 142 to 194 (Hard, level 3, Lune level 2 in starting gear): Ice Lance does 141 to everyone in Spring Meadows, since all but the Mime are weak to ice. With 1 frost per hit and 1 per 3% that would freeze a Lancelier (21 of 13) and an Abbest (21 of 10) at once. So it is 2 and 1 per 8% now (Claude's choice, not Dan's own):
+by calculation 9 for both of them, 13 with 50% more damage; a Portier 4 of 8 (3 of 9 at the health for four heroes), Évêque 2 of 17 as before. Ice skills with many hits gain the most from it. Everything "seen" below is from 1 and 3%.
 **How** (`common/frost.hpp`, `sync/frost.cpp`): own counters; the lowered speed is written where the game keeps it (it works it out anew when its own statuses change), the missed turn
 is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
