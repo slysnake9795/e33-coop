@@ -468,7 +468,9 @@ std::string player_name(uint8_t id);
 uint8_t character_owner(const std::string& name);
 // Merchant fights for two (duel.cpp).
 void duel_prepare(HookCtx& ctx, UFunction* f);                       // before StartBattleNEW: adds the second hero
-void duel_notice();                                                 // host, right after it: tells the others about a duel that starts from a dialogue
+bool scene_notice(const proto::BattleStart& n);                      // the notice of a fight that a scene or the story starts on both PCs by itself
+void late_notice(const proto::BattleStart& n);                       // second player: this PC was in that fight before the notice came
+void duel_notice(HookCtx& ctx, UFunction* f);                                                 // host, right after it: tells the others about a duel that starts from a dialogue
 void on_battle_request(uint8_t player, const proto::BattleStart& rq);   // host: a fight that the leading player asks for
 bool duel_request(uint8_t player, const proto::BattleStart& rq);      // host: false if it isn't about a duel
 void duel_choice(uint8_t player, const std::string& hero);

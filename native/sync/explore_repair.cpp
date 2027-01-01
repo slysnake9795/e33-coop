@@ -128,7 +128,7 @@ void apply_flags(const std::vector<proto::LeafEntry>& host, ApplyOut& o)
 {
     std::map<std::string, std::string> mine, theirs;
     for (auto& [p, v] : reflect::field(game::gi(), L"NamedIDsStates"))
-        if (std::string n = flag_name(p); !n.empty()) mine[n] = v;
+        if (std::string n = flag_name(p); !n.empty() && !tutorial_flag(n)) mine[n] = v;
     for (auto& l : host) theirs[l.key] = l.value;
     for (auto& [n, v] : theirs) {
         if (auto it = mine.find(n); it != mine.end() && it->second == v) continue;

@@ -2201,6 +2201,24 @@ static Worn worn_in(FProperty* state_prop, void* state)
     return out;
 }
 
+std::string unspent_points()
+{
+    std::string out;
+    for (const auto& n : character_names()) {
+        UObject* cd = character_data(n);
+        if (!cd) continue;
+        std::string attributes = "?";
+        if (UFunction* f = cd->GetFunctionByNameInChain(STR("GetAttributePointsToAssign"))) {
+            ue::Call c(cd, f);
+            if (c && c.invoke())
+                for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::IncludeDeprecated))
+                    if (p->HasAnyPropertyFlags(EPropertyFlags::CPF_OutParm) && p->GetSize() <= 8) { attributes = std::to_string(c.out_int(p->GetName().c_str(), -1)); break; }
+        }
+        out += (out.empty() ? "" : ", ") + n + " " + attributes + "+" + std::to_string(ue::get_int(ue::get_object(cd, STR("SkillGraphSystem")), STR("SkillPointsFromLeveling"), -1));
+    }
+    return out;
+}
+
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary, Worn* worn, reflect::Leaves* leaves)
 {
     UObject* cd = character_data(name);
