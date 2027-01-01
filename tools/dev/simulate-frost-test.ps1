@@ -23,7 +23,7 @@ Add "frozen_look" 1 '{"who":"SM_Portier","on":true,"meshes":2,"still":true}'; Ad
 Add "frozen_still" 1 '{"who":"SM_Portier","still":true}'; Add "frost_portrait" 1 '{"spot":2,"text":"FROZEN"}'
 if ($sc.name -eq "frost_look") {   # the list of looks must be there, where the launch options say, with full names
     $at = "$($sc.launch_args | Where-Object { $_ -like '-e33icelooks=*' })" -replace "^-e33icelooks=", ""
-    $n = @(Get-Content $at | Where-Object { $_ -match '^\+?(skin|surface|effect|piece)\|/Game/[^|;]+/(\w+)\.\2[;|]|^own\|\|' }).Count
+    $n = @(Get-Content $at | Where-Object { $_ -match '^\+?(skin|surface|effect|piece)\|/Game/[^|;]+/(\w+)\.\2([;|]|$)|^own\|\|' }).Count
     if ($n -lt 20 -or $n -ne @(Get-Content $at).Count) { exit 1 }
 }
 $l += '{"ts":1798765522.5,"ev":"ice_show","turn":1,"data":{"number":1,"of":2,"over":false,"words":"Stalact","kind":"skin","name":"x","bodies":4,"bad":""}}'
