@@ -39,8 +39,91 @@ std::wstring from_utf8(std::string_view s)
     return w;
 }
 
-std::string full_name(UObject* o) { return o ? to_utf8(o->GetFullName()) : std::string("null"); }
-std::string short_name(UObject* o) { return o ? to_utf8(o->GetName()) : std::string("null"); }
+namespace {
+
+// How each object of the game begins (UE 5.4).
+struct Head { uintptr_t table = 0; uint32_t flags = 0; int32_t index = -1; uintptr_t cls = 0; uint64_t name = 0; };
+constexpr uint32_t kDestroyed = 0x8000 | 0x10000, kGarbage = 0x40000000;   // RF_BeginDestroyed, RF_FinishDestroyed; RF_MirroredGarbage
+
+bool copy_head(const void* from, Head& to)
+{
+#ifdef _MSC_VER
+    __try { std::memcpy(&to, from, sizeof to); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }   // that memory isn't there any more
+#else
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), from, &to, sizeof to, &got) && got == sizeof to;
+#endif
+}
+
+std::pair<uintptr_t, uintptr_t> game_exe()
+{
+    static const auto range = [] {
+        const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+        return std::pair<uintptr_t, uintptr_t>(base, base + nt->OptionalHeader.SizeOfImage);
+    }();
+    return range;
+}
+
+bool head_of(const void* o, Head& h)
+{
+    const auto at = reinterpret_cast<uintptr_t>(o);
+    if (at < 0x10000 || at % 8 != 0 || !copy_head(o, h)) return false;
+    const auto [from, to] = game_exe();
+    return h.table >= from && h.table < to && h.cls > 0x10000 && h.cls % 8 == 0 && !(h.flags & kDestroyed);
+}
+
+// The mod was about to use an object that is gone: refused, and written down once for each place, since it means that something kept it for too long.
+bool usable(const void* o, const wchar_t* what)
+{
+    if (!o) return false;
+    if (live(o)) return true;
+    static std::mutex m;
+    static std::set<std::wstring> said;
+    bool first;
+    {
+        std::lock_guard lock(m);
+        first = said.size() < 200 && said.insert(what).second;
+    }
+    if (first) log().write("ue_gone_object", JsonObj().add("what", to_utf8(what)));
+    return false;
+}
+
+} // namespace
+
+bool live(const void* o) { Head h; return head_of(o, h); }
+bool in_use(const void* o) { Head h; return head_of(o, h) && !(h.flags & kGarbage); }
+
+void find_all_of(const wchar_t* cls, std::vector<UObject*>& out)
+{
+    UObjectGlobals::FindAllOf(cls, out);
+    std::erase_if(out, [](UObject* o) { return !in_use(o); });
+}
+
+UObject* first_of(const wchar_t* cls)
+{
+    UObject* o = UObjectGlobals::FindFirstOf(cls);
+    if (!o || in_use(o)) return o;
+    std::vector<UObject*> all;
+    find_all_of(cls, all);
+    for (UObject* x : all) if (x->GetName().rfind(L"Default__", 0) != 0) return x;
+    return nullptr;
+}
+
+Kept::Kept(UObject* o)
+{
+    if (Head h; head_of(o, h)) { o_ = o; name_ = h.name; index_ = h.index; }
+}
+
+UObject* Kept::get() const
+{
+    Head h;
+    return o_ && head_of(o_, h) && !(h.flags & kGarbage) && h.name == name_ && h.index == index_ ? o_ : nullptr;
+}
+
+std::string full_name(UObject* o) { return usable(o, L"full name") ? to_utf8(o->GetFullName()) : std::string("null"); }
+std::string short_name(UObject* o) { return usable(o, L"name") ? to_utf8(o->GetName()) : std::string("null"); }
 
 // A look by path goes through the objects of the whole game. The engine's own classes and libraries (/Script/...) are there from start to end, so each
 // is looked up only once: some were looked up for every single text.
@@ -61,7 +144,7 @@ UObject* find_object(const wchar_t* path)
     return o;
 }
 
-FProperty* prop(UObject* o, const wchar_t* name) { return o ? o->GetPropertyByNameInChain(name) : nullptr; }
+FProperty* prop(UObject* o, const wchar_t* name) { return usable(o, name) ? o->GetPropertyByNameInChain(name) : nullptr; }
 
 FProperty* struct_member(UStruct* s, std::wstring_view name)
 {
@@ -139,7 +222,7 @@ bool set_double(UObject* o, const wchar_t* name, double v)
 UClass* class_of_instance(const std::string& short_name)
 {
     const std::wstring w = from_utf8(short_name);
-    UObject* inst = UObjectGlobals::FindFirstOf(w.c_str());
+    UObject* inst = ue::first_of(w.c_str());
     UClass* c = inst ? inst->GetClassPrivate() : nullptr;
     return c && c->GetName() == w ? c : nullptr;
 }
@@ -160,7 +243,7 @@ UClass* find_class_by_short_name(const std::string& short_name)
 
 bool is_a(UObject* o, const wchar_t* class_short_name)
 {
-    if (!o) return false;
+    if (!usable(o, class_short_name)) return false;
     for (UStruct* s = o->GetClassPrivate(); s; s = s->GetSuperStruct()) {
         if (s->GetName() == class_short_name) return true;
     }
@@ -177,11 +260,7 @@ UObject* get_object(UObject* o, const wchar_t* name)
 // loaded yet has its lowest bit set, and a field can also hold something that is no object at all.
 bool is_object(const void* p)
 {
-    static const auto [from, to] = [] {
-        const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
-        return std::pair<uintptr_t, uintptr_t>(base, base + nt->OptionalHeader.SizeOfImage);
-    }();
+    const auto [from, to] = game_exe();
     uintptr_t at = reinterpret_cast<uintptr_t>(p);
     for (int i = 0; i < 2; ++i) {   // the object, then its class
         uintptr_t head[3]{};
@@ -214,14 +293,14 @@ std::string get_name_string(UObject* o, const wchar_t* name)
 
 Call::Call(UObject* target, const wchar_t* function_name) : target_(target)
 {
-    if (!target_) return;
+    if (!usable(target_, function_name)) { target_ = nullptr; return; }
     fn_ = target_->GetFunctionByNameInChain(function_name);
     if (!fn_) return;
     const int32 sz = fn_->GetPropertiesSize();
     buf_.assign(static_cast<size_t>(sz > 0 ? sz : 8) + 16, 0);
 }
 
-Call::Call(UObject* target, UFunction* function) : target_(target), fn_(target ? function : nullptr)
+Call::Call(UObject* target, UFunction* function) : target_(target), fn_(usable(target, L"function") ? function : nullptr)
 {
     if (!fn_) return;
     const int32 sz = fn_->GetPropertiesSize();
@@ -238,7 +317,7 @@ void* Call::param_ptr(const wchar_t* name)
 
 Call& Call::set_object(const wchar_t* name, UObject* v)
 {
-    if (void* d = param_ptr(name)) *static_cast<UObject**>(d) = v;
+    if (void* d = param_ptr(name)) *static_cast<UObject**>(d) = usable(v, name) ? v : nullptr;
     return *this;
 }
 

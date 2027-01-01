@@ -216,7 +216,7 @@ bool apply_pictos(bool on)
 void refresh_pictos(bool on)
 {
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("BP_PassiveEffectInstance_C"), all);
+    ue::find_all_of(STR("BP_PassiveEffectInstance_C"), all);
     const auto rows = game::passive_rows();
     int done = 0;
     for (UObject* o : all) {
@@ -246,7 +246,7 @@ void refresh_pictos(bool on)
 void refresh_tree()
 {
     std::vector<UObject*> panels;
-    UObjectGlobals::FindAllOf(STR("WBP_Panel_SkillTree_C"), panels);
+    ue::find_all_of(STR("WBP_Panel_SkillTree_C"), panels);
     for (UObject* p : panels) {
         UObject* skill = ue::get_object(p, STR("SelectedSkillAsset"));
         UObject* box = ue::get_object(p, STR("SkillTooltip"));
@@ -290,7 +290,7 @@ void tick(double dt)
     int moved = 0, found = 0;
     bool changed = false;
     std::vector<UObject*> loaded;
-    UObjectGlobals::FindAllOf(STR("BP_DataAsset_Skill_C"), loaded);
+    ue::find_all_of(STR("BP_DataAsset_Skill_C"), loaded);
     for (UObject* skill : loaded) {
         const std::string name = skill ? ue::to_utf8(skill->GetName()) : std::string();
         for (const Entry& e : kSkills)
@@ -312,7 +312,7 @@ void tick(double dt)
 void log_all()
 {
     std::vector<UObject*> skills;
-    UObjectGlobals::FindAllOf(STR("BP_DataAsset_Skill_C"), skills);
+    ue::find_all_of(STR("BP_DataAsset_Skill_C"), skills);
     for (UObject* s : skills)
         if (s && !ue::get_name_string(s, STR("NameID")).empty())
             log().write("skill_text_seen", JsonObj().add("asset", ue::to_utf8(s->GetName())).add("id", ue::get_name_string(s, STR("NameID"))).add("text", text_of(s, L"Description")));

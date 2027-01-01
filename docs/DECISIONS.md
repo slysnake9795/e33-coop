@@ -1057,3 +1057,17 @@ Sophie's scene and the festival never had a place, as they seem not to count fro
 **First evening on two PCs** (build 199, both logs): everything was together up to the film before the beach. The host paused it, so the mod stopped the film on the joining PC; both skipped, and the mod started it again in the moment
 in which the game threw it away for the next area. That PC crashed 2 s later in the graphics thread (D3D12Core.dll, Windows' video decoder on the stack). Most likely the cause, not proven: the host, whose film the mod hadn't touched, went on
 without trouble. Since then a film that is skipped or through stays stopped. The host then stood 45 s on black at the beach and 58 s on its skip: the crashed game went on saying "busy" for 2 minutes, as long as its error message was open. Since then it falls silent once such a message is there, which ends every wait after 15 s. Test: stage `film`, three times in one launch, the third time the stand-in is gone before its skip; then the game sits behind a message box of its own. Not shown there: the crash itself, which one PC may never have, and a real crash message.
+
+## D61 — An object that the game has thrown away is never used (2026-12-31, Dan: "just figure out the crash and a fix so it does not happen again")
+**Seen** (build 199, the host's crash file and log): a cutscene in Spring Meadows (LuminizerIntro) left the game with a new body for Lune. It destroys the old one at once but throws it away only with its next clean-up, here 14 s
+after the scene. Until then the old one still turned up in every list of bodies, so the mod went on steering it (it never moved from its place, 91 m away) and hid the new one: Lune was invisible. Then the clean-up came,
+and the mod asked the old body where it is. The address in the crash is the one stored for Lune's body, and the call is the first one the mod makes for a body in each frame. That the scene itself destroyed it isn't in the log; everything else is.
+**Decision**:
+1. Every body is checked in every frame (`ue::Kept`): the same object, not destroyed. If not, it is let go before anything uses it, and the new one is looked for at once.
+2. Lists of objects (`ue::find_all_of`, `ue::first_of`) leave out what the game has destroyed. The whole mod uses these now: about 30 places had the same gap.
+3. A body that stays more than 3 m from where it is put for half a second is given up, whatever the reason, and another one is taken.
+4. The mind of a body (its brain) isn't stored any more but asked for each time.
+5. The net under all of it: each call, each read of a field and each name first looks whether the object is still one (`ue::live`). If not, nothing is called and the log says `ue_gone_object` once for each place. It can't tell
+   when another object has that address by now; for that there is `Kept`. Fields of the mod that are only good for one frame or one fight don't use it.
+6. In a cutscene no body is taken over.
+**Test**: `talk-fight-test.ps1 -Stages film,body`: Lune's body is destroyed and thrown away three times, the old address is used on purpose, and then that cutscene runs. Not shown by it: that the cutscene, when skipped, makes the game replace the body, and two real PCs.

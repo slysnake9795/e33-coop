@@ -272,7 +272,7 @@ void defeat_tick()
     if (screen && d.prompt_at < 0 && !d.diag_logged && s.now - d.at > 20.0) {
         d.diag_logged = true;
         std::vector<UObject*> all;
-        RC::Unreal::UObjectGlobals::FindAllOf(STR("WBP_ModalPopup_C"), all);
+        ue::find_all_of(STR("WBP_ModalPopup_C"), all);
         std::string list = "[";
         for (UObject* m : all) {
             if (list.size() > 1) list += ",";

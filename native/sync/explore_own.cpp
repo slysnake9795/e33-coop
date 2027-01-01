@@ -3,7 +3,8 @@
 // The game has followers of its own, one body per hero of the party (BP_Pawn_AICompanion_<hero>_C). On each PC the body of another player's
 // hero is taken over: its behavior tree is stopped, its own movement is off, and it is put where that player's own game says they are, frame by frame,
 // with their speed and way of moving, from which the game's animation makes the steps (docs/DECISIONS.md D44).
-//  - The game makes new bodies in a fight and in a loading: they are looked up again and taken over again.
+//  - The game makes new bodies in a fight, in a loading and after some cutscenes: they are looked up again and taken over again. An old one is destroyed
+//    at once but thrown away up to a minute later, so each body is checked in every frame (D61).
 //  - Both play the same hero while the team has only one (the prologue: Gustave). Then that hidden body shows the other player.
 //  - The hero being played has a body too, hidden. In the camp there are none until they are asked for, and then they are hidden.
 //  - A body keeps the gait the game last gave it: the gait is set here, always.
@@ -36,7 +37,9 @@ struct Body {
     double special_at = 0;
     double at = -100;
     UObject* pawn = nullptr;
-    UObject* brain = nullptr;
+    ue::Kept kept;                       // the same: the game can destroy a body at any time, and then it is let go before anything uses it
+    ue::Kept stuck;                      // a body that didn't go where it was put; not taken again before stuck_until
+    double stuck_until = 0, off_since = -1;
     std::string hero;                    // whose body it is
     double look_at = 0, check_at = 0, gait_at = 0;
     double missing_since = -1, hidden_since = -1, ask_at = 0;
@@ -96,6 +99,8 @@ void pass_through(UObject* a, UObject* b, bool on)
     if (capsule && c) c.set_object(STR("Actor"), b).set_bool(STR("bShouldIgnore"), on).invoke();
 }
 
+UObject* brain_of(UObject* pawn) { return ue::get_object(controller_of(pawn), STR("BrainComponent")); }
+
 bool stop_mind(UObject* brain, UObject* controller)
 {
     if (ue::Call m(controller, STR("StopMovement")); controller && m) m.invoke();
@@ -135,9 +140,10 @@ bool show(Body& b)
 void take(Body& b, UObject* pawn, uint8_t player)
 {
     b.pawn = pawn;
+    b.kept = ue::Kept(pawn);
+    b.off_since = -1;
     UObject* controller = controller_of(pawn);
-    b.brain = ue::get_object(controller, STR("BrainComponent"));
-    const bool quiet = stop_mind(b.brain, controller);
+    const bool quiet = stop_mind(ue::get_object(controller, STR("BrainComponent")), controller);
     b.c.speeds_ok = game::pawn_gait_speeds(pawn, b.c.speeds);
     b.gait = -1;
     b.held = b.put_once = false;
@@ -207,16 +213,18 @@ void set_hidden(UObject* pawn, bool on)
 void drop(Body& b, const char* why, bool alive)
 {
     if (!b.pawn) return;
+    alive = alive && b.kept.get();
     if (b.pawn == game::explore_pawn()) {   // watch_tick
         hold(b, false);
     } else if (alive) {
         hold(b, false);
         if (UObject* me = game::explore_pawn()) { pass_through(me, b.pawn, false); pass_through(b.pawn, me, false); }
         if (b.hero == mine) set_hidden(b.pawn, true);   // the game keeps the body of the played hero hidden, asleep
-        else if (ue::Call l(b.brain, STR("RestartLogic")); b.brain && l) l.invoke();
+        else if (UObject* brain = brain_of(b.pawn)) { if (ue::Call l(brain, STR("RestartLogic")); l) l.invoke(); }
     }
     log().write("own_dropped", JsonObj().add("hero", b.hero).add("why", why).add("given_back", alive));
-    b.pawn = b.brain = nullptr;
+    b.pawn = nullptr;
+    b.kept = {};
     b.look_at = s.now + 0.5;
 }
 
@@ -225,7 +233,8 @@ void look_up(Body& b, uint8_t player)
 {
     if (s.now < b.look_at || !prof::claim_heavy("own_heroes")) return;
     b.look_at = s.now + 1;
-    const auto all = game::actor_instances(ue::from_utf8(body_class(b.hero)));
+    auto all = game::actor_instances(ue::from_utf8(body_class(b.hero)));
+    if (s.now < b.stuck_until) std::erase_if(all, [&](UObject* o) { return b.stuck.is(o); });
     if (b.pawn && std::find(all.begin(), all.end(), b.pawn) != all.end()) return;
     if (b.pawn) drop(b, "replaced", false);
     if (!all.empty()) { b.missing_since = -1; take(b, all.front(), player); return; }
@@ -273,6 +282,17 @@ void place(Body& b, double dt)
         const double off = std::hypot(me.pos[0] - b.pos[0], me.pos[1] - b.pos[1], me.pos[2] - b.pos[2]);
         b.off_sum += off;
         b.off_max = std::max(b.off_max, off);
+        // It doesn't go where it is put: a body that the game has given up. Another one is looked for, or the player's hero would be nowhere to be seen.
+        if (off < 300) b.off_since = -1;
+        else if (b.off_since < 0) b.off_since = s.now;
+        else if (s.now - b.off_since > 0.5 && b.pawn != game::explore_pawn()) {
+            bump("own_heroes_stuck");
+            b.stuck = b.kept;
+            b.stuck_until = s.now + 10;
+            drop(b, "stays where it is", false);
+            b.look_at = 0;
+            return;
+        }
         if (cut) { ++b.jumps; bump("own_heroes_jumps"); log().write("own_jump", JsonObj().add("hero", b.hero).add("off", std::round(step))); }
     }
     b.top = std::max(b.top, v);
@@ -307,7 +327,14 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
         return;
     }
     if (b.hero != b.last.chr) { drop(b, "other hero", true); b.hero = b.last.chr; b.look_at = 0; b.missing_since = -1; }
-    look_up(b, player);
+    if (b.pawn && !b.kept.get()) {
+        bump("own_heroes_gone");
+        drop(b, "destroyed by the game", false);
+        b.look_at = 0;
+        b.asked = 0;
+        b.missing_since = b.hidden_since = -1;
+    }
+    if (b.pawn || !scene_on()) look_up(b, player);   // in a scene the game still makes and destroys bodies
     if (b.pawn && b.held && scene_on()) {
         hold(b, false);
         if (b.hero == mine) set_hidden(b.pawn, true);   // no second Gustave in a scene; shown again after it
@@ -315,8 +342,9 @@ void body_tick(uint8_t player, Body& b, const std::string& level, double dt)
     if (!b.pawn || scene_on()) return;   // a scene hides and moves the followers by itself
     if (s.now >= b.check_at) {
         b.check_at = s.now + 1;
-        if (ue::Call r(b.brain, STR("IsRunning")); b.brain && r && r.invoke() && r.out_bool(STR("ReturnValue"))) {
-            const bool ok = stop_mind(b.brain, controller_of(b.pawn));
+        UObject* brain = brain_of(b.pawn);
+        if (ue::Call r(brain, STR("IsRunning")); brain && r && r.invoke() && r.out_bool(STR("ReturnValue"))) {
+            const bool ok = stop_mind(brain, controller_of(b.pawn));
             bump("own_heroes_quieted");
             log().write("own_quieted", JsonObj().add("hero", b.hero).add("ok", ok));
         }
@@ -458,7 +486,7 @@ void watch_tick(UObject* pawn, const std::string& level, double dt)
         if (b.pawn) drop(b, "watched", true);
         if (!can) return;
         b.pawn = held = pawn;
-        b.brain = nullptr;
+        b.kept = ue::Kept(pawn);
         b.hero = b.last.chr;
         b.c.speeds_ok = game::pawn_gait_speeds(pawn, b.c.speeds);
         b.gait = b.mode = -1;

@@ -95,7 +95,7 @@ void replay_tick()
 std::vector<UObject*> choice_options()
 {
     std::vector<UObject*> all, out;
-    RC::Unreal::UObjectGlobals::FindAllOf(STR("WBP_Dialogue_ChoiceOption_C"), all);
+    ue::find_all_of(STR("WBP_Dialogue_ChoiceOption_C"), all);
     std::vector<std::pair<int, UObject*>> v;
     for (UObject* o : all) {
         if (!o) continue;
@@ -171,7 +171,7 @@ void merchant_tick()
         if (s.merchant_seen_at >= 0 && !s.merchant_open_tried && s.now - s.merchant_seen_at > 6.0 && !s.choice_pending && s.choices.empty()) {
             s.merchant_open_tried = true;
             std::vector<UObject*> comps;
-            RC::Unreal::UObjectGlobals::FindAllOf(STR("BP_MerchantComponent_C"), comps);
+            ue::find_all_of(STR("BP_MerchantComponent_C"), comps);
             double me[3]{}, best = 1e30;
             UObject* merchant = nullptr;
             const bool have_me = game::location(game::world_pawn(), me);

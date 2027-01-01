@@ -422,7 +422,7 @@ void walk(UObject* w, UObject* parent, std::set<UObject*>& done, std::vector<See
 std::vector<UObject*> open_pages()
 {
     std::vector<UObject*> all, out;
-    UObjectGlobals::FindAllOf(STR("CommonActivatableWidget"), all);
+    ue::find_all_of(STR("CommonActivatableWidget"), all);
     for (UObject* w : all) if (w && call_bool(w, L"IsActivated")) out.push_back(w);
     return out;
 }

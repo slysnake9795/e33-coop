@@ -6,6 +6,7 @@ $rel = "ue4ss\Mods\E33Coop\dlls"; $kept = Join-Path $win64 "ue4ss\Mods\E33Coop\l
 New-Item -ItemType Directory -Force (Join-Path $win64 $rel), (Join-Path $build $rel), (Join-Path $saves "123"), $work, $tools, $kept | Out-Null
 Set-Content (Join-Path $win64 "$rel\main.dll") "installed"; Set-Content (Join-Path $build "$rel\main.dll") "test"
 Set-Content (Join-Path $saves "123\EXPEDITION_0.sav") "prologue"; Set-Content (Join-Path $kept "snapshot.sav") "GVAS"
+New-Item -ItemType Directory -Force (Join-Path $saves "e33coop-test") | Out-Null; Set-Content (Join-Path $saves "e33coop-test\REPEAT.sav") "meadow"
 foreach ($exe in "steam.exe", "SandFall-Win64-Shipping.exe") { Copy-Item "$env:SystemRoot\System32\PING.EXE" (Join-Path $root $exe) }
 $steam = Start-Process (Join-Path $root "steam.exe") -ArgumentList "-n", "3000", "127.0.0.1" -PassThru -WindowStyle Hidden
 $fake = Join-Path $root "fake-steam.ps1"
@@ -29,6 +30,20 @@ if ($stage -in "chain", "film", "lost", "whole") {
         if ($env:SIM_BAD -eq "1" -and $n -eq "MCS_TheGommageP2_PreRender") { 1..280 | ForEach-Object { S ($t + $_) "tr_scenes" @{ stands_still = $true; on = $false } }; S ($t + 281) "coop_barrier_release" @{ waited_s = 280 }; break }   # that evening
         S $t "coop_scene_here" @{ scene = "/Game/Cinematics/$($folder[$n])/$n.$n" }; S ($t + 1) "coop_scene_wait" @{ on = $false; waited_s = 0.5; timeout = $false }; S ($t + 1) "coop_scene_film" @{ on = $false; moved_s = 0.1 }; S ($t + 1) "coop_scene_place" @{ known = $true; scene = "$n.$n" }; S ($t + 1) "tr_scenes" @{ stands_still = $false; on = $true }; if ($stage -ne "whole") { S ($t + 8) "tr_scene_skip" @{} }; S ($t + 9) "coop_sequence_finished" @{}; $t += 10 }
     if ($stage -eq "lost") { S 90 "tr_stays_free" @{ s = 45; stood_still_s = 0 } }
+    [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
+    Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"explore end"}'
+    Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "8", "127.0.0.1" -WindowStyle Hidden
+    exit
+}
+if ($stage -eq "body") {
+    $do = @($sc.explore | ForEach-Object { $_.do })
+    if (@($do | Where-Object { $_ -eq "lose_body" }).Count -ne 4 -or $do[-1] -ne "end" -or $sc.launch_args -notcontains "-e33owners=Lune:1" -or (Get-Content (Join-Path $env:SIM_SAVES "$($sc.save).sav")) -ne "meadow") { throw "scenario $stage" }
+    $l = New-Object Collections.ArrayList
+    function B($ts, $ev, $data) { [void]$l.Add((@{ ts = $ts; ev = $ev; turn = -1; data = $data } | ConvertTo-Json -Compress -Depth 5)) }
+    B 1 "tr_step" @{ do = "wait_join" }
+    $bad = $env:SIM_BAD -eq "1"   # that evening: the old body is kept, and the new one hidden
+    foreach ($t in 10, 30, 50) { B $t "tr_lose_body" @{ bodies = 1 }; if (-not $bad) { B ($t + 0.1) "own_dropped" @{ why = "destroyed by the game" } }; B ($t + 2) "tr_body_gone" @{ bodies = 1; called = 0 }; B ($t + 12) "tr_bodies" @{ bodies = 1; hidden = [int]$bad } }
+    B 70 "coop_scene_here" @{ scene = "/Game/Cinematics/SpringMeadow/LuminizerIntro/MCS_LuminizerIntro.MCS_LuminizerIntro" }; B 90 "tr_bodies" @{ bodies = 1; hidden = 0 }
     [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
     Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"explore end"}'
     Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "8", "127.0.0.1" -WindowStyle Hidden
@@ -76,7 +91,7 @@ class P {
             File.WriteAllText(Arg(a, "--record"), "{\"type\": \"TurnStart\"}\n{\"type\": \"BuildOffer\"}\n{\"type\": \"Tu");
             File.WriteAllText(Arg(a, "--save-out"), "GVAS");
             string o = "";
-            if (s.Contains("scene_along")) { if (!s.Contains("MCS_TheExpeditionFestival") && !s.Contains("MCS_TheDeparture")) return; File.WriteAllText(log, s.Contains("\"quit\"") ? "{\"ts\":35,\"ev\":\"along_quit\",\"data\":{}}\n" : ""); System.Threading.Thread.Sleep(60000); return; }
+            if (s.Contains("scene_along")) { if (!s.Contains("MCS_LuminizerIntro") && !s.Contains("MCS_TheExpeditionFestival") && !s.Contains("MCS_TheDeparture")) return; File.WriteAllText(log, s.Contains("\"quit\"") ? "{\"ts\":35,\"ev\":\"along_quit\",\"data\":{}}\n" : ""); System.Threading.Thread.Sleep(60000); return; }
             if (s.Contains("\"steps\"")) {
                 int lines = s.Split(new string[] { "\"line\"" }, StringSplitOptions.None).Length - 1;
                 if (lines < 13) return;   // 14 pages as in the first launch (10 without it), and three times "no more lines"
@@ -116,7 +131,13 @@ try {
     $out = Run-It "chain,film,lost,whole"
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "about 41 minutes" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 57) "the cutscenes: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count) looks"
+    $out = Run-It "film,body"
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "about 8 minutes" -and $out -match "OK  the call that crashed the game was refused") "both crashes of 2026-12-31 in one run"
     $env:SIM_BAD = "1"
+    $out = Run-It "body"
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("False") -and $out -match "BAD the mod let go of it" -and $out -match "BAD Lune is never there but invisible") "the body that was kept ends with False"
     $out = Run-It "chain"
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("False") -and $out -match "BAD the wait after a scene" -and $out -match "BAD the game stood still") "the black picture of 2026-12-31 ends with False"
