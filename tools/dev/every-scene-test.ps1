@@ -7,6 +7,7 @@
 #   film    the finished films: the stand-in pauses them, and both skip out of that pause (a joining PC crashed there on 2026-12-31; here the game hosts). Build 201 or later
 #   story   the steps of the story that play cutscenes: they lead into other cutscenes, talks, fights and areas
 #   chain   those that led from one cutscene to the next, with the stand-in in the next one first (the black picture of 2026-12-31, D60)
+#   camp    only when asked for: from the camp of Act 3, with Maelle and Verso, to Spring Meadows. Both crashes of the night of 2026-12-31 came there. Twice with a second player, once without
 #   whole   every cutscene that worked, watched to its end, for as long as there is time
 # Whatever goes wrong is done again in a fresh game, and then without a second player. Only what works alone and not for two is the mod's fault: the rest needs its
 # place in the story. Results are written after each cutscene. The saves and the installed build are put back at the end, also after an error or Ctrl+C, and at the next
@@ -97,7 +98,7 @@ function Get-End($x) {
     if ($x.light -ge 0 -and $x.light -lt 5) { return "black", "the picture is black afterwards" }
     "ok", ""
 }
-$events = 'tr_step|tr_step_done|tr_soft_timeout|tr_game_action|tr_scene_on|tr_scene_off|tr_scenes|tr_result|coop_barrier_release|coop_cinematic_trigger|coop_scene_wait|tr_hero_bodies'
+$events = 'tr_step|tr_step_done|tr_soft_timeout|tr_game_action|tr_scene_on|tr_scene_off|tr_scenes|tr_result|coop_barrier_release|coop_cinematic_trigger|coop_scene_wait|tr_hero_bodies|game_message_box'
 $crashes = 0
 $films = "Act01/TheGommage/MCS_TheGommageP2_PreRender", "Act01/TheDeparture/MCS_TheDeparture_V2_Prerender", "Act03/EndingIfMaelleWins/MCS_EndingIfMaelleWins_P2_PreRender", "Act03/EndingIfVersoWins/MCS_EndingIfVersoWins_P2_PreRender"
 $filmCases = "TheGommage_P2", "TheDeparture", "story-TheDeparture", "EndingIfMaelleWins_P2", "EndingIfVersoWins_P2"
@@ -133,7 +134,7 @@ function Start-Launch($cases, $mode, $list) {
     & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
     while (-not (Get-Process $proc -ErrorAction SilentlyContinue)) { if (((Get-Date) - $t0).TotalSeconds -gt 120) { break }; Start-Sleep -Milliseconds 500 }
     $tail = $null; $joined = $alone; $now = 0.0; $wall = Get-Date
-    $at = -1; $x = $null; $next = 0; $why = ""
+    $at = -1; $x = $null; $next = 0; $why = ""; $box = $null
     $done = {   # the case that is on has its result
         param($what, $text)
         $r = [ordered]@{ name = $cases[$at].name; mode = $mode; result = $what; text = $text; scenes = @($x.scenes); seconds = [math]::Round($now - $x.since); start_wait_s = $x.waits; stood_still_s = $x.still; after_wait_s = $x.held; bodies = $x.bodies; fight = $x.fight; launch = $script:launches }
@@ -181,6 +182,7 @@ function Start-Launch($cases, $mode, $list) {
                     if ($x.on) { & $done "stuck" "the cutscene never ended" } else { $v = Get-End $x; & $done $v[0] $v[1] }
                     $x = $null
                 }
+                "game_message_box" { if (-not $box) { $box = Get-Date } }   # "Fatal error": the game has crashed, but its process stays. In the night of 2026-12-31 that read as "froze" and "didn't load"
                 "tr_result" { $ended = $true; if (-not $why) { $why = "$($d.reason)" } }
             }
         }
@@ -201,6 +203,7 @@ function Start-Launch($cases, $mode, $list) {
         $silent = ((Get-Date) - $wall).TotalSeconds
         $stuck = ""; $what = "stuck"
         if (-not $x) { if ($silent -gt 240 * $Pace -or (-not $tail -and ((Get-Date) - $t0).TotalSeconds -gt 300 * $Pace)) { break } }   # never got to the first one
+        elseif ($box) { if (((Get-Date) - $box).TotalSeconds -gt 15 * $Pace) { $what = "crash"; $stuck = "the game crashed $(if ($x.phase -eq 'area') { 'on the way into the area' } elseif ($x.on) { 'in the cutscene' } else { 'outside of the cutscene' })" } }   # 15 s: it is still writing its crash file
         elseif ($x.phase -eq "area") { if ($silent -gt 180 * $Pace -or $now - $x.since -gt 180) { $what = "area"; $stuck = "the area $($cases[$at].level) didn't load" } }
         elseif ($silent -gt 90 * $Pace) { $stuck = "the game froze $(if ($x.on) { 'in the cutscene' } else { 'outside of a cutscene' })" }
         elseif ($x.fight -and -not $x.on) { $v = Get-End $x; $what = $v[0]; $stuck = "$($v[1]) leads into a fight".Trim() }
@@ -318,6 +321,15 @@ try {
         $came = @($three | Where-Object { $r = Get-Result $_ "first"; $r -and $r.scenes.Count })
         Note "The first three: $($came.Count) of $($three.Count) cutscenes started"
         if (-not $came.Count) { $do = @(); Bad "none of the first three cutscenes started, so the test stops here" }
+    }
+    if ($do -contains "camp") {
+        $way = @(foreach ($n in "story-MeetingRealRenoir", "story-RedAndWhiteTree", "SMStart") { @($scenes + $story | Where-Object { $_.name -eq $n })[0] })
+        foreach ($m in "camp-1", "camp-2", "camp-alone") {
+            Write-Host "From the camp of Act 3 to Spring Meadows, $(if ($m -eq 'camp-alone') { 'without' } else { 'with' }) a second player:"; $script:count = 0; $script:total = $way.Count; Start-Launch $way $m
+            $r = Get-Result $way[2] $m
+            $s = if (-not $r) { "got no result there" } elseif ($r.result -eq "crash" -and $r.text -like "*way into the area") { "CRASH on the way to Spring Meadows" } elseif ($r.scenes.Count) { "came through" } else { "$($r.result), $($r.text)" }
+            if ($s -eq "came through") { Note "$($m): $s" } else { Bad "$($m): $s" }
+        }
     }
     if ($do -contains "skip" -and -not $over) { Write-Host "Every cutscene, skipped by both:"; Start-Part $scenes "skip"; Start-Triage $scenes "skip"; Write-Verdict $scenes "skip" "Cutscenes, skipped" }
     if ($do -contains "film" -and -not $over) {

@@ -26,6 +26,7 @@ $live = 400; $ended = $false
 for ($i = 0; $i -lt $sc.explore.Count -and -not $ended; $i++) {
     $st = $sc.explore[$i]; E "tr_step" @{ step = $i; do = $st.do }
     if ($st.do -eq "game_action") { $n = ($st.path -split "\.")[-1]; E "tr_game_action" @{ how = "ran" } }
+    if ($st.do -eq "change_map" -and $st.level -eq "BoxWithTwo" -and -not $alone) { E "game_message_box" @{ stalled_ms = 2200 }; break }
     if ($st.do -eq "change_map" -and $st.level -eq "NoSuchArea") { 1..200 | ForEach-Object { E "other" @{} }; break }
     if ($st.do -eq "end") { E "tr_result" @{ reason = "explore end" }; $live = 3; break }
     if ($st.do -ne "scenes") { E "tr_step_done" @{ step = $i; do = $st.do }; continue }
@@ -79,6 +80,10 @@ try {
     Check ($out.TrimEnd().EndsWith("True") -and $out -match "1 of 1 cutscenes started" -and $out -match "Cutscenes, skipped: 2 of 2") "goes on by itself after the first ones"
     $env:SIM_NONE = "1"; $out = Run-It @("-List", $list); $env:SIM_NONE = ""; Write-Host $out
     Check ($out.TrimEnd().EndsWith("False") -and $out -match "the test stops here" -and $out -notmatch "Every cutscene") "stops when none of the first ones starts"
+    Test-Back
+    Save-List @((C "SMStart" "BoxWithTwo")) @((C "story-MeetingRealRenoir" "B" "story"), (C "story-RedAndWhiteTree" "B" "story"))
+    $out = Run-It @("-List", $list, "-Parts", "camp"); Write-Host $out
+    Check ($out.TrimEnd().EndsWith("False") -and $out -match "BAD camp-1: CRASH" -and $out -match "BAD camp-2: CRASH" -and $out -match "camp-alone: came through" -and $out -notmatch "Every cutscene") "an error box of the game is a crash"
     Test-Back
     # the PC goes off in the middle
     Save-List @(C "OnlyAlone") @()

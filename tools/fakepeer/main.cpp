@@ -264,7 +264,7 @@ struct SceneAlong {
         for (size_t i = 0; l.is_array() && i + 1 < l.size(); ++i) if (l[i].as_string("") == key) return l[i + 1].as_string("");
         return "";
     }
-    bool behind_me(const std::string& key) const { for (std::string k = key; !(k = after(k)).empty();) if (k == cur) return true; return false; }
+    bool behind_me(const std::string& key) const { size_t n = 0; for (std::string k = key; !(k = after(k)).empty() && ++n <= cfg["list"].size();) if (k == cur) return true; return false; }   // n: a scene that leads to itself (TheWorkshop)
     void look(const proto::Message& m, uint8_t me, double now)
     {
         if (!on()) return;
