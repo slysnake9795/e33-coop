@@ -39,7 +39,7 @@ namespace {
 
 // The look of a frozen one, in the same words as a line of the trial's list (see parse). Empty: none chosen yet, it only stands still.
 constexpr const char* kLook = "";
-constexpr double kEach = 5, kWait = 3;     // the trial: seconds per look, and before the first
+constexpr double kEach = 4, kWait = 3;     // the trial: seconds per look, and before the first
 
 // One thing of a look.
 struct Part {
@@ -51,7 +51,7 @@ struct Part {
 };
 struct Look { std::string words; std::vector<Part> parts; };
 
-struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; double rate = 1; bool skeletal = false; std::vector<UObject*> skins; };   // skins: its own, while others are on
+struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; double rate = 1; bool skeletal = false, hair = false; std::vector<UObject*> skins; };   // skins: its own, while others are on
 struct Body { std::vector<Mesh> meshes; std::vector<UObject*> made, effects; UObject* keeper = nullptr; bool still = false; };
 std::map<UObject*, Body> g_bodies;
 double g_now = 0, g_next = 0;
@@ -65,7 +65,7 @@ std::string lower(std::string s)
     return s;
 }
 
-// "kind|path|words|r,g,b|size|speed|where", everything after the path may be left out. A line that begins with + belongs to the look before it, one with # is a remark.
+// "kind|path|words|r,g,b|size|speed|where", everything after the path may be left out. A line that begins with + belongs to the look before it, one with # is a remark. A piece may have a surface after its path: "mesh;surface".
 std::vector<Look> parse(std::istream& in)
 {
     std::vector<Look> out;
@@ -203,9 +203,12 @@ int show_effect(UObject* who, Body& b, UObject* system, const Part& p)
 {
     ue::Call root(who, L"K2_GetRootComponent");
     UObject* at = root && root.invoke() ? root.out_object(L"ReturnValue") : nullptr;
-    ue::Call c(ue::find_object(L"/Script/Niagara.Default__NiagaraFunctionLibrary"), L"SpawnSystemAttached");
+    const bool old = ue::is_a(system, L"ParticleSystem");   // Unreal's older sort of effect
+    ue::Call c(ue::find_object(old ? L"/Script/Engine.Default__GameplayStatics" : L"/Script/Niagara.Default__NiagaraFunctionLibrary"), old ? L"SpawnEmitterAttached" : L"SpawnSystemAttached");
     if (!at || !c) return 0;
-    c.set_object(L"SystemTemplate", system).set_object(L"AttachToComponent", at).set_int(L"LocationType", 2).set_bool(L"bAutoDestroy", false).set_bool(L"bAutoActivate", true);   // 2: at the same place
+    const double one[3] = {1, 1, 1};
+    if (old && c.param_size(L"Scale") == sizeof one) c.set_raw(L"Scale", one);
+    c.set_object(old ? L"EmitterTemplate" : L"SystemTemplate", system).set_object(L"AttachToComponent", at).set_int(L"LocationType", 2).set_bool(L"bAutoDestroy", false).set_bool(L"bAutoActivate", true);   // 2: at the same place
     UObject* made = c.invoke() ? c.out_object(L"ReturnValue") : nullptr;
     if (!made) return 0;
     b.made.push_back(made);
@@ -224,7 +227,7 @@ int show_effect(UObject* who, Body& b, UObject* system, const Part& p)
 }
 
 // Five of them around the feet, as high as the knee or so at size 1, each turned another way and leaning out a little.
-void show_piece(UObject* who, Body& b, UObject* mesh, const Part& p)
+void show_piece(UObject* who, Body& b, UObject* mesh, UObject* surface, const Part& p)
 {
     double mid[3], half[3];
     ue::Call box(mesh, L"GetBounds");   // FBoxSphereBounds: middle, half size, radius
@@ -240,6 +243,7 @@ void show_piece(UObject* who, Body& b, UObject* mesh, const Part& p)
         if (hit) hit.set_int(L"NewType", 0).invoke();
         ue::Call put(made, L"SetStaticMesh");
         if (put) put.set_object(L"NewMesh", mesh).invoke();
+        if (surface) put_skin(made, 0, surface);
         const double turn = 1.2566 * i + 0.5, scale = fits * (i % 2 ? 0.7 : 1.0);
         set_vec(made, L"SetWorldScale3D", L"NewScale", scale, scale, scale);
         set_vec(made, L"K2_SetWorldRotation", L"NewRotation", -12, turn * 57.2958, 0);   // pitch, yaw, roll
@@ -291,7 +295,8 @@ std::string dress(UObject* who, Body& b, const Look& look)
             if (!colors) bad += "no colors to change; ";
             continue;
         }
-        UObject* o = game::load_asset(ue::from_utf8(p.path).c_str());
+        const auto semi = p.path.find(';');
+        UObject* o = game::load_asset(ue::from_utf8(p.path.substr(0, semi)).c_str());
         if (!o) { bad += "not found " + p.path + "; "; continue; }
         if (p.kind == "surface" || p.kind == "skin") {
             if (!wearable(o, p.kind == "surface")) {
@@ -301,14 +306,14 @@ std::string dress(UObject* who, Body& b, const Look& look)
             }
             UObject* mine = p.colored ? recolored(o, who, p.color, colors) : o;
             if (!mine) mine = o;
-            if (p.kind == "surface") { for (Mesh& m : b.meshes) if (ue::is_object(m.mesh)) cover(m.mesh, mine); }
+            if (p.kind == "surface") { for (Mesh& m : b.meshes) if (!m.hair && ue::is_object(m.mesh)) cover(m.mesh, mine); }
             else {
                 keep_skins(who, b);
-                for (Mesh& m : b.meshes) for (size_t i = 0; i < m.skins.size() && ue::is_object(m.mesh); ++i) put_skin(m.mesh, i, mine);
+                for (Mesh& m : b.meshes) for (size_t i = 0; !m.hair && i < m.skins.size() && ue::is_object(m.mesh); ++i) put_skin(m.mesh, i, mine);   // hair needs surfaces of its own sort
             }
         }
-        else if (p.kind == "effect" && ue::is_a(o, L"NiagaraSystem")) colors += show_effect(who, b, o, p);
-        else if (p.kind == "piece" && ue::is_a(o, L"StaticMesh")) show_piece(who, b, o, p);
+        else if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) colors += show_effect(who, b, o, p);
+        else if (p.kind == "piece" && ue::is_a(o, L"StaticMesh")) show_piece(who, b, o, semi == std::string::npos ? nullptr : game::load_asset(ue::from_utf8(p.path.substr(semi + 1)).c_str()), p);
         else bad += "wrong kind " + p.kind + " " + p.path + "; ";
     }
     log().write("frozen_dress", JsonObj().add("who", game::char_class(who)).add("parts", static_cast<int64_t>(look.parts.size())).add("made", static_cast<int64_t>(b.made.size())).add("colors", colors).add("bad", bad));
@@ -328,7 +333,9 @@ void freeze(UObject* who)
     if (find) { find.set_object(L"ComponentClass", ue::find_object(L"/Script/Engine.MeshComponent")); find.invoke(); }
     if (find) for (UObject* m : find.out_object_array(L"ReturnValue")) {
         if (!ue::is_object(m)) continue;
-        b.meshes.push_back({m, ue::get_object(m, L"OverlayMaterial"), ue::get_double(m, L"GlobalAnimRateScale", 1), ue::is_a(m, L"SkeletalMeshComponent"), {}});
+        const bool moves = ue::is_a(m, L"SkeletalMeshComponent"), hair = ue::is_a(m, L"GroomComponent");
+        if (!moves && !hair && !ue::is_a(m, L"StaticMeshComponent")) continue;   // a panel on a character counts as a mesh as well
+        b.meshes.push_back({m, ue::get_object(m, L"OverlayMaterial"), ue::get_double(m, L"GlobalAnimRateScale", 1), moves, hair, {}});
     }
     if (!chosen().empty()) dress(who, b, chosen().front());
     log().write("frozen_look", JsonObj().add("who", game::char_class(who)).add("on", true).add("meshes", static_cast<int64_t>(b.meshes.size())).add("dressed", !chosen().empty())
@@ -434,10 +441,11 @@ void tick_trial()
     for (auto& [who, b] : g_bodies) {
         if (!ue::is_object(who)) continue;
         const std::string x = over ? (undress(b), std::string()) : dress(who, b, look);
-        if (x.empty()) ++good; else bad = x;
+        if (x.empty() || look.parts.size() > 1) ++good;
+        if (!x.empty()) bad = x;
     }
     t.shown = g_now;
-    if (!over && !good && look.parts.size() == 1) t.shown -= kEach;   // nothing to see: on to the next, the numbers stay those of the list
+    if (!over && !good) t.shown -= kEach;   // nothing to see: on to the next, the numbers stay those of the list
     label(over ? "" : std::to_string(t.at + 1) + "  " + look.words);
     log().write("ice_show", JsonObj().add("number", t.at + 1).add("of", static_cast<int64_t>(t.looks.size())).add("over", over).add("words", look.words).add("kind", over ? "" : look.parts[0].kind)
                                      .add("name", over ? "" : look.parts[0].path).add("bodies", good).add("bad", bad));

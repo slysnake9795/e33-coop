@@ -78,6 +78,43 @@ function Asset($hero, $name) {
 }
 function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill; combo = @("perfect", "success"); "else" = @{ type = "attack"; combo = @("perfect", "success") } } }
 
+# What the frozen ones wear in "look", one number each (native/ui/frozen_look.cpp, parse): kind | asset | words on the screen | r,g,b | size | speed | feet. "+" adds to the look before.
+# skin: in place of the body's surface, surface: a second one over it, own: the body's own in blue. All names come from the game's own files (list-game-files.ps1, 2026-12-31).
+# One that a body can't wear is left out while the game runs, its number too.
+$looks = @'
+skin|FX/FX_Leo/Materials/MI_IceDanseuse|Ice dancer
+skin|Characters/Enemies/MonocoMountain/Stalact/MI_IceStalact_Part1_1|Stalact
+skin|Characters/Enemies/MonocoMountain/Golem/MI_Ice_Gargant1|Gargant
+skin|FX/FX_Leo/Materials/M_IceMonocoEnemies|Mountain enemies
+skin|FX/FX_Leo/Materials/M_IceBraseleurIce|Braseleur
+skin|FX/FX_Leo/Materials/MI_Ice_Eveque_Alpha|Ice Eveque
+skin|Materials/Snow/MI_IceFrozenBlue|Blue ice
+surface|FX/FX_Leo/Materials/M_IceBlock_Inst|Ice block over the body
+surface|FX/FX_Leo/Materials/M_Ice_FX_Inst1|Ice over the body
+surface|FX/FX_Leo/FX/Lune/Frozen_Chain/Materials/M_Ice_Leftover_Inst|Lune's ice over the body
+surface|Materials/Snow/MI_SnowStalaTransparent_TwoSided|Clear ice over the body
+surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Mime glow in blue|0.16,0.5,1
+surface|FX/FX_Leo/Materials/M_FresnelRefraction|Glass over the body|0.16,0.5,1
+surface|FX/FX_Leo/Materials/M_OverlayVoid_Inst|Void glow in blue|0.16,0.5,1
+own||Own body in blue|0.16,0.5,1
+effect|FX/Buff/P_Buff_Freeze|The game's freeze effect
+effect|FX/FX_Leo/FX/ElementalFX/ICE/FX_Freeze|Freeze at the feet||||feet
+effect|FX/FX_Leo/FX/Enemies/MonocosMountain/FX_MonocosIceSK|Cold mist from the body
+effect|FX/FX_Leo/FX/ElementalFX/Ice/FX_PermeateIce|Ice sparks
+effect|FX/FX_Leo/FX/Generic/Systems/FX_IceBlockExplosion|Ice block bursting
+piece|InfinityBladeEffects/Effects/FX_Meshes/ICE/SM_IceShard_02|Shards
+piece|FX/Packs/Luos4elements2/StaticMeshes/SM_4E_IceShards_01;FX/FX_Leo/Materials/M_IceBlock_Inst|Clear shards
+piece|Meshes/MonocosMountain/IceConcave/SM_IceConcave_001|Mountain ice
+own||Blue body, mist and shards|0.16,0.5,1
++effect|FX/FX_Leo/FX/Enemies/MonocosMountain/FX_MonocosIceSK
++piece|InfinityBladeEffects/Effects/FX_Meshes/ICE/SM_IceShard_02
+'@
+function Write-Looks($path) {
+    $full = { param($m) $p = $m.Value; "/Game/$p.$(($p -split '/')[-1])" }
+    $lines = $looks -split "\r?\n" | Where-Object { $_ } | ForEach-Object { $f = $_ -split "\|"; $f[1] = [regex]::Replace($f[1], "[^;]+", $full); $f -join "|" }
+    [IO.File]::WriteAllLines($path, [string[]]$lines)   # no BOM
+}
+
 $party = @("Frey", "Lune", "Maelle", "Sciel")
 $pictos = @{ Frey = @("rewardingmark", "healingparry"); Lune = @("healingmark", "sosshell"); Maelle = @("teamwork", "burningmark"); Sciel = @("cleansingtint", "weakeningmark") }
 function New-Scenario($stage) {
@@ -104,7 +141,7 @@ function New-Scenario($stage) {
         $sc.encounter = "SM_Portier*1"; $sc.action_delay_s = 6
         $sc.actions = @((Skill "Lune" "IceGust")) * 6
         $sc.prep = @{ Lune = @(@{}, @{ freeze = @("E0", "H0", "H1", "H2") }, @{}, @{ statuses = @(, @{ unit = "E0"; buff = "Freeze"; stacks = 1; turns = 3 }) }) }
-        $sc.done = @{ Lune = 5 }; $sc.max_turns = 16; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3", "-e33icelook=1")
+        $sc.done = @{ Lune = 5 }; $sc.max_turns = 16; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3", "-e33icelooks=$(Join-Path $dir "looks.txt")")
         return $sc
     }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.actions = $acts
@@ -177,9 +214,9 @@ function Show-Look($ev) {
     $head = @(& $ev '"ev":"frost_portrait"'); Say ($head.Count) "icons at a portrait: $($head.Count) ($(@($head | Select-Object -First 3 | ForEach-Object { $_.data.text }) -join ', '))"
     $on = @(& $ev '"ev":"frozen_look"' | Where-Object { $_.data.on }); Say ($on.Count -ge 2 -and -not @($on | Where-Object { -not $_.data.still }).Count) "frozen bodies: $($on.Count) ($(@($on | ForEach-Object { "$($_.data.who), $($_.data.meshes) parts" }) -join '; '))"
     $still = @(& $ev '"ev":"frozen_still"'); Say (@($still | Where-Object { $_.data.still }).Count) "stood still: $(@($still | Where-Object { $_.data.still }).Count) times, moved for a hit or a parry: $(@($still | Where-Object { -not $_.data.still }).Count) times"
-    foreach ($a in @(& $ev '"ev":"ice_assets"')) { Write-Host "      $($a.data.class): $($a.data.all) in the game, $($a.data.icy) with ice in the name" }
-    $shown = @(& $ev '"ev":"ice_show"' | Where-Object { -not $_.data.over }); Say ($shown.Count) "icy looks shown: $($shown.Count)"
-    foreach ($x in $shown) { Write-Host "      $($x.data.number) at $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')): $($x.data.kind) $($x.data.name)" }
+    $shown = @(& $ev '"ev":"ice_show"' | Where-Object { -not $_.data.over }); $seen = @($shown | Where-Object { $_.data.bodies }); Say ($seen.Count) "icy looks shown: $($seen.Count) of $($shown.Count)"
+    Say (@(& $ev '"ev":"ice_show"' | Where-Object { $_.data.over }).Count) "the whole list was gone through"
+    foreach ($x in $shown) { Write-Host "      $($x.data.number) at $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')) $($x.data.words): $(if ($x.data.bodies) { "on $($x.data.bodies)" } else { 'NOT shown' }) $($x.data.bad)" }
 }
 
 Stop-Peer
@@ -200,6 +237,7 @@ try {
         if ($stage -eq "client" -and -not (Test-Path $rec)) { Write-Host "Fight 'client' skipped: no recording from the first one."; continue }
         Stop-Peer
         $scenario = Join-Path $dir "scenario.json"
+        if ($stage -eq "look") { Write-Looks (Join-Path $dir "looks.txt") }
         Save-Json $scenario (New-Scenario $stage)
         $limit = $(if ($stage -eq "play") { $PlaySec } else { 1200 })
         $peerArgs = $null
