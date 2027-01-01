@@ -76,7 +76,7 @@ try {
     Check (-not (Get-Process "fakepeer" -ErrorAction SilentlyContinue)) "no stand-in is left"
     $out = Run-It "watch"
     Write-Host $out
-    Check ($out.TrimEnd().EndsWith("True") -and $out -match "starts 1 time" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 10) "the launch that matters first, alone"
+    Check ($out.TrimEnd().EndsWith("True") -and $out -match "starts 1 time" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 11) "the launch that matters first, alone"
     $env:SIM_BAD = "1"
     $out = Run-It
     Write-Host $out
