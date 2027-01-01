@@ -1,4 +1,4 @@
-# Talks that go into a fight, for two (D57), on one PC, nothing to press (about 20 minutes, four launches):
+# Talks that go into a fight, for two (D57), on one PC, nothing to press (about 5 minutes for each launch):
 #   powershell -ExecutionPolicy Bypass -File talk-fight-test.ps1 -Build "...\build-NN" -Tools "...\tools"
 # A stand-in (fakepeer.exe) is the other player in Lumiere, from the save that this PC's log folder kept of the evening of 2026-12-31:
 #   play    the game hosts, has Gustave, leads the flower talk (with the game's auto-play for a while) and the one with Maelle, and fights the duel. The stand-in watches.
@@ -218,12 +218,13 @@ try {
     $was = Get-Files (Join-Path $safe "saves")
     $good = $true
     New-Item -ItemType Directory -Force (Join-Path $Saves "e33coop-test") | Out-Null
-    Write-Host "The game starts four times and plays by itself. Hands off for about 20 minutes."
-    $runs = @(
+    
+    $runs = @(@(
         @{ name = "play"; text = "You have Gustave, she watches" }
         @{ name = "watch"; text = "She has Gustave, you watch (the evening that broke)"; watches = $true }
         @{ name = "join"; text = "You join her game and watch"; watches = $true; client = $true }
-        @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" }) | Where-Object { $Stages.Split(",") -contains $_.name }
+        @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" }) | Where-Object { $Stages.Split(",") -contains $_.name })
+    Write-Host "The game starts $(@($runs).Count) time(s) and plays by itself. Hands off for about $(@($runs).Count * 5) minutes."
     foreach ($r in $runs) {
         Write-Host "$($r.text):"
         try { Start-One $r } catch { Say $false "this launch stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
