@@ -245,8 +245,71 @@ proto::Defense defense_of(const std::string& d, bool jumpable)
 //   do: "stand" ("at":[x,y,z],"level":".."), "scene" ("sequence","zone","action"), "narrative"/"narrative_over", "line"/"question" ("n"), "choose" ("index"),
 //   "pause"/"resume" (reads a card in the fight)
 // "talk_along": {"line_s":0.3,"question_s":4}: sees each line and question of the game that much later, as a player who only watches.
+// The stand-in in cutscenes that lead into each other (D60). "scene_along": {"list":[sequence,..],"skip_s":6,"ahead":true}: it is in the same cutscene as the game
+// 0.4 s later, and wants to skip it skip_s after that (without it: never). "ahead": once both want to skip, it is in the next one of the list at once, 0.1 s before
+// the game, and never says that the one before is over, just as the second PC on 2026-12-31. "do":"go" ("sequence","action") begins one by itself.
+struct SceneAlong {
+    json::Value cfg;
+    std::string cur, theirs, next_key;
+    double at = 0, next_at = -1, their_s = 0, next_pos = 0, over_at = -1;
+    bool active = false, asked = false, game_asked = false;
+    int count = 0;
+    uint32_t seq = 5000;
+
+    bool on() const { return cfg.is_object(); }
+    std::string after(const std::string& key) const
+    {
+        const json::Value& l = cfg["list"];
+        for (size_t i = 0; l.is_array() && i + 1 < l.size(); ++i) if (l[i].as_string("") == key) return l[i + 1].as_string("");
+        return "";
+    }
+    bool behind_me(const std::string& key) const { for (std::string k = key; !(k = after(k)).empty();) if (k == cur) return true; return false; }
+    void look(const proto::Message& m, uint8_t me, double now)
+    {
+        if (!on()) return;
+        if (auto* r = std::get_if<proto::Reached>(&m); r && r->player != me && r->what == proto::ReachedWhat::Scene) {
+            theirs = r->scene; their_s = 0; over_at = -1;
+            if (theirs != cur && !behind_me(theirs)) { next_key = theirs; next_at = now + 0.4; }
+        } else if (auto* p = std::get_if<proto::ScenePos>(&m); p && p->player != me) { theirs = p->scene; their_s = p->t_ms / 1000.0; }
+        else if (auto* k = std::get_if<proto::SceneSkip>(&m); k && k->player != me && k->scene == cur) game_asked = true;
+        else if (auto* n = std::get_if<proto::NarrativeState>(&m); n && n->player != me && !n->active && theirs == cur && !cur.empty()) over_at = now + 0.5;
+    }
+    template <class Send>
+    void go(const std::string& key, uint8_t me, double now, JsonLog& log, Send&& send)
+    {
+        cur = key; at = now; asked = game_asked = false; over_at = next_at = -1; ++count;
+        if (!active) { active = true; send(proto::NarrativeState{me, proto::NarrativeKind::Cinematic, true, ++seq}, true); }
+        send(proto::Reached{me, proto::ReachedWhat::Scene, 0, key}, true);
+        log.write("along_scene", JsonObj().add("scene", key).add("game_is_in", theirs));
+    }
+    // true: all its scenes are over now.
+    template <class Send>
+    bool tick(uint8_t me, double now, JsonLog& log, Send&& send)
+    {
+        if (!on()) return false;
+        if (next_at >= 0 && now >= next_at) go(next_key, me, now, log, send);
+        if (cur.empty()) return false;
+        if (now >= next_pos) { next_pos = now + 0.25; send(proto::ScenePos{me, false, static_cast<uint32_t>((theirs == cur ? their_s : 0) * 1000), cur}, false); }
+        const double skip = cfg["skip_s"].as_number(-1);
+        if (skip >= 0 && !asked && theirs == cur && now - at >= skip) { asked = true; send(proto::SceneSkip{me, ++seq, cur}, true); }
+        if (asked && game_asked) {
+            const std::string n = after(cur);
+            log.write("along_skipped", JsonObj().add("scene", cur).add("next", n));
+            if (cfg["ahead"].as_bool(false) && !n.empty()) { go(n, me, now, log, send); return false; }
+            asked = game_asked = false; over_at = now + 1.0;
+        }
+        if (over_at < 0 && theirs != cur && now - at > 90) over_at = now;   // the game never came
+        if (over_at < 0 || now < over_at || next_at >= 0) return false;
+        log.write("along_over", JsonObj().add("scene", cur));
+        cur.clear(); over_at = -1; active = false;
+        send(proto::NarrativeState{me, proto::NarrativeKind::Cinematic, false, ++seq}, true);
+        return true;
+    }
+};
+
 struct TalkSteps {
     json::Value steps, along;
+    SceneAlong scenes{};
     size_t at = 0;
     double from = -1, next_stand = 0;
     uint32_t seq = 1000, state_seq = 0;
@@ -258,6 +321,7 @@ struct TalkSteps {
     void saw(const std::string& what, double now) { seen.emplace(what, now); }
     void look(const proto::Message& m, uint8_t me, double now, JsonLog& log)
     {
+        scenes.look(m, me, now);
         if (auto* r = std::get_if<proto::Reached>(&m); r && r->player != me && r->what != proto::ReachedWhat::Scene) {
             const bool line = r->what == proto::ReachedWhat::Line;
             if (r->scene != scene && along.is_object()) scene = r->scene;
@@ -284,6 +348,7 @@ struct TalkSteps {
             later.erase(later.begin() + static_cast<std::ptrdiff_t>(i));
         }
         if (joined < 0) return;
+        if (scenes.tick(me, now, log, send)) { seen.erase("scenes_over"); saw("scenes_over", now); }
         seen.emplace("joined", joined);
         if (from < 0) from = joined;
         if (place && now >= next_stand) {
@@ -309,6 +374,12 @@ struct TalkSteps {
             place->pilot = me; place->chr = "Frey"; place->level = st["level"].as_string(place->level); place->move = 1;
             place->x = st["at"][0].as_number(0); place->y = st["at"][1].as_number(0); place->z = st["at"][2].as_number(0);
             place->vx = place->vy = place->vz = 0;
+        } else if (what == "go") {
+            proto::SceneStart s;
+            s.player = me; s.seq = ++seq; s.kind = proto::NarrativeKind::Cinematic; s.cause = proto::SceneCause::Action; s.scene = "None";
+            s.sequence = st["sequence"].as_string(""); s.action = st["action"].as_string("");
+            send(s, true);
+            scenes.go(s.sequence, me, now, log, send);
         } else if (what == "scene") {
             seen.erase("talk"); seen.erase("talk_over"); seen.erase("fight_over");
             for (auto it = seen.begin(); it != seen.end();) it = it->first.starts_with("line ") || it->first.starts_with("question ") || it->first.starts_with("turn ") ? seen.erase(it) : std::next(it);
@@ -522,7 +593,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     //   "reading": {"from_turn": 5, "s": 20, "share": true}   au premier tour ennemi à partir de from_turn, le joueur lit une carte
     //                                       de tutoriel s secondes : plus aucune réponse pendant ce temps (envoyées ensuite) ;
     //                                       share : sa pause est annoncée (PauseState), comme le mod avec -e33tutorialpause=1.
-    TalkSteps talk{script["steps"], script["talk_along"]};
+    TalkSteps talk{script["steps"], script["talk_along"], {script["scene_along"]}};
     const json::Value& reading = script["reading"];
     double read_until = -1;   // -1 : pas encore lue
     const bool no_ready = script["no_ready"].as_bool(false);

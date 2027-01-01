@@ -14,6 +14,25 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 $stage = $sc.name -replace "talkfight_", ""
+if ($stage -in "chain", "lost", "whole") {
+    $paths = @($sc.explore | Where-Object { $_.do -eq "game_action" }); $plays = @($sc.explore | Where-Object { $_.do -eq "scenes" })
+    if ($paths.Count -ne $(if ($stage -eq "lost") { 0 } else { 3 }) -or $plays.Count -lt 1 -or [bool]$plays[0].skip_s -eq ($stage -eq "whole") -or ($sc.explore | ForEach-Object { $_.do })[-1] -ne "end") { throw "scenario $stage" }
+    $l = New-Object Collections.ArrayList
+    function S($ts, $ev, $data) { [void]$l.Add((@{ ts = $ts; ev = $ev; turn = -1; data = $data } | ConvertTo-Json -Compress -Depth 5)) }
+    S 1 "tr_step" @{ do = "wait_join" }
+    $list = "MCS_MyFlower_P2", "MCS_TheGommage_P1", "MCS_TheGommageP2_PreRender", "MCS_TheExpeditionFestival", "MCS_TheDeparture_V2_Prerender", "MCS_TheEndOfExpedition33"
+    $folder = @{ MCS_TheGommage_P1 = "Lumiere/Act01/TheGommage"; MCS_TheGommageP2_PreRender = "Lumiere/Act01/TheGommage"; MCS_TheExpeditionFestival = "Lumiere/Act01/ExpeditionFestival" }
+    if ($stage -eq "lost") { $list = $list[1..3]; S 9 "coop_scene_action" @{ how = "ran" } }
+    $t = 10
+    foreach ($n in $list) {
+        if ($env:SIM_BAD -eq "1" -and $n -eq "MCS_TheGommageP2_PreRender") { 1..280 | ForEach-Object { S ($t + $_) "tr_scenes" @{ stands_still = $true; on = $false } }; S ($t + 281) "coop_barrier_release" @{ waited_s = 280 }; break }   # that evening
+        S $t "coop_scene_here" @{ scene = "/Game/Cinematics/$($folder[$n])/$n.$n" }; S ($t + 1) "tr_scenes" @{ stands_still = $false; on = $true }; if ($stage -ne "whole") { S ($t + 8) "tr_scene_skip" @{} }; S ($t + 9) "coop_sequence_finished" @{}; $t += 10 }
+    if ($stage -eq "lost") { S 90 "tr_stays_free" @{ s = 45; stood_still_s = 0 } }
+    [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
+    Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"explore end"}'
+    Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "8", "127.0.0.1" -WindowStyle Hidden
+    exit
+}
 $client = $stage -eq "join"; $watches = $client -or $stage -in "watch", "duel", "victory"
 $do = @($sc.explore | ForEach-Object { $_.do })
 if ($client -and -not (Test-Path (Join-Path $env:SIM_SAVES "..\closed-once"))) {   # as in the test of build 183: a launch that closes itself before the mod is loaded
@@ -56,6 +75,7 @@ class P {
             File.WriteAllText(Arg(a, "--record"), "{\"type\": \"TurnStart\"}\n{\"type\": \"BuildOffer\"}\n{\"type\": \"Tu");
             File.WriteAllText(Arg(a, "--save-out"), "GVAS");
             string o = "";
+            if (s.Contains("scene_along")) { if (!s.Contains("MCS_TheExpeditionFestival")) return; File.WriteAllText(log, ""); System.Threading.Thread.Sleep(60000); return; }
             if (s.Contains("\"steps\"")) {
                 int lines = s.Split(new string[] { "\"line\"" }, StringSplitOptions.None).Length - 1;
                 if (lines < 13) return;   // 14 pages as in the first launch (10 without it), and three times "no more lines"
@@ -92,7 +112,13 @@ try {
     $out = Run-It "join,play2"
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "with the recording of \d+" -and $out -match "the same turns as the leader") "the last two alone, with the recording of the run before"
+    $out = Run-It "chain,lost,whole"
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "about 36 minutes" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 34) "the cutscenes: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count) looks"
     $env:SIM_BAD = "1"
+    $out = Run-It "chain"
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("False") -and $out -match "BAD the wait after a scene" -and $out -match "BAD the game stood still") "the black picture of 2026-12-31 ends with False"
     $out = Run-It
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("False") -and ([regex]::Matches($out, "(?m)^\s+BAD ")).Count -ge 10 -and $out -match "straight into the duel") "the evening that broke ends with False"

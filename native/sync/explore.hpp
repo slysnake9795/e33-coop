@@ -54,6 +54,9 @@ bool shared();                // exploration partagée (hôte : un client entré
 void request_pilot();         // demande la main (touche F8, test runner)
 bool choice_pending();        // question de dialogue posée ici, sans réponse
 bool sequence_playing();
+std::string scene_key_here();         // the cutscene that began here last
+std::string run_game_action(const std::string& path);   // tests: "ran", or why not
+bool between_two_scenes();
 struct SceneLook { double at = -1; bool waits = false; };
 SceneLook scene_look();   // where the cutscene is (s, -1: none), and whether it stands still for another player      // séquence de cinématique en cours (OnSequenceStarted … OnSequenceFinished)
 double last_event_age();     // secondes depuis le dernier événement d'exploration (interaction, choix, transition, combat, narration)

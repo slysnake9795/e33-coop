@@ -31,6 +31,7 @@
 #include "../common/cmdline.hpp"
 #include "../common/jsonlog.hpp"
 #include "../common/prof.hpp"
+#include "../common/scene_wait.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/hookbus.hpp"
 #include "../hooks/reflect.hpp"
@@ -63,14 +64,10 @@ constexpr double kPollPeriod = 0.2;                                 // dialogues
 
 constexpr double kTeleportDistance = 800;                           // écart au-delà duquel le suiveur est téléporté
 
-constexpr double kBarrierTimeout = 600;   // les cinématiques durent jusqu'à ~5 min (intro de Renoir : 295 s)
+constexpr double kOpeningMax = 600;   // s: the end of the opening of a new game, for a PC that is still loading or in it (D49)
 
 constexpr double kIntroMax = 900;         // nouvelle partie : intro comptée comme cinématique au plus 15 min (filet si sa fin n'est pas vue)
 
-// Cinématique ou dialogue commencé chez un autre joueur, pas ici : délai avant la pause de la barrière, pour que le
-// suiveur atteigne le déclencheur et commence la même scène (sinon il reste figé en dehors, ne la déclenche qu'après
-// la fin chez l'autre, et c'est l'autre qui attend ensuite : scènes « en décalé », essai à deux PC du 2026-10-22).
-constexpr double kBarrierGrace = 6.0;
 
 // InGame : client accepté sans « rejoindre » (tests de combat) : il participe d'emblée, sans instantané.
 enum class JoinState { None, Pending, Waiting, Sent, Joined, InGame };
@@ -164,13 +161,13 @@ struct S {
     std::map<uint8_t, double> remote_narr_since;  // début de la narration en cours de chaque autre joueur
     std::map<uint8_t, double> remote_narr_end;    // fin de la dernière narration de chaque autre joueur
     double local_narr_end = -1;                   // fin de la dernière narration d'ici
-    bool barrier_paused = false;
-    double barrier_since = -1;
     bool local_pause = false;                     // menu pause, ou carte de tutoriel en combat : arrête aussi les autres
     bool share_tutorial = true;                   // -e33tutorialpause=0 : carte de tutoriel non partagée (ancien comportement)
     bool tutorial_open = false;
     double tutorial_since = -1, tutorial_world = -1, tutorial_next = 0, tutorial_scan_ms = 0;
     std::map<uint8_t, bool> remote_pause;
+    std::map<uint8_t, int> remote_reads;          // pauses in this fight that each other player ended: cards they have read
+    int cards_here = 0;                           // cards that came up here in this fight
     bool remote_paused_game = false;
     // Nouvelle partie ensemble : intro (vidéo d'ouverture) en cours ici, comptée comme une cinématique pour la barrière
     bool intro = false;
@@ -189,6 +186,10 @@ struct S {
     struct ScenePlace { proto::ScenePos p; double at = 0; };
     std::map<uint8_t, ScenePlace> scene_place;    // how far each other player's cutscene is
     std::map<uint8_t, double> coming_at;          // last time each other player was on the way (loading, in a scene, in a menu)
+    scenes::Book book;                            // which scene or talk everybody is in, and which ones began here
+    scenes::EndWait end_wait;
+    scenes::CatchUp catch_up;
+    std::map<uint8_t, proto::SceneStart> start_of; // how the last scene of each other player began there
     std::map<uint8_t, proto::Reached> at_question; // the last question each other player got to, in their current talk
     std::map<uint8_t, proto::Reached> at_line;    // the same for lines
     int lines = 0;                                // lines of the current talk so far, here
@@ -389,7 +390,8 @@ struct SceneSync {
     std::string action; double action_at = -1;
     std::string touched; double touched_at = -1;  // what this player pressed the key at, published or not
     std::string cine_key;                         // the last cutscene asked for here
-    std::string cine_action;                      // action de jeu qui a appelé TriggerCinematic (pile d'appels)
+    std::string cine_action;                      // the asset of the game action that asked for it: the same on every PC
+    std::string talk;                             // scene_name of the last talk here, also once its cutscene has begun
     UObject* zone_in_call = nullptr;              // zone dans TryExecuteGameActionOnOverlap (pré -> post)
     uint32_t seq = 0;
     // Dernière cinématique commencée ici
@@ -397,6 +399,7 @@ struct SceneSync {
     // Suiveur : scène du pilote à déclencher ici
     std::optional<proto::SceneStart> pending; double pending_at = -1;
     std::optional<proto::SceneStart> contested; double contested_at = -1;   // client: the host's scene, came while this player had taken the lead
+    std::string apart_key;                        // that talk of the leader: it isn't started here afterwards
     bool apart = false;                           // in another talk than the leader (both started one at once): one's own answers count here
     double scene_rx_at = -1;                      // dernier SceneStart reçu (mesure du retard)
     std::string acted_scene; double acted_at = -1; int acted_method = 0; bool acted_checked = true;
@@ -442,6 +445,9 @@ void line_began();
 void lines_over();
 bool lines_led();
 void together_tick();
+bool between_scenes();
+std::string call_game_action(const std::string& path);
+void scene_wait_tick(bool narr, bool battle);
 std::vector<UObject*> choice_options();
 std::string hex64(uint64_t h);
 void follow_stats_flush(bool force);

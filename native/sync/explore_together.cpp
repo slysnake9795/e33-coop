@@ -8,15 +8,24 @@
 //  - Questions in a talk: the leader's answer waits
 //    until everybody sees the question. A fight that the answer starts then starts on both PCs at once.
 #include "explore_internal.hpp"
+#include "victory.hpp"
 
 namespace e33::explore::detail {
 
 namespace {
 
+// Nothing that would be in the way of a scene that is started here.
+bool free_to_start()
+{
+    if (!world_ready() || game::pause_menu_visible() || sc.pending || s.pending_map || !s.interactions.empty() || s.now - sc.acted_at < 4.0) return false;
+    return is_pilot() || !s.last_pilot || s.last_pilot->level == game::current_level();
+}
+
 // Never stuck: somebody who leaves or whose connection is lost is no longer waited for at once (on_peer_left, on_session_end), and these are the limits.
-constexpr double kSceneMax = 300.0, kQuestionMax = 90.0;
+constexpr double kOpeningStartMax = 300.0, kStartMax = 45.0;   // at the first picture, which can be a black one
+constexpr double kAheadMax = 300.0, kQuestionMax = 90.0;
 constexpr double kSilent = 15.0;  // in the opening, but not heard from at any cutscene
-constexpr double kComes = 10.0;   // somebody who has done nothing that keeps them for that long, and still isn't there, doesn't come
+constexpr double kComes = 15.0;   // somebody who has done nothing that keeps them for that long, and still isn't there, doesn't come
 
 // The cutscene on this PC stands still, with the whole game, for a reason that ends. Seen to work in the opening (build 154, one PC). Where a sequence goes
 // on all the same, it is stopped itself.
@@ -26,11 +35,12 @@ struct Still {
     bool checked = false;
     std::map<UObject*, double> was{};
     std::vector<UObject*> stopped{};
+    std::vector<UObject*> films{};   // a scene that is a finished film runs in the game's media player, which doesn't know of the pause
 
     bool on() const { return pause_held(reason); }
     void hold()
     {
-        if (!on()) { hold_pause(reason, true); at = s.now; checked = false; was = game::playing_sequences(); return; }
+        if (!on()) { hold_pause(reason, true); at = s.now; checked = false; was = game::playing_sequences(); films_stop(); return; }
         if (checked || s.now - at < 1.0) return;
         checked = true;
         double moved = 0;
@@ -47,10 +57,26 @@ struct Still {
     {
         if (!on()) return;
         hold_pause(reason, false);
+        if (!films.empty())
+            for (UObject* p : game::actor_instances(STR("MediaPlayer")))
+                if (std::find(films.begin(), films.end(), p) != films.end()) call(p, STR("Play"));
+        films.clear();
         if (!stopped.empty())
             for (UObject* p : game::actor_instances(STR("LevelSequencePlayer")))   // only those that still exist
                 if (std::find(stopped.begin(), stopped.end(), p) != stopped.end()) call(p, STR("Play"));
         stopped.clear();
+    }
+    void films_stop()   // once for each wait, not over and over
+    {
+        films.clear();
+        if (!s.sequence_playing) return;
+        for (UObject* p : game::actor_instances(STR("MediaPlayer"))) {
+            ue::Call c(p, STR("IsPlaying"));
+            if (!c || !c.invoke() || !c.out_bool(STR("ReturnValue"))) continue;
+            call(p, STR("Pause"));
+            films.push_back(p);
+        }
+        if (!films.empty()) log().write("coop_scene_film", JsonObj().add("why", reason).add("stopped", static_cast<int64_t>(films.size())));
     }
     static void call(UObject* player, const wchar_t* fn) { if (ue::Call c(player, fn); c) c.invoke(); }
 };
@@ -101,7 +127,7 @@ void scene_gate_tick()
     if (s.gate_scene.empty()) return;
     const auto who = missing_at_scene();
     const double t = s.now - s.gate_since;
-    const bool want = !who.empty() && t < kSceneMax && sc.skip_at < 0;
+    const bool want = !who.empty() && t < (s.intro ? kOpeningStartMax : kStartMax) && sc.skip_at < 0;
     if (want) {
         ui::set_status_text("wait_scene", "waiting_players", presence::wait_text(who, s.now, s.net.name_of));
         if (!g_start.on()) {
@@ -159,7 +185,9 @@ void place_tick()
     if (std::fabs(ahead) > worst + 0.5) { worst = ahead; bump_max("scene_ahead_ms_max", sc.ahead_max_ms, static_cast<int>(ahead * 1000)); }
     const bool held = g_ahead.on();
     if (!held) held_since = s.now;
-    const bool want = ahead > (held ? kLevel : kAhead) && s.now - held_since < kSceneMax;
+    static std::string given_up;   // the scene that somebody didn't come along in
+    if (held && s.now - held_since >= kAheadMax) given_up = sc.cine_key;
+    const bool want = ahead > (held ? kLevel : kAhead) && given_up != sc.cine_key;
     if (want) {
         const bool asked = sc.skip_others.count(who) && sc.skip_others[who] == sc.cine_key;   // skip_tick says so
         if (asked) ui::clear_status("ahead"); else ui::set_status("ahead", stopped ? "scene_paused_by" : "wait_generic", {s.net.name_of(who)});
@@ -245,7 +273,7 @@ std::vector<uint8_t> missing_at_question()
     std::vector<uint8_t> out;
     for (uint8_t p : known_players()) {
         const auto q = s.at_question.find(p);
-        if (q != s.at_question.end() && (q->second.n == 255 || (q->second.scene == scene_name(sc.local_scene) && q->second.n >= s.questions))) continue;
+        if (q != s.at_question.end() && (q->second.n == 255 || (q->second.scene == sc.talk && q->second.n >= s.questions))) continue;
         if (coming(p, s.question_since)) out.push_back(p);
     }
     return out;
@@ -336,7 +364,7 @@ void question_asked()
     if (!s.active || s.ended || !sharing() || game::in_battle()) return;
     s.questions = std::min(s.questions + 1, 254);
     s.question_since = s.now;
-    if (!sc.apart) tell(proto::Reached{s.me, proto::ReachedWhat::Question, static_cast<uint8_t>(s.questions), scene_name(sc.local_scene)});
+    if (!sc.apart) tell(proto::Reached{s.me, proto::ReachedWhat::Question, static_cast<uint8_t>(s.questions), sc.talk});
 }
 
 // In another talk than the leader's: their answer doesn't wait for this player.
@@ -351,6 +379,8 @@ void on_reached(const proto::Reached& r)
         if (r.what != proto::ReachedWhat::Scene) s.talk_on = {r.player, s.now};
         else if (std::find(s.scenes_seen.begin(), s.scenes_seen.end(), r.scene) == s.scenes_seen.end()) s.scene_on = {r.player, s.now};
     }
+    if (r.n != 255 && r.what == proto::ReachedWhat::Scene) s.book.there(r.player, r.scene, false, s.now);
+    if (r.n != 255 && r.what == proto::ReachedWhat::Line && !game::in_battle()) s.book.there(r.player, r.scene, true, s.now, r.n == 1);
     if (r.what == proto::ReachedWhat::Scene) { s.at_scene[r.player] = r; s.last_scene[r.player] = r.scene; }
     else if (r.what == proto::ReachedWhat::Line) s.at_line[r.player] = r;
     else s.at_question[r.player] = r;
@@ -361,7 +391,8 @@ void on_reached(const proto::Reached& r)
 // whose lines ran on by themselves (two-PC session of 2026-12-31). n = 255: no more lines for now, the talk is over or its fight begins.
 namespace {
 
-constexpr double kLineMax = 30.0;   // s that somebody who is ahead waits for the leader's next line
+constexpr double kLineMax = 240.0;  // s that somebody who is ahead waits for the leader's next line. With 30 s the lines ran on in jerks, and one player was
+                                    // through a talk 21 s before the other (session of 2026-12-31: the leader took 225 s for one line)
 Still g_line{"line_ahead"};
 int g_tries = 0, g_tried_line = -1;  // presses for the same line
 constexpr int kTries = 25;
@@ -369,7 +400,7 @@ constexpr int kTries = 25;
 const proto::Reached* leaders_line()
 {
     const auto it = s.at_line.find(s.pilot);
-    return it != s.at_line.end() && it->second.n > 0 && it->second.scene == scene_name(sc.local_scene) ? &it->second : nullptr;
+    return it != s.at_line.end() && it->second.n > 0 && it->second.scene == sc.talk ? &it->second : nullptr;
 }
 
 // The fight of this talk has begun here: the lines after it are told anew.
@@ -418,20 +449,121 @@ void line_began()
     s.lines = std::min(s.lines + 1, 254);
     s.line_at = s.now;
     log().write("coop_line", JsonObj().add("n", s.lines).add("leads", is_pilot()));
-    if (!sc.apart) tell(proto::Reached{s.me, proto::ReachedWhat::Line, static_cast<uint8_t>(s.lines), scene_name(sc.local_scene)});
+    if (!sc.apart) tell(proto::Reached{s.me, proto::ReachedWhat::Line, static_cast<uint8_t>(s.lines), sc.talk});
 }
 
 void lines_over()
 {
     if (!s.active || s.ended || !sharing() || sc.apart || s.lines == 0) return;
-    tell(proto::Reached{s.me, proto::ReachedWhat::Line, 255, scene_name(sc.local_scene)});
+    tell(proto::Reached{s.me, proto::ReachedWhat::Line, 255, sc.talk});
 }
 
 // Does that player see a question of this talk that isn't here yet? (They wait for this one: the reminder says so.)
 bool ahead_at_question(uint8_t player)
 {
     const auto q = s.at_question.find(player);
-    return player == s.pilot && q != s.at_question.end() && q->second.n != 255 && q->second.scene == scene_name(sc.local_scene) && q->second.n > s.questions;
+    return player == s.pilot && q != s.at_question.end() && q->second.n != 255 && q->second.scene == sc.talk && q->second.n > s.questions;
+}
+
+// The game is on its way from one scene to the next, usually behind a black picture: it isn't stopped there.
+bool between_scenes()
+{
+    UObject* cs = ue::get_object(game::controller(), STR("BP_CinematicSystem"));
+    return ue::get_bool(cs, STR("IsInTransition")) || ue::get_bool(cs, STR("IsSkippingCinematic"));
+}
+
+// Starts a game action of the game's files by its path, which is the same on every PC. "ran", or why not.
+std::string call_game_action(const std::string& path)
+{
+    if (path.empty()) return "no action";
+    UObject* action = ue::find_object(ue::from_utf8(path).c_str());
+    if (!action && path.find(":PersistentLevel.") == std::string::npos) {   // not loaded here yet: its file first
+        game::load_asset(ue::from_utf8(path.substr(0, path.find(':'))).c_str());
+        action = ue::find_object(ue::from_utf8(path).c_str());
+    }
+    if (!action) return "not found";
+    ue::Call ex(ue::get_object(game::controller(), STR("BP_GameActionExecutorComponent")), STR("ExecuteGameAction"));
+    if (!ex) return "no executor";
+    s.replaying = true;
+    const bool ok = ex.set_object(STR("GameAction"), action).invoke();
+    s.replaying = false;
+    return ok ? "ran" : "failed";
+}
+
+namespace {
+
+// The scene of that player never began here, and this game didn't get there by itself: it is started.
+void start_theirs(uint8_t p, const scenes::Scene& o, int n)
+{
+    const auto it = s.start_of.find(p);
+    std::string how = "not told how";
+    const char* way = "";
+    if (it != s.start_of.end() && (o.talk ? scene_name(it->second.sequence) : scene_key(it->second.scene, it->second.sequence)) == o.key) {
+        const proto::SceneStart& m = it->second;
+        std::vector<const char*> ways;
+        // A zone that ran here already would begin with the scene before this one.
+        const bool ran = sc.zone == m.cause_path && s.now - sc.zone_at < 600 && sc.local_scene_at >= sc.zone_at;
+        if (m.cause == proto::SceneCause::Zone && !m.cause_path.empty() && !ran) ways.push_back("zone");
+        if (m.cause == proto::SceneCause::Interaction && o.talk) ways.push_back("interaction");
+        if (!m.action.empty()) ways.push_back("action");
+        how = "no other way";
+        if (n <= static_cast<int>(ways.size())) {
+            way = ways[static_cast<size_t>(n - 1)];
+            if (way == std::string_view("zone")) {
+                UObject* zone = ue::find_object(ue::from_utf8(m.cause_path).c_str());
+                s.replaying = true;
+                ue::Call c(zone, STR("TryExecuteGameActionOnOverlap"));
+                how = !zone ? "not found" : c && c.invoke() ? "ran" : "failed";
+                s.replaying = false;
+            } else if (way == std::string_view("interaction")) { s.interactions.push_back({++s.seq, m.cause_path, false}); how = "ran"; }
+            else how = call_game_action(m.action);
+        }
+    }
+    bump(how == "ran" ? "scene_catch_ups" : "scene_catch_ups_failed");
+    log().write("coop_scene_catch_up", JsonObj().add("scene", o.key).add("talk", o.talk).add("player", static_cast<int>(p)).add("try", n).add("way", way).add("how", how)
+                                           .add("after_s", s.now - o.at));
+}
+
+} // namespace
+
+// The other player is in a scene or a talk, and none is on here (D60).
+//  - They are still in the one that is through here: this game waits for them, but only once it has come to rest. Up to build 194 it stopped within 0.2 s, in
+//    the black picture between two cutscenes, and never came to the one that the other player was in already.
+//  - They are in one that never began here: this game is never stopped. It gets there by itself, or is brought there, and if nothing helps it goes on.
+void scene_wait_tick(bool narr, bool battle)
+{
+    std::vector<uint8_t> who, behind;
+    const scenes::Scene* elsewhere = nullptr;
+    uint8_t elsewhere_who = 0;
+    for (uint8_t p : narrative_players()) {
+        who.push_back(p);
+        const auto* o = s.book.of(p);
+        if (s.book.behind(p, s.local_narr_end)) behind.push_back(p);
+        else if (o && !s.book.had(*o) && !(o->talk && o->key == sc.apart_key)) { elsewhere = o; elsewhere_who = p; }
+    }
+    const bool moving = between_scenes();
+    const bool screen = victory::open() || victory::just_left();   // a stopped game couldn't leave the victory screen, and may go on with a scene after it
+    const bool opening = s.host ? joined_players() == 0 : s.want_join && s.cj != S::ClientJoin::Joined;
+    const bool free = !narr && !battle && !screen && !moving && !s.sequence_playing && !elsewhere;
+    const bool was = s.end_wait.on;
+    const bool hold = s.end_wait.tick(free, !behind.empty(), s.now, opening ? kOpeningMax : scenes::kEndMax);
+    if (hold != was) {
+        if (hold) s.pause_reasons.insert("barrier"); else s.pause_reasons.erase("barrier");
+        bump(hold ? "barrier_waits" : "barrier_releases");
+        if (!hold && battle) bump("barrier_releases_battle");
+        if (!hold) bump_max("barrier_wait_ms_max", sc.barrier_wait_max_ms, static_cast<int>((s.now - s.end_wait.since) * 1000));
+        if (!hold && s.end_wait.given_up) bump("barrier_timeouts");
+        const auto* o = behind.empty() ? nullptr : s.book.of(behind.front());
+        log().write(hold ? "coop_barrier_hold" : "coop_barrier_release", JsonObj().add("scene", o ? o->key : std::string()).add("finished_here", true)
+                         .add("waited_s", hold ? 0.0 : s.now - s.end_wait.since).add("timeout", s.end_wait.given_up).add("battle", battle).add("moving", moving));
+    }
+    const bool can = free_to_start() && !narr && !battle && !screen && !moving && !s.sequence_playing && sharing();
+    if (const int n = s.catch_up.tick(can, elsewhere, s.now)) start_theirs(elsewhere_who, *elsewhere, n);
+    static bool shown = false;
+    const bool rest = !narr && !battle && !screen && !who.empty() && (hold || (s.end_wait.calm >= 0 && s.now - s.end_wait.calm >= scenes::kSettle) || s.catch_up.tries > 0);
+    if (rest) ui::set_status_text("wait", hold ? "waiting_players" : "others_on", hold ? presence::wait_text(who, s.now, s.net.name_of) : presence::others_text(who, s.now, s.net.name_of));
+    else if (shown) ui::clear_status("wait");
+    shown = rest;
 }
 
 void together_tick()
@@ -447,6 +579,10 @@ void together_tick()
 } // namespace e33::explore::detail
 
 namespace e33::explore {
+
+std::string scene_key_here() { return detail::sc.cine_key; }
+std::string run_game_action(const std::string& path) { return detail::call_game_action(path); }
+bool between_two_scenes() { return detail::between_scenes(); }
 
 void talk_goes_to_fight() { detail::lines_over(); detail::forget_ends(); }
 

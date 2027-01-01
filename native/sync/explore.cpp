@@ -195,7 +195,9 @@ void on_session_end()
     s.ended = true;
     s.pause_reasons.clear();
     apply_pause();
-    s.barrier_paused = false;
+    s.end_wait = {};
+    s.catch_up = {};
+    s.book.forget();
     s.remote_paused_game = false;
     s.interactions.clear();
     s.choices.clear();
@@ -238,6 +240,8 @@ void on_peer_left(uint8_t player)
     s.new_game_with.erase(player);
     s.at_scene.erase(player);
     s.last_scene.erase(player);
+    s.book.over(player);
+    s.start_of.erase(player);
     s.scene_place.erase(player);
     sc.skip_others.erase(player);
     s.at_question.erase(player);
@@ -385,7 +389,8 @@ bool handle(uint8_t from, const proto::Message& m)
     }
     if (auto* ns = std::get_if<proto::NarrativeState>(&m)) {
         if (s.host) { if (ns->player != from) return true; s.net.relay(m, from, true); }
-        if (ns->active && !s.remote_narr[ns->player]) s.remote_narr_since[ns->player] = s.now;
+        if (ns->active && !s.remote_narr[ns->player]) { s.remote_narr_since[ns->player] = s.now; s.book.begins(ns->player, s.now); }
+        if (!ns->active) s.book.over(ns->player);
         if (!ns->active && s.remote_narr[ns->player]) { sc.remote_end_at[ns->player] = s.now; s.remote_narr_end[ns->player] = s.now; s.at_question.erase(ns->player); s.at_scene.erase(ns->player); s.scene_place.erase(ns->player); }
         s.remote_narr[ns->player] = ns->active;
         presence::set_narrative(ns->player, ns->active, ns->kind == proto::NarrativeKind::Cinematic, s.now);
@@ -407,7 +412,11 @@ bool handle(uint8_t from, const proto::Message& m)
     }
     if (std::get_if<proto::BarrierRelease>(&m)) return true;
     if (auto* ss = std::get_if<proto::SceneStart>(&m)) {
-        if (s.host) { if (ss->player != from || from != s.pilot) return true; s.net.relay(m, from, true); }
+        if (s.host) { if (ss->player != from) return true; s.net.relay(m, from, true); }
+        if (ss->player == s.me) return true;
+        const bool talk = ss->kind == proto::NarrativeKind::Dialogue;
+        s.start_of[ss->player] = *ss;
+        s.book.there(ss->player, talk ? scene_name(ss->sequence) : scene_key(ss->scene, ss->sequence), talk, s.now, true);
         if (ss->kind == proto::NarrativeKind::Dialogue) s.at_line.erase(ss->player);   // the same talk once more begins at its first line
         log().write("coop_scene_remote", JsonObj().add("player", static_cast<int>(ss->player)).add("scene", ss->scene).add("sequence", ss->sequence)
                                              .add("cause", static_cast<int>(ss->cause)).add("cause_path", ss->cause_path).add("action", ss->action));
@@ -426,6 +435,7 @@ bool handle(uint8_t from, const proto::Message& m)
     }
     if (auto* ps = std::get_if<proto::PauseState>(&m)) {
         if (s.host) { if (ps->player != from) return true; s.net.relay(m, from, true); }
+        if (!ps->paused && s.remote_pause[ps->player] && ps->in_battle) ++s.remote_reads[ps->player];
         s.remote_pause[ps->player] = ps->paused;
         presence::set_menu(ps->player, ps->paused, s.now);
         log().write("coop_pause_remote_state", JsonObj().add("player", static_cast<int>(ps->player)).add("paused", ps->paused).add("in_battle", ps->in_battle));

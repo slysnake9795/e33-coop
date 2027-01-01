@@ -3,7 +3,23 @@
 #include "coop.hpp"
 #include "../common/duel.hpp"
 
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
+
 namespace e33::explore {
+
+// A game action that runs is an instance with a number that each PC gives by itself. It points to the action in the game's files, which the other PC can start too.
+static std::string action_of(UObject* instance)
+{
+    using namespace RC::Unreal;
+    for (FProperty* p : TFieldRange<FProperty>(instance->GetClassPrivate(), EFieldIterationFlags::IncludeSuper)) {
+        if (!CastField<FObjectProperty>(p)) continue;
+        UObject* o = *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(instance));
+        if (!o || !ue::is_object(o) || ue::short_name(o->GetClassPrivate()).rfind("BP_GameAction_", 0) != 0) continue;
+        const std::string path = detail::object_path(o);
+        if (path.rfind("/Game/", 0) == 0) return path;
+    }
+    return "";
+}
 
 void subscribe()
 {
@@ -145,18 +161,23 @@ void subscribe()
         read_cinematic_params(ctx, f, id, seq);
         // Action de jeu qui lance cette cinématique (pile d'appels) : le suiveur l'exécute si sa zone ne lance rien.
         sc.cine_action.clear();
-        std::string frames;
+        std::string frames, assets;
+        std::vector<UObject*> seen;
         RC::Unreal::FFrame* fr = ctx.TheStack.PreviousFrame();
         for (int depth = 0; fr && depth < 8; ++depth) {
             UObject* o = fr->Object();
             const std::string cls = o ? ue::short_name(o->GetClassPrivate()) : std::string();
             if (frames.size() < 400) frames += cls + ";";
-            if (sc.cine_action.empty() && o && cls.find("GameAction") != std::string::npos && cls.find("Component") == std::string::npos)
-                sc.cine_action = object_path(o);
+            if (o && cls.rfind("BP_GameActionInstance_", 0) == 0 && std::find(seen.begin(), seen.end(), o) == seen.end()) {
+                seen.push_back(o);
+                const std::string asset = action_of(o);
+                assets += asset + ";";
+                if (sc.cine_action.empty()) sc.cine_action = asset;   // the innermost one: this cutscene alone, not those before it
+            }
             RC::Unreal::FFrame* prev = fr->PreviousFrame();
             fr = prev == fr ? nullptr : prev;
         }
-        log().write("coop_cinematic_caller", JsonObj().add("action", sc.cine_action).add("frames", frames));
+        log().write("coop_cinematic_caller", JsonObj().add("action", sc.cine_action).add("assets", assets).add("frames", frames));
         on_local_scene(proto::NarrativeKind::Cinematic, id, seq);
     });
     // Dialogue (D24) : ActivateDialogue(Dialogue) du composant de dialogue, quelle que soit sa cause (PNJ, zone, action).

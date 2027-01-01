@@ -112,6 +112,17 @@ std::string wait_text(const std::vector<uint8_t>& players, double now, const Nam
     return join(parts, " · ");
 }
 
+std::string others_text(const std::vector<uint8_t>& players, double now, const NameFn& name)
+{
+    std::vector<std::string> parts;
+    for (uint8_t p : players) {
+        const Activity a = activity(p, now);
+        const char* key = a == Activity::Cinematic ? "on_cinematic" : a == Activity::Dialogue ? "on_dialogue" : nullptr;
+        parts.push_back(key ? ui::text(key, {name ? name(p) : std::to_string(p)}) : clause(p, now, name, nullptr));
+    }
+    return join(parts, " · ");
+}
+
 std::string waited_by_text(const std::vector<uint8_t>& waiting, const NameFn& name, bool skip_hint)
 {
     if (waiting.empty()) return "";

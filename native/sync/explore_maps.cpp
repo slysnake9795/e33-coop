@@ -142,6 +142,9 @@ void mt_follow(double err, bool teleported, int started, int stopped)
 // comme une carte.
 bool is_menu_level(const std::string& level) { return level.empty() || level == "None" || level.find("MainMenu") != std::string::npos; }
 
+// A cutscene that ends in another area is on here too, or was until a moment ago: this game goes there by itself, and isn't torn out of the scene.
+static bool on_the_way(double now) { return game::playing_cinematic() || between_scenes() || (s.local_kind == proto::NarrativeKind::Cinematic && s.local_narr_end >= 0 && now - s.local_narr_end < scenes::kOwnChain); }
+
 void apply_map_change(const proto::MapChange& mc)
 {
     s.pending_map.reset();
@@ -205,7 +208,7 @@ void on_map_change(const proto::MapChange& mc)
     // Dernière position du pilote = ancienne zone : oubliée, sinon le suiveur arrivé avant lui y retournait au bout de 8 s.
     s.last_pilot.reset();
     s.level_mismatch_since = -1;
-    if (loading || game::in_battle() || !sharing() || !world_ready()) {
+    if (loading || game::in_battle() || !sharing() || !world_ready() || on_the_way(s.now)) {
         s.pending_map = mc;
         mt.how = "deferred";
         bump("map_changes_deferred");
@@ -219,7 +222,7 @@ void on_map_change(const proto::MapChange& mc)
 void pending_map_tick()
 {
     if (!s.pending_map || is_pilot()) { s.pending_map.reset(); return; }
-    if (!sharing() || !world_ready() || victory::just_left()) return;
+    if (!sharing() || !world_ready() || victory::just_left() || (on_the_way(s.now) && wnow() - mt.rx_at < 60.0)) return;
     const proto::MapChange mc = *s.pending_map;
     apply_map_change(mc);
 }

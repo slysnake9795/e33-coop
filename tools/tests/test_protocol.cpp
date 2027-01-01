@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "../../native/common/scene_wait.hpp"
 #include "../../native/common/victory.hpp"
 #include "../../native/net/link.hpp"
 #include "../../native/net/steam.hpp"
@@ -491,8 +492,71 @@ static void test_victory()
     CHECK(v.due(205) == 2 && v.due(208) == 3 && v.due(211) == 4 && v.due(214) == 0 && v.stuck(214));
 }
 
+// Scenes that lead into each other (D60). The times are those of the session of 2026-12-31: a cutscene skipped by both, the next one 0.1 s later.
+static void test_scene_wait()
+{
+    using namespace scenes;
+    const double step = 0.2;   // as often as the mod looks
+    {   // The other player's next cutscene is on, this PC is still between the two: never stopped, whatever happens
+        Book b; EndWait w; CatchUp c;
+        b.here("P1", false, 0); b.there(1, "P1", false, 1);
+        CHECK(!w.tick(true, b.behind(1, 51.9), 52.0));          // P1 over here, they aren't yet
+        b.there(1, "P2", false, 52.5);
+        CHECK(!b.behind(1, 51.9) && !b.had(*b.of(1)));
+        int tries = 0; double first = 0;
+        for (double t = 52.6; t < 400; t += step) {
+            CHECK(!w.tick(true, b.behind(1, 51.9), t));
+            if (c.tick(true, b.of(1), t)) { ++tries; if (!first) first = t; }
+        }
+        CHECK(tries == kCatchTries && first > 56 && first < 57.5 && c.gave_up(400));
+        b.here("P2", false, 400);                                // it began here after all: then P2's own end counts
+        CHECK(b.behind(1, 420) && b.had(*b.of(1)));
+    }
+    {   // This game gets there by itself in time: nobody starts anything
+        Book b; CatchUp c;
+        b.there(1, "P2", false, 10);
+        for (double t = 10; t < 13; t += step) CHECK(!c.tick(true, b.of(1), t));
+        for (double t = 13; t < 20; t += step) CHECK(!c.tick(false, b.of(1), t));   // on its way, or a scene is on
+        b.here("P2", false, 20);
+        CHECK(!c.tick(false, nullptr, 20.2));
+    }
+    {   // The same scene, over here and not there: a wait after the game has come to rest, which ends by itself and doesn't come back
+        Book b; EndWait w;
+        b.here("P1", false, 0); b.there(1, "P1", false, 0.1);
+        double began = 0, ended = 0;
+        for (double t = 50; t < 300; t += step) {
+            const bool was = w.on, on = w.tick(true, b.behind(1, 50), t);
+            if (on && !was) { CHECK(!began); began = t; }
+            if (!on && was) { CHECK(!ended); ended = t; }
+        }
+        CHECK(began > 52.4 && began < 52.9 && ended - began > 29.9 && ended - began < 30.5 && w.given_up);
+        b.there(1, "P3", false, 300); b.here("P3", false, 300);   // the next one waits again
+        CHECK(w.tick(false, true, 300) == false);
+        w.tick(true, false, 310);
+        for (double t = 311; t < 314; t += step) w.tick(true, true, t);
+        CHECK(w.on);
+        CHECK(!w.tick(false, true, 314));                          // a black picture or a scene begins: it runs at once
+    }
+    {   // The opening: the other PC may take minutes to load
+        EndWait w; double t = 0;
+        for (; t < 200; t += step) w.tick(true, true, t, 600);
+        CHECK(w.on && !w.given_up);
+    }
+    {   // The same talk once more: the one that ended before theirs began is another one
+        Book b;
+        b.here("Mime", true, 0); b.there(1, "Mime", true, 0.2, true);
+        CHECK(b.behind(1, 5) );
+        b.there(1, "Mime", true, 8, true);
+        CHECK(!b.behind(1, 5));
+        b.there(1, "Mime", true, 9);                               // its next line, no new talk
+        CHECK(b.of(1)->at == 8);
+        b.begins(1, 9); CHECK(b.of(1)); b.begins(1, 20); CHECK(!b.of(1));
+    }
+}
+
 int main()
 {
+    test_scene_wait();
     test_victory();
     test_steam();
     test_roundtrip();

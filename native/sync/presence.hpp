@@ -27,6 +27,7 @@ const char* activity_name(Activity a);
 
 using NameFn = std::function<std::string(uint8_t)>;
 // Ligne d'attente pour ces joueurs ; idle_key : texte d'un joueur sans raison connue (ex. "wait_battle_prep").
+std::string others_text(const std::vector<uint8_t>& players, double now, const NameFn& name);   // what they are doing, while this player's game goes on
 std::string wait_text(const std::vector<uint8_t>& players, double now, const NameFn& name, const char* idle_key = "wait_generic");
 // Joueur en retard : « Killian a fini et vous attend » (+ comment passer une cinématique).
 std::string waited_by_text(const std::vector<uint8_t>& waiting, const NameFn& name, bool skip_hint);

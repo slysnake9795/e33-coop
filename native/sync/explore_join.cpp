@@ -101,6 +101,7 @@ void start_intro()
     s.new_game_with.clear();
     s.at_scene.clear();
     s.last_scene.clear();
+    s.book.forget();
     s.scene_place.clear();
     if (!s.host) s.new_game_with.insert(0);
 }

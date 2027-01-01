@@ -7,6 +7,10 @@
 #   duel    only if the talk of "watch" got stuck: the same duel without the talk.
 #   victory like "watch", and nobody presses anything on the victory screen (D59): it has to stay until the stand-in's talk goes on, and then close by itself.
 #   play2   Maelle's other answer: another fight, without the tutorial.
+# The cutscenes up to the beach, one leading to the next (D60), started by the game actions that the story uses:
+#   chain   the game hosts, both skip every cutscene, and the stand-in is in the next one 0.1 s before the game: what left Dan in front of a black picture.
+#   lost    the stand-in leads and begins the Gommage elsewhere: the game has to come after it. Then it is in a talk that the game can't come to: the game goes on.
+#   whole   like "chain", but every cutscene is watched to its end (about 20 minutes).
 # The saves and the installed build are put back at the end, also after an error or Ctrl+C.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -109,6 +113,52 @@ function Get-Steps($lines, $stays) {
     @{ wait = "fight_over"; after_s = 8; do = "line"; n = 255 }; @{ after_s = 8; do = "line"; n = 255 }
     @{ after_s = 8; do = "narrative_over" }
 }
+function Get-Sequence($folder, $name) { "/Game/Cinematics/$folder/$name.$name" }
+$gommage = @((Get-Sequence "Lumiere/Act01/TheGommage" "MCS_TheGommage_P1"), (Get-Sequence "Lumiere/Act01/TheGommage" "MCS_TheGommageP2_PreRender"), (Get-Sequence "Lumiere/Act01/ExpeditionFestival" "MCS_TheExpeditionFestival"))
+$departure = @((Get-Sequence "Lumiere/Act01/TheDeparture" "MCS_TheDeparture_V2_Prerender"), (Get-Sequence "DarkShores/TheEndOfExpedition33" "MCS_TheEndOfExpedition33"))
+$flower = @(Get-Sequence "Lumiere/Act01/MyFlower" "MCS_MyFlower_P2")
+$actions = "/Game/Levels/Lumiere/GameActions"
+$toGommage = "$actions/ACT01/DA_GA_SQT_TheGommage.DA_GA_SQT_TheGommage"
+function Get-SceneSteps($r) {
+    $skip = if ($r.name -eq "whole") { @{} } else { @{ skip_s = 8 } }
+    @{ do = "wait_join"; players = 1; timeout = 300 }; @{ do = "wait"; s = 5 }
+    if ($r.name -eq "lost") { return @(@{ do = "reassign"; index = 0 }; (@{ do = "scenes"; least = 1; calm_s = 15; timeout = 500 } + $skip); @{ do = "stays_free"; s = 45; timeout = 90 }; @{ do = "end" }) }
+    foreach ($a in "$actions/DA_SEQ_MyFlower_P2.DA_SEQ_MyFlower_P2", $toGommage, "$actions/ACT01/DA_GA_SQT_TheDeparture.DA_GA_SQT_TheDeparture") { @{ do = "game_action"; path = $a; timeout = 30 }; (@{ do = "scenes"; least = 1; calm_s = 12; timeout = 1500 } + $skip) }
+    @{ do = "end" }
+}
+function Get-SceneStandIn($r) {
+    $w = [ordered]@{ talk_along = @{ line_s = 0.3; question_s = 1 }; scene_along = @{ list = @($gommage + $departure); ahead = $true } }
+    if ($r.name -ne "whole") { $w.scene_along.skip_s = 6 }
+    if ($r.name -eq "lost") {
+        $w.scene_along.list = $gommage
+        $w.steps = @(@{ wait = "leads"; after_s = 5; do = "go"; sequence = $gommage[0]; action = $toGommage },
+            @{ wait = "scenes_over"; after_s = 20; do = "scene"; sequence = "/Game/Levels/Lumiere/$level.${level}:PersistentLevel.BP_Dialogue_Nowhere_C_1" }, @{ do = "narrative" }, @{ after_s = 90; do = "narrative_over" })
+    }
+    $w
+}
+function Test-Scenes($r, $log, $peerLog) {
+    $here = @(Get-Events $log "coop_scene_here"); $done = @(Get-Events $log "coop_sequence_finished"); $look = @(Get-Events $log "tr_scenes")
+    $names = @($here | ForEach-Object { ($_.data.scene -split "\.")[-1] })
+    Note "cutscenes: $($names -join ', ')"
+    $want = @(if ($r.name -eq "lost") { $gommage } else { $flower + $gommage + $departure })
+    foreach ($w in $want) { $n = ($w -split "\.")[-1]; Say ($names -contains $n) "$n came" }
+    Say ($here.Count -eq $done.Count -and $here.Count -gt 0) "every one of them ended: $($here.Count) and $($done.Count)"
+    # From the end of one cutscene to the next that the stand-in was in already: that time is black.
+    $black = @(foreach ($d in $done) { $to = @($here | Where-Object { $_.ts -gt $d.ts })[0]; if ($to -and $gommage[1..2] -contains $to.data.scene) { $to.ts - $d.ts } })
+    $most = [double]($black | Measure-Object -Maximum).Maximum
+    Say ($black.Count -ge 2 -and $most -lt 8) "from one cutscene to the next: at most $([math]::Round($most, 1)) s"
+    $holds = @(Get-Events $log "coop_barrier_release" | ForEach-Object { [double]$_.data.waited_s }); $longest = [double]($holds | Measure-Object -Maximum).Maximum
+    Say ($longest -lt 31) "the wait after a scene ends by itself: $($holds.Count) time(s), at most $([math]::Round($longest, 1)) s"
+    $still = 0; $run = 0; foreach ($e in $look) { if ($e.data.stands_still -and -not $e.data.on) { $run++; if ($run -gt $still) { $still = $run } } else { $run = 0 } }
+    Say ($still -lt 32) "the game stood still outside of a cutscene for at most $still s"
+    if ($r.name -ne "whole") { Say (@(Get-Events $log "tr_scene_skip").Count -ge $want.Count) "you skipped $(@(Get-Events $log 'tr_scene_skip').Count) times, always together" }
+    if ($r.name -eq "lost") {
+        $came = @(Get-Events $log "coop_scene_action|coop_scene_catch_up" | Where-Object { $_.data.how -eq "ran" }); Say ($came.Count -ge 1) "the game came after her into the scene that it had missed: $(@($came | ForEach-Object { $_.ev }) -join ' ')"
+        $free = @(Get-Events $log "tr_stays_free"); Say ($free.Count -eq 1 -and $free[0].data.stood_still_s -lt 1) "she is in a talk that never comes here, and your game goes on: stood still for $(if ($free) { [math]::Round($free[0].data.stood_still_s, 1) }) of 45 s"
+    }
+    $films = @(Get-Events $log "coop_scene_film"); Note "finished films that stood still along with a wait: $($films.Count)"
+    Note "where each cutscene comes from: $(@(Get-Events $log 'coop_cinematic_caller' | ForEach-Object { $_.data.action }) -join ' ')"
+}
 $facts = @{}
 function Get-Lines($log) {   # lines of each talk: name of the talk's start, number of its last line
     $n = 0
@@ -139,7 +189,10 @@ function Start-One($r) {
     $sc = [ordered]@{ name = "talkfight_$($r.name)"; timeout_s = $TimeoutSec; max_turns = 40; close_pause = $true; action_delay_s = 1.5; combo_auto_success = 0
         actions = @($attack, $attack, @{ type = "skill"; skill = "Combo1_Gustave"; combo = @("perfect", "success", "success"); else = $attack }); defense_turns = $defense
         trace = @("OnNextClicked", "OnDialogueInterruptInput", "StartRichDialogueLines", "TryStartTimerToWaitToAutoSkipLines", "ActionStartBattle", "WaitForBattleToFinish", "OnBattleFinished" | ForEach-Object { "${dialogue}:$_" })
-        explore = @(Get-Explore $r); expect = @{ battle_end = "any" } }
+        explore = @(if ($r.scenes) { Get-SceneSteps $r } else { Get-Explore $r }); expect = @{ battle_end = "any" } }
+    $limit = if ($r.name -eq "whole") { 2400 } elseif ($r.scenes) { 900 } else { $TimeoutSec }
+    $sc.timeout_s = $limit
+    if ($r.scenes) { $sc.expect = @{} }
     if ($r.watches) { $sc.cards = "mod" }   # nobody closes a card for the watching player but the mod
     if ($r.stays) { $sc.stay_on_victory = $true }
     if ($r.name -eq "duel") { $sc.encounter = "LU_Act1_MaelleTutorialCivilian"; $sc.party = @("Frey") }
@@ -153,13 +206,13 @@ function Start-One($r) {
         $peerArgs = @("host", "--port", "7777", "--replay", "`"$replay`"", "--snapshot", "`"$snap`"", "--paced", "1")
     } else {
         $who = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true; actions = @(@{ type = "attack"; combo = @("success", "success") }); defense_turns = $defense }
-        if ($r.hers) { $who.steps = @(Get-Steps $(if ($facts.lines) { $facts.lines } else { 10 }) $r.stays) } elseif ($r.name -eq "duel") { $who.steps = $cardSteps } else { $who.talk_along = @{ line_s = 0.3; question_s = 4 } }
+        if ($r.scenes) { $more = Get-SceneStandIn $r; foreach ($k in $more.Keys) { $who[$k] = $more[$k] } } elseif ($r.hers) { $who.steps = @(Get-Steps $(if ($facts.lines) { $facts.lines } else { 10 }) $r.stays) } elseif ($r.name -eq "duel") { $who.steps = $cardSteps } else { $who.talk_along = @{ line_s = 0.3; question_s = 4 } }
         $script = Join-Path $dir "stand-in.json"
         Save-Json $script $who
         $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", "`"$script`"", "--record", "`"$(Join-Path $dir 'recording.jsonl')`"", "--save-out", "`"$(Join-Path $dir 'snapshot.sav')`"")
     }
     $peerLog = Join-Path $dir "stand-in.jsonl"
-    $peerArgs += @("--timeout", "$TimeoutSec", "--log", "`"$peerLog`"")
+    $peerArgs += @("--timeout", "$limit", "--log", "`"$peerLog`"")
     $joined = [bool]$r.client
     if ($joined) { $script:peers += Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
     $log = $null
@@ -171,7 +224,7 @@ function Start-One($r) {
         while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
         if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
         $shot = Get-Date; $crashed = $false
-        while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 90) {
+        while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit + 90) {
             Start-Sleep 1
             if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
             if (-not $joined -and $log -and (Select-String -LiteralPath $log.FullName -Pattern '"ev":"tr_step"' -Quiet)) { $script:peers += Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; $joined = $true }
@@ -196,6 +249,7 @@ function Start-One($r) {
     $reason = if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "no result" }
     $facts.stuck = $reason -like "talk stuck*"
     Say ($reason -eq "explore done" -or $reason -eq "explore end") "it went through to the end ($reason)"
+    if ($r.scenes) { Test-Scenes $r $log $peerLog; return }
     $talks = @(Get-Lines $log)
     $turns = @(Get-Events $log "coop_turn_begin")
     $ends = @(Get-Events $log "tr_battle_end")
@@ -266,9 +320,12 @@ try {
         @{ name = "watch"; text = "She has Gustave, you watch (the evening that broke)"; watches = $true; hers = $true }
         @{ name = "victory"; text = "She has Gustave, you stay on the victory screen"; watches = $true; hers = $true; stays = $true }
         @{ name = "join"; text = "You join her game and watch"; watches = $true; client = $true }
-        @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" })
+        @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" }
+        @{ name = "chain"; text = "Every cutscene up to the beach, skipped by both, she is in the next one first"; scenes = $true; min = 6 }
+        @{ name = "lost"; text = "She is in a scene that you aren't in"; scenes = $true; min = 5 }
+        @{ name = "whole"; text = "Every cutscene up to the beach, watched to the end"; scenes = $true; min = 25 })
     $runs = @($Stages.Split(",") | ForEach-Object { $n = $_; $all | Where-Object { $_.name -eq $n } })   # in the order asked for; "join" compares with "play", so that comes before it
-    Write-Host "The game starts $(@($runs).Count) time(s) and plays by itself. Hands off for about $(@($runs).Count * 5) minutes."
+    Write-Host "The game starts $(@($runs).Count) time(s) and plays by itself. Hands off for about $(($runs | ForEach-Object { if ($_.min) { $_.min } else { 5 } } | Measure-Object -Sum).Sum) minutes."
     $last = Get-ChildItem $Work -Directory -Filter "*-talkfight" | Where-Object { $_.FullName -ne $batch } | Sort-Object Name | Select-Object -Last 1
     if ($last) { Save-Crashes $last.CreationTime (Join-Path $batch "earlier-crashes") }   # what the test before this one missed
     $facts.play = Join-Path $batch "play"

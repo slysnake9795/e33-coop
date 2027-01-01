@@ -149,9 +149,11 @@ void on_local_scene(proto::NarrativeKind kind, const std::string& id, const std:
     const bool dlg = kind == proto::NarrativeKind::Dialogue;
     const std::string key = scene_key(id, seq);
     if (dlg && sc.local_scene == key && s.now - sc.local_scene_at < 5.0) return;   // même dialogue réactivé (étapes)
+    const double before = sc.local_scene_at;   // another scene or talk began since the zone ran: the zone stands for that one
     sc.local_scene = key;
     sc.local_scene_at = s.now;
-    if (dlg) { s.questions = s.lines = 0; s.line_at = s.now; } else sc.cine_key = key;
+    if (dlg) { s.questions = s.lines = 0; s.line_at = s.now; sc.talk = scene_name(key); } else sc.cine_key = key;
+    s.book.here(dlg ? sc.talk : key, dlg, s.now);
     proto::SceneStart m;
     m.scene = id; m.sequence = seq; m.kind = kind;
     auto recent = [](double at) { return at >= 0 && s.now - at < kSceneCauseWindow; };
@@ -167,10 +169,16 @@ void on_local_scene(proto::NarrativeKind kind, const std::string& id, const std:
     } else if (recent(sc.action_at)) {
         m.cause = proto::SceneCause::Action; m.action = sc.action;
     }
+    // A scene that the one before leads to, without a cause of its own.
+    const bool led_to = m.cause == proto::SceneCause::Unknown || (m.cause == proto::SceneCause::Zone && before >= sc.zone_at);
+    if (!dlg && led_to && !sc.cine_action.empty()) { m.cause = proto::SceneCause::Action; m.action = sc.cine_action; }
     // Pas en combat (dialogues des combats : joués par chacun dans son combat).
-    const bool publish = s.active && !s.ended && sharing() && !game::in_battle() && !s.replaying && own::claim("scene");
+    // A cutscene also without the lead: where one leads to the next, whoever is through first tells how it began, in case the other game doesn't get there.
+    const bool led = s.active && !s.ended && sharing() && !game::in_battle() && !s.replaying && own::claim("scene");
+    const bool known = [&] { for (uint8_t p : known_players()) if (const auto* o = s.book.of(p); o && o->key == key) return true; return false; }();
+    const bool publish = led || (!dlg && !known && s.active && !s.ended && sharing() && !game::in_battle() && !s.replaying);
     log().write(dlg ? "coop_dialogue_trigger" : "coop_cinematic_trigger", JsonObj().add("scene", id).add("sequence", seq).add("cause", static_cast<int>(m.cause))
-                                              .add("cause_path", m.cause_path).add("action", m.action).add("published", publish)
+                                              .add("cause_path", m.cause_path).add("action", m.action).add("published", publish).add("leads", led)
                                               .add("zone_age_s", sc.zone_at < 0 ? -1.0 : s.now - sc.zone_at)
                                               .add("interaction_age_s", sc.interaction_at < 0 ? -1.0 : s.now - sc.interaction_at));
     if (!publish) return;
@@ -194,14 +202,14 @@ bool scene_test_no_follow()
 // Suiveur : déclenche ici la scène que le pilote vient de commencer.
 void scene_tick()
 {
-    // Everybody wants to skip : tant qu'elle joue ici (au plus 10 s), une tentative par seconde.
+    // Everybody wants to skip : tant qu'elle joue ici (au plus 30 s), une tentative par seconde.
     if (sc.skip_at >= 0 && s.now >= sc.next_skip_try) {
         // Séquence en cours (OnSequenceStarted -> OnSequenceFinished) : après sa fin, la transition de sortie suit, on
         // n'y touche plus (une pause de cinématique pendant la transition n'est pas souhaitable).
         const bool playing = s.sequence_playing && game::playing_cinematic();
-        if (!playing && !sc.skip_seen_playing && s.now - sc.skip_at < 10.0) {
+        if (!playing && !sc.skip_seen_playing && s.now - sc.skip_at < 30.0) {
             sc.next_skip_try = s.now + 0.2;   // pas encore commencée ici : attente
-        } else if (playing && s.now - sc.skip_at < 10.0) {
+        } else if (playing && s.now - sc.skip_at < 30.0) {
             sc.skip_seen_playing = true;
             sc.next_skip_try = s.now + 1.0;
             ++sc.skip_tries;
@@ -236,6 +244,7 @@ void scene_tick()
         const double after = sc.local_scene_at - sc.touched_at;
         if (sc.touched_at >= 0 && after >= 0 && after < 1.5 && s.now - sc.local_scene_at < 5.0 && !same_scene(key, sc.local_scene)) {
             sc.apart = true;
+            sc.apart_key = scene_name(key);
             s.choices.clear();
             told_apart();
             bump("scenes_apart");
@@ -250,16 +259,9 @@ void scene_tick()
     if (m.cause == proto::SceneCause::Zone && !m.cause_path.empty() && sc.zone == m.cause_path && s.now - sc.zone_at < 120) {
         if (sc.local_scene_at >= sc.zone_at) return drop("zone_already_run");
         if (s.now - sc.pending_at < 3.0) return;
-        UObject* action = m.action.empty() ? nullptr : ue::find_object(ue::from_utf8(m.action).c_str());
-        ue::Call ex(ue::get_object(game::controller(), STR("BP_GameActionExecutorComponent")), STR("ExecuteGameAction"));
-        bool ran = false;
-        if (action && ex) {
-            s.replaying = true;
-            ran = ex.set_object(STR("GameAction"), action).invoke();
-            s.replaying = false;
-        }
-        bump(ran ? "scene_zone_forced" : "scene_zone_force_errors");
-        log().write("coop_scene_zone_forced", JsonObj().add("scene", key).add("action", m.action).add("found", action != nullptr).add("ran", ran));
+        const std::string how = call_game_action(m.action);
+        bump(how == "ran" ? "scene_zone_forced" : "scene_zone_force_errors");
+        log().write("coop_scene_zone_forced", JsonObj().add("scene", key).add("action", m.action).add("how", how));
         sc.acted_scene = key; sc.acted_at = s.now; sc.acted_method = 4; sc.acted_checked = false;
         sc.pending.reset();
         return;
@@ -276,6 +278,13 @@ void scene_tick()
         if (s.now - sc.pending_at < 3.0) return;
     }
     int method = 0;
+    // Mostly this game gets there by itself, from the scene before it.
+    if (m.cause == proto::SceneCause::Action && !m.action.empty()) {
+        if (s.now - sc.pending_at < 3.0) return;
+        const std::string how = call_game_action(m.action);
+        log().write("coop_scene_action", JsonObj().add("scene", key).add("action", m.action).add("how", how));
+        if (how == "ran") method = 5;
+    }
     if (m.cause == proto::SceneCause::Zone && !m.cause_path.empty()) {
         // This hero was just brought here from far away: that part of the level may still be loading. A look for an object that isn't there
         // goes through all of them, so only twice a second.
@@ -316,7 +325,7 @@ void scene_tick()
             if (game::teleport_pawn(pawn, pos, yaw)) method = 3;
         }
     }
-    bump(method == 1 ? "scene_syncs_zone" : method == 2 ? "scene_syncs_action" : method == 3 ? "scene_syncs_teleport" : "scene_syncs_none");
+    bump(method == 1 ? "scene_syncs_zone" : method == 2 ? "scene_syncs_action" : method == 5 ? "scene_syncs_game_action" : method == 3 ? "scene_syncs_teleport" : "scene_syncs_none");
     if (dlg) bump("dialogue_syncs");
     log().write("coop_scene_sync", JsonObj().add("scene", key).add("dialogue", dlg).add("cause", static_cast<int>(m.cause)).add("method", method)
                                        .add("after_s", s.now - sc.pending_at));
@@ -337,6 +346,8 @@ static bool watching_fight()
 void tutorial_tick(bool battle)
 {
     bool open = s.tutorial_open;
+    static bool was_battle = false;
+    if (battle != was_battle) { was_battle = battle; if (battle) { s.cards_here = 0; s.remote_reads.clear(); } }
     if (!battle) open = false;
     else if (s.now >= s.tutorial_next) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -353,8 +364,10 @@ void tutorial_tick(bool battle)
         if (opened != s.tutorial_since) { opened = s.tutorial_since; tries = 0; read = false; }
         const bool reading = s.remote_pause[static_cast<uint8_t>(s.net.sole_player())];
         read = read || reading;
+        // This fight is behind theirs, and they are through with that card: every one of them cost 2 s more here (two-PC session of 2026-12-31, 5 s in the duel).
+        const bool done = s.remote_reads[static_cast<uint8_t>(s.net.sole_player())] >= s.cards_here;
         // Not heard of a reader yet: that fight may be a little behind this one.
-        if (!reading && s.now - s.tutorial_since > (read ? 0.5 : 2.0) && s.now - tried > 0.5 && tries < 60) {
+        if ((done || !reading) && s.now - s.tutorial_since > (read || done ? 0.5 : 2.0) && s.now - tried > 0.5 && tries < 60) {
             tried = s.now;
             ++tries;
             const std::string key = game::close_card_key(tries);
@@ -365,7 +378,7 @@ void tutorial_tick(bool battle)
     if (open == s.tutorial_open) return;
     s.tutorial_open = open;
     const double world = game::world_seconds();
-    if (open) { s.tutorial_since = s.now; s.tutorial_world = world; bump("tutorials_opened"); }
+    if (open) { ++s.cards_here; s.tutorial_since = s.now; s.tutorial_world = world; bump("tutorials_opened"); }
     // world_s : temps de jeu écoulé pendant la lecture ; proche de 0 si la carte arrête le jeu d'ici.
     log().write("coop_tutorial", JsonObj().add("open", open).add("shared", s.share_tutorial).add("game_paused", game::is_game_paused())
                                      .add("read_s", open ? 0.0 : s.now - s.tutorial_since).add("world_s", open ? 0.0 : world - s.tutorial_world)
@@ -401,6 +414,13 @@ void poll_tick()
     const bool cine = game::playing_cinematic() || s.intro;
     const bool dlg = !cine && game::in_dialogue();
     const bool narr = cine || dlg;
+    // A talk that goes over into a cutscene without a gap (the Gommage): up to build 194 the others read "in a conversation" all through it.
+    if (const auto kind = cine ? proto::NarrativeKind::Cinematic : proto::NarrativeKind::Dialogue; narr && s.local_narr && kind != s.local_kind) {
+        s.local_kind = kind;
+        s.net.publish(proto::NarrativeState{s.me, kind, true, ++s.narr_seq}, true);
+        tell_newcomers({s.me, kind, true, s.narr_seq});
+        log().write("coop_narrative_kind", JsonObj().add("kind", static_cast<int>(kind)).add("seq", s.narr_seq));
+    }
     if (narr != s.local_narr) {
         s.local_narr = narr;
         if (!narr) { s.local_narr_end = s.now; sc.apart = false; }
@@ -431,49 +451,7 @@ void poll_tick()
             }
         }
     }
-    // Barrière : fini ici, pas chez les autres -> jeu en pause jusqu'à ce que tout le monde ait fini. Aussi quand la
-    // cinématique enchaîne sur un combat (boss) : personne ne commence le combat avant les autres.
-    // Jamais pendant un combat coop engagé : c'est le démarrage coordonné (BattleReady) qui attend les joueurs. Sinon
-    // interblocage, vu le 2026-10-22 (duel du prologue contre Maelle) : le dialogue de l'hôte reste « en cours » pendant
-    // tout le duel, la barrière gardait le client en pause, son premier tour ne commençait jamais, pas de BattleReady,
-    // et l'hôte restait figé à son tour 1 en attendant le client.
-    const bool battle = s.net.battle_engaged && s.net.battle_engaged();
-    bool hold = false, finished_here = false;
-    double since = s.now;
-    if (!narr && !battle && !victory::open() && others_in_narrative()) {   // on the victory screen: a stopped game couldn't leave it
-        // Fini ici après le début chez les autres (même scène, on a fini avant) : pause tout de suite. Scène des autres
-        // pas (encore) jouée ici : délai de grâce pour que le suiveur la déclenche aussi.
-        for (auto& [p, a] : s.remote_narr) {
-            if (!a || p == s.me) continue;
-            auto it = s.remote_narr_since.find(p);
-            since = std::min(since, it == s.remote_narr_since.end() ? -1e9 : it->second);
-        }
-        finished_here = s.local_narr_end >= 0 && s.local_narr_end >= since - 1.0;
-        hold = finished_here || s.now - std::max(since, victory::left_at()) >= kBarrierGrace || s.barrier_paused;
-    }
-    if (hold && !s.barrier_paused) {
-        s.pause_reasons.insert("barrier");
-        s.barrier_paused = true;
-        s.barrier_since = s.now;
-        bump("barrier_waits");
-        if (!finished_here) bump("barrier_waits_unstarted");   // scène des autres pas commencée ici (pause avant la scène)
-        // finished_here : même scène, finie ici avant les autres ; sinon scène pas commencée ici après le délai de grâce.
-        log().write("coop_barrier_hold", JsonObj().add("finished_here", finished_here).add("others_since_s", since < -1e8 ? -1.0 : s.now - since));
-    } else if (s.barrier_paused && (!hold || s.now - s.barrier_since > kBarrierTimeout)) {
-        if (hold) { bump("barrier_timeouts"); s.remote_narr.clear(); s.remote_narr_since.clear(); }
-        s.pause_reasons.erase("barrier");
-        s.barrier_paused = false;
-        ui::clear_status("wait");
-        bump("barrier_releases");
-        if (battle) bump("barrier_releases_battle");
-        bump_max("barrier_wait_ms_max", sc.barrier_wait_max_ms, static_cast<int>((s.now - s.barrier_since) * 1000));
-        log().write("coop_barrier_release", JsonObj().add("waited_s", s.now - s.barrier_since).add("timeout", hold).add("battle", battle));
-    }
-    // Qui on attend et pourquoi (cinématique, dialogue, chargement, menu, reconnexion), mis à jour à chaque passage.
-    if (s.barrier_paused) {
-        const auto who = narrative_players();
-        ui::set_status_text("wait", "waiting_players", who.empty() ? ui::text("waiting_players") : presence::wait_text(who, s.now, s.net.name_of));
-    }
+    scene_wait_tick(narr, s.net.battle_engaged && s.net.battle_engaged());
     waited_line_tick(narr);
     // Menu pause local, ou carte de tutoriel en combat
     tutorial_tick(game::in_battle());

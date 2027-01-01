@@ -305,6 +305,8 @@ constexpr Entry kTexts[] = {
     {"wait_joining", "{0} charge votre partie…{1}", "{0} is loading your game…{1}"},
     {"wait_cinematic", "En attente de {0}, qui regarde une cinématique", "Waiting for {0}, who is watching a cutscene"},
     {"wait_dialogue", "En attente de {0}, en pleine conversation", "Waiting for {0}, who is in a conversation"},
+    {"on_cinematic", "{0} regarde une cinématique", "{0} is watching a cutscene"},
+    {"on_dialogue", "{0} est en pleine conversation", "{0} is in a conversation"},
     {"wait_menu", "En attente de {0}, qui est dans un menu", "Waiting for {0}, who is in a menu"},
     {"wait_reconnecting", "En attente de {0}, qui se reconnecte…", "Waiting for {0} to reconnect…"},
     {"wait_battle_prep", "En attente de {0}, qui entre en combat…", "Waiting for {0} to enter the battle…"},

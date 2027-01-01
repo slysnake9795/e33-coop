@@ -1032,3 +1032,21 @@ gray grid. Names of everything in the game: `tools/dev/list-game-files.ps1`. The
 4. For 2.5 s after it, the mod starts no scene or change of area here: the game may start the same one by itself. A fight that the other player ran into while the host was on the screen starts as soon as
    the host is back in the level.
 **Test**: `tools/dev/talk-fight-test.ps1 -Stages victory` (one PC, one launch). **Open**: not yet run in the game; two real PCs.
+
+## D60 — One cutscene leads to the next, for both (2026-12-31, Dan: "we had skipped a cutscene which leads to another cutscene", "I am sick and tired of seeing this")
+**Seen** (both PCs' logs, build 194): both skipped the first part of the Gommage. The host looked at the game in the 0.1 s between its end and the second part, saw "no scene here, the other player is in one", and
+stopped the game at once (the barrier of D20). A stopped game never gets to its next scene: 279 s of a black picture, while the joining PC watched the second part, until Dan closed the game. The other PC's gap was as short, only nobody
+looked in it. The same evening, smaller: the host stood 11 s at the start of the first part, since the end of the talk before it was told under the cutscene's name; a talk whose leader took 225 s for one line ran on in jerks
+on the other PC, which then waited 21 s at its end; the duel ended 5 s later there, 2 s for each card that the reader had closed already. The opening, Sophie's scene (watched to its end), all seven
+questions and all six fights were together.
+**Decision** (`common/scene_wait.hpp`, tested without the game; `scene_wait_tick` in `sync/explore_together.cpp`), for every scene and talk, not one by one:
+1. Each PC keeps which scenes began here and which one every other player is in. A game waits only for somebody who is still in **the scene that is through here**, never for one that it hasn't had.
+2. It waits only after 2.5 s without a scene, a talk or a transition, so the game's own next scene always begins. It ends after 30 s, once and for good for that scene (only the opening of a new game keeps its
+   600 s, for a PC that loads). A transition or a scene ends it at once.
+3. Somebody is in a scene that never began here: the game gets 4 s to come to it by itself, then the mod starts it, by its zone, its person or its game action, up to three tries. If nothing helps, the game goes on
+   and a line says what the other player is doing.
+4. For 3, whoever begins a cutscene tells the game action in the game's files that it came from. Up to build 194 it was the running instance, whose name exists on one PC only. Also without the lead.
+5. Waits at the first picture end after 45 s (the opening: 300 s), a wait for somebody who stopped the picture after 300 s, and then not again for that scene.
+6. A change of area that a cutscene ends in doesn't tear the other PC out of that cutscene.
+7. Finished films (names with PreRender) are ordinary sequences to the mod: they fire the same events and have a position. Their media player is stopped along with the game.
+**Test**: `talk-fight-test.ps1 -Stages chain,lost` (one PC, skipped), `whole` (watched, 20 minutes). **Open**: not yet run in the game; a one-PC test can't show two real games that load at different speeds.

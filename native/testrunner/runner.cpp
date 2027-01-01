@@ -2380,6 +2380,38 @@ void run_explore_step(float dt)
         if (!game::run_zone_action(st["zone"].as_string(), err)) { fail("zone_action: " + err); return; }
         ++g.metrics["zone_actions"];
         next_step("done");
+    } else if (what == "game_action") {
+        const std::string how = explore::run_game_action(st["path"].as_string(""));
+        log().write("tr_game_action", JsonObj().add("path", st["path"].as_string("")).add("how", how));
+        if (how != "ran") { fail("game_action: " + how); return; }
+        next_step("done");
+    } else if (what == "scenes") {
+        // Whatever cutscenes and talks come now, one after the other (D60), until nothing has come for "calm_s". "skip_s": so long after each one began, this
+        // player wants to skip it, the way the key does it; without it they are watched. "tr_scenes" shows every second what the player has in front of them.
+        static int seen = 0;
+        static double began = -1, asked = -1, calm = -1, next = 0, turn = 0;
+        static std::string key;
+        if (first) { seen = 0; began = asked = calm = -1; next = turn = 0; key.clear(); }
+        const bool on = explore::sequence_playing(), cine = game::playing_cinematic(), talk = game::in_dialogue(), moving = explore::between_two_scenes(), stands = game::is_game_paused();
+        if (on && (began < 0 || key != explore::scene_key_here())) { key = explore::scene_key_here(); began = g.step_t; asked = -1; ++seen; ++g.metrics["scenes_seen"]; log().write("tr_scene_on", JsonObj().add("scene", key).add("n", seen)); }
+        if (!on && began >= 0) { log().write("tr_scene_off", JsonObj().add("scene", key).add("after_s", g.step_t - began)); began = -1; }
+        if (g.step_t >= next) {
+            next = g.step_t + 1.0;
+            log().write("tr_scenes", JsonObj().add("on", on).add("cinematic", cine).add("talk", talk).add("moving", moving).add("stands_still", stands).add("waits", explore::scene_look().waits)
+                                         .add("at", explore::scene_look().at).add("level", game::current_level()));
+        }
+        const double skip = st["skip_s"].as_number(-1);
+        if (on && skip >= 0 && g.step_t - began >= skip && !explore::scene_look().waits && (asked < 0 || g.step_t - asked > 10.0)) { asked = g.step_t; log().write("tr_scene_skip", JsonObj().add("scene", key)); game::skip_cinematic(); }
+        if (talk && !stands && g.step_t >= turn) { turn = g.step_t + 1.5; if (explore::choice_pending()) game::choose_dialogue(0); else game::next_dialogue_line(); }
+        if (on || cine || talk || moving || stands || game::map_change_in_progress() || !game::explore_pawn()) calm = -1; else if (calm < 0) calm = g.step_t;
+        if (seen >= static_cast<int>(st["least"].as_int(1)) && calm >= 0 && g.step_t - calm >= st["calm_s"].as_number(12)) { next_step("done"); return; }
+    } else if (what == "stays_free") {
+        // The other player is in a scene that never comes here: the game may not stand still for it (D60).
+        static double stood = 0, was = 0;
+        if (first) { stood = 0; was = g.step_t; }
+        if (game::is_game_paused()) stood += g.step_t - was;
+        was = g.step_t;
+        if (g.step_t >= st["s"].as_number(30)) { log().write("tr_stays_free", JsonObj().add("s", g.step_t).add("stood_still_s", stood)); next_step("done"); return; }
     } else if (what == "skip_cinematic") {
         // Seulement une fois la séquence commencée (OnSequenceStarted, ~4 s après le déclenchement) : passée plus tôt,
         // la cinématique ne se terminait jamais (2026-10-20).
