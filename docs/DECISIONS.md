@@ -916,6 +916,8 @@ Jerijeri and Pinabby 2. Two heroes fight a merchant, and the two players may wel
 takes 9.5% off each hit (two: 19%) and makes the fight at least five attacks long (six), so it can always be won. **None**: Petanks (they run away after three or four turns), mimes (hardly take damage until broken anyway),
 arena duels, the Chromatic Sakapatates of the later hidden arena, and everything of later areas. Not seen in the game yet.
 **The tournament** in Gestral Village, Sciel included, and the hidden arena's same four fighters have 1 plate since build 241 or later: two heroes fight there with the mod, as against a merchant. This replaces the "none" above.
+**Act 1's normal enemies** (Dan, 2027-01-01: "we need plates and stuff for the rest of act one normal enemies"; numbers from Claude's list): Bruler 1, Cruler 2, Robust Sakapatate 2, Cultist with two swords 1,
+Greatsword Cultist 3, Reaper Cultist (`SC_CultistMage`) 2, Chevalière B 1 and C 3, Jar 2, Glaise 3; the Portier keeps 2. All other normal ones have none. They keep these numbers as helpers in other fights and in the groups on the world map.
 **Who really stands in Act 1** (Dan, 2027-01-01: "Check all act one areas"): an area's prefix in an enemy's name doesn't say where it stands. The game's tables don't either, so the list comes from several guides
 (`act-1-plates-and-wards.md`). From later areas' files: the Troubadour (Flying Waters), the Orphelins (Yellow Harvest), Pelerin and Benisseur (continent; whether already in Act 1 is unclear, 3 plates to be safe).
 The log line `area_enemy` now lists each fight that an area has loaded, on the PC whose enemies are passive, so a playthrough shows it for real.
