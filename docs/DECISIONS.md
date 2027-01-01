@@ -1212,3 +1212,14 @@ light enemies. After that, a second light one. Color variants of an enemy get th
 more health. The same two also beat the Chromatic Lancelier with Portier, Abbest and Volester, on the fourth try. So nothing in the meadows looks unfair, but four enemies give up to four attacks a round, and whoever misses them all at first loses a hero. Flying Waters has not been measured.
 **Side effect**: most likely more experience per fight, since every enemy gives its own.
 **Tests by script** that count enemies pass `-e33rules=extra=off`. **Test**: `tools/dev/four-enemies-test.ps1`, one fight of two heroes against a Portier. Not seen in the game yet.
+
+## D71 — Aimed shots don't use up the limit of the attack after them (2027-01-01)
+
+**What was wrong**: the limit per attack (D46) counted everything that hit an enemy within one turn. In the two-PC run on build 228 one shot at a weak spot used all of it, and the
+skill or basic attack after it did 0 damage, in 8 turns, among them two full Overcharges and an Immolation.
+
+**Now**: the aimed shots of a turn share one limit, however many there are, and the turn's skill or basic attack has its own. Counterattacks count on their own as before. The numbers
+are unchanged. The split is where the game starts the action (`RequestActionExecution`). In the logs of that run it came once per action on both PCs, after the last shot and before the
+action's first hit. A plate can now come off for a Break by a shot and another for the skill after it, since those are two attacks.
+
+**To check**: `armor_hit` lines have `shot`. After a shot with `cut` true, the line of the skill must have `allowed` above 0. Not yet seen in the game.
