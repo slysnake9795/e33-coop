@@ -41,7 +41,7 @@ $new = Join-Path $Build $rel
 $keep = "$dll.before-four-heroes"   # same name as in the other test scripts: each of them puts back what another one left
 $FakePeer = Get-ChildItem $Tools -Recurse -Filter "fakepeer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.FullName }
 if (-not $FakePeer) { Stop-Here "fakepeer.exe not found in $Tools" }
-$start = Join-Path $Win64 "ue4ss\Mods\E33Coop\logs\20261231-155939\snapshot.sav"   # the save of talk-fight-test.ps1
+$start = Join-Path $Saves "e33coop-test\REPEAT.sav"   # Gustave and Lune in Spring Meadows: the stand-in has Lune, so that her body is there to be seen
 foreach ($f in $dll, $new, $Saves, $start, $List) { if (-not (Test-Path $f)) { Stop-Here "not found: $f" } }
 if (Test-Path $keep) { Copy-Item $keep $dll -Force; Remove-Item $keep }
 $before = (Get-FileHash $dll).Hash
@@ -96,7 +96,7 @@ function Get-End($x) {
     if ($x.light -ge 0 -and $x.light -lt 5) { return "black", "the picture is black afterwards" }
     "ok", ""
 }
-$events = 'tr_step|tr_step_done|tr_soft_timeout|tr_game_action|tr_scene_on|tr_scene_off|tr_scenes|tr_result|coop_barrier_release|coop_cinematic_trigger|coop_scene_wait'
+$events = 'tr_step|tr_step_done|tr_soft_timeout|tr_game_action|tr_scene_on|tr_scene_off|tr_scenes|tr_result|coop_barrier_release|coop_cinematic_trigger|coop_scene_wait|tr_hero_bodies'
 $crashes = 0
 $films = "Act01/TheGommage/MCS_TheGommageP2_PreRender", "Act01/TheDeparture/MCS_TheDeparture_V2_Prerender", "Act03/EndingIfMaelleWins/MCS_EndingIfMaelleWins_P2_PreRender", "Act03/EndingIfVersoWins/MCS_EndingIfVersoWins_P2_PreRender"
 $filmCases = "TheGommage_P2", "TheDeparture", "story-TheDeparture", "EndingIfMaelleWins_P2", "EndingIfVersoWins_P2"
@@ -117,7 +117,7 @@ function Start-Launch($cases, $mode, $list) {
         $of[$steps.Count] = $i; [void]$steps.Add($play)
     }
     [void]$steps.Add(@{ do = "end" })
-    $role = @("-e33role=host", "-e33port=7777", "-e33updates=off")   # also alone: without a role the mod doesn't look at cutscenes. Nobody is there to wait for
+    $role = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33updates=off")   # also alone: without a role the mod doesn't look at cutscenes. Nobody is there to wait for
     $sc = [ordered]@{ name = "everyscene_$mode"; timeout_s = 86400; close_pause = $true; save = "e33coop-test/everyscene"; launch_args = $role; explore = @($steps); expect = @{} }
     if (-not $alone) { $sc.wait_players = 1 }
     $scenario = Join-Path $dir "scenario.json"; Save-Json $scenario $sc
@@ -125,7 +125,7 @@ function Start-Launch($cases, $mode, $list) {
     if ($mode -like "film*") { $along.skip_s = 5; $along.stop = @{}; foreach ($f in $films) { $along.stop["/Game/Cinematics/Lumiere/$f.$(($f -split '/')[-1])"] = 2.9 } }
     $standIn = Join-Path $dir "stand-in.json"
     Save-Json $standIn ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true; actions = @(@{ type = "attack" })
-        talk_along = @{ line_s = 0.3; question_s = 1 }; scene_along = $along })
+        own_hero = @{ hero = "Lune"; behind_s = 0.6; circle = 250 }; talk_along = @{ line_s = 0.3; question_s = 1 }; scene_along = $along })
     $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", "`"$standIn`"", "--timeout", "86400", "--log", "`"$(Join-Path $dir 'stand-in.jsonl')`"")
     Nap 8   # lets Steam notice that the last one is closed
     $t0 = Get-Date
@@ -135,7 +135,7 @@ function Start-Launch($cases, $mode, $list) {
     $at = -1; $x = $null; $next = 0; $why = ""
     $done = {   # the case that is on has its result
         param($what, $text)
-        $r = [ordered]@{ name = $cases[$at].name; mode = $mode; result = $what; text = $text; scenes = @($x.scenes); seconds = [math]::Round($now - $x.since); start_wait_s = $x.waits; stood_still_s = $x.still; after_wait_s = $x.held; fight = $x.fight; launch = $script:launches }
+        $r = [ordered]@{ name = $cases[$at].name; mode = $mode; result = $what; text = $text; scenes = @($x.scenes); seconds = [math]::Round($now - $x.since); start_wait_s = $x.waits; stood_still_s = $x.still; after_wait_s = $x.held; bodies = $x.bodies; fight = $x.fight; launch = $script:launches }
         $script:results[$r.name] += @{ $mode = $r }
         Add-Content (Join-Path $batch "cases.jsonl") ($r | ConvertTo-Json -Compress -Depth 4)
         $script:count++
@@ -158,7 +158,7 @@ function Start-Launch($cases, $mode, $list) {
                 "tr_step" {
                     if (-not $joined) { $script:peer = Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; $joined = $true }
                     $n = [int]$d.step
-                    if ($of.ContainsKey($n) -and $of[$n] -ne $at) { $at = $of[$n]; $x = @{ phase = "area"; since = $now; scenes = @(); on = $false; off = $now; on_at = 0.0; run = 0; still = 0; waitRun = 0; waits = 0.0; in_vain = $false; held = 0.0; fight = $false; asked = ""; pics = 0; pic = 0.0; title = 0; light = -1 } }
+                    if ($of.ContainsKey($n) -and $of[$n] -ne $at) { $at = $of[$n]; $x = @{ phase = "area"; since = $now; scenes = @(); on = $false; off = $now; on_at = 0.0; run = 0; still = 0; waitRun = 0; waits = 0.0; in_vain = $false; bodies = $null; held = 0.0; fight = $false; asked = ""; pics = 0; pic = 0.0; title = 0; light = -1 } }
                     if ($x -and $d.do -in "game_action", "scenes") { if ($x.phase -eq "area") { $x.since = $now }; $x.phase = "$($d.do)"; $x.off = $now }
                 }
                 "tr_game_action" { if ($d.how -ne "ran") { $why = "the game doesn't start it: $($d.how)" } }
@@ -166,6 +166,7 @@ function Start-Launch($cases, $mode, $list) {
                 "tr_scene_on" { if ($x) { $x.on = $true; $x.on_at = $now; $x.scenes += "$($d.scene)"; $x.pic = $now + $(if ($skips) { 4 } else { 15 }) } }
                 "tr_scene_off" { if ($x) { $x.on = $false; $x.off = $now; $x.pic = $now + 8 } }
                 "coop_barrier_release" { if ($x) { $x.held = [math]::Max($x.held, [math]::Round([double]$d.waited_s, 1)) } }
+                "tr_hero_bodies" { if ($x) { $x.bodies = $d } }
                 "coop_scene_wait" { if ($x -and -not $d.on) { $x.waits = [math]::Max($x.waits, [math]::Round([double]$d.waited_s, 1)); if ($d.timeout) { $x.in_vain = $true } } }
                 "tr_scenes" {
                     if (-not $x) { continue }
@@ -266,6 +267,11 @@ function Write-Verdict($cases, $mode, $title) {
     foreach ($b in $open) { Bad "no time left to find out why: $b" }
     foreach ($b in $place) { Note "  doesn't work alone either, needs its place in the story: $b" }
     if ($quiet.Count) { Note "  no cutscene came from these story steps: $($quiet -join ', ')" }
+    # Does the game give the heroes new bodies after a cutscene (D61)? A change of area always does.
+    $seen = @($ran | ForEach-Object { Get-Result $_ $mode } | Where-Object { $_.scenes.Count -and $_.bodies -and $_.bodies.area_same })
+    $fresh = @($seen | Where-Object { $_.bodies.new -or $_.bodies.gone })
+    Note "  heroes with a new body or none after a cutscene without a change of area: $($fresh.Count) of $($seen.Count)"
+    foreach ($r in $fresh) { Note "    $($r.name): new $($r.bodies.new); gone $($r.bodies.gone)" }
 }
 $Saves = (Get-Item $Saves).FullName.TrimEnd('\', '/')
 $name = (Get-Date -Format "yyyyMMdd-HHmmss") + "-everyscene"

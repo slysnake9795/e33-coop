@@ -2,10 +2,10 @@
 $ErrorActionPreference = "Stop"
 $root = Join-Path $env:RUNNER_TEMP "simscene"
 $win64 = Join-Path $root "game"; $build = Join-Path $root "build"; $saves = Join-Path $root "saves"; $work = Join-Path $root "work"; $tools = Join-Path $root "tools"
-$rel = "ue4ss\Mods\E33Coop\dlls"; $kept = Join-Path $win64 "ue4ss\Mods\E33Coop\logs\20261231-155939"
-New-Item -ItemType Directory -Force (Join-Path $win64 $rel), (Join-Path $build $rel), (Join-Path $saves "123"), $work, $tools, $kept | Out-Null
+$rel = "ue4ss\Mods\E33Coop\dlls"
+New-Item -ItemType Directory -Force (Join-Path $win64 $rel), (Join-Path $build $rel), (Join-Path $saves "123"), $work, $tools | Out-Null
 Set-Content (Join-Path $win64 "$rel\main.dll") "installed"; Set-Content (Join-Path $build "$rel\main.dll") "test"
-Set-Content (Join-Path $saves "123\EXPEDITION_0.sav") "prologue"; Set-Content (Join-Path $kept "snapshot.sav") "GVAS"
+Set-Content (Join-Path $saves "123\EXPEDITION_0.sav") "prologue"; New-Item -ItemType Directory -Force (Join-Path $saves "e33coop-test") | Out-Null; Set-Content (Join-Path $saves "e33coop-test\REPEAT.sav") "GVAS"
 foreach ($exe in "steam.exe", "SandFall-Win64-Shipping.exe", "fakepeer.exe") { Copy-Item "$env:SystemRoot\System32\PING.EXE" (Join-Path $(if ($exe -eq "fakepeer.exe") { $tools } else { $root }) $exe) }
 $steam = Start-Process (Join-Path $root "steam.exe") -ArgumentList "-n", "3000", "127.0.0.1" -PassThru -WindowStyle Hidden
 $fake = Join-Path $root "fake-steam.ps1"
@@ -39,7 +39,7 @@ for ($i = 0; $i -lt $sc.explore.Count -and -not $ended; $i++) {
         "Fight" { Scene $n; E "coop_turn_begin" @{} 1; $ended = $true }
         default { Scene $n }
     }
-    if (-not $ended) { E "tr_step_done" @{ step = $i; do = "scenes"; why = "done" } }
+    if (-not $ended) { E "tr_hero_bodies" @{ same = "played"; new = $(if ($n -eq "Good3") { "Lune" } else { "" }); gone = ""; came = ""; area_same = $true }; E "tr_step_done" @{ step = $i; do = "scenes"; why = "done" } }
 }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
@@ -63,6 +63,7 @@ try {
     $out = Run-It @("-List", $list); Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD") "a good night ends with True"
     Check ($out -match "Cutscenes, skipped: 4 of 4" -and $out -match "Films, paused and then skipped: 1 of 1" -and $out -match "Steps of the story: 1 of 2" -and $out -match "the next one, she is there first: 1 of 1" -and $out -match "watched to the end \(without the credits\): 4 of 4") "all five parts ran"
+    Check ($out -match "without a change of area: 1 of 4" -and $out -match "Good3: new Lune") "new bodies are counted"
     Test-Back
     Save-List @((C "Good1"), (C "Crashes"), (C "Flaky"), (C "OnlyAlone"), (C "Waits" "B"), (C "Nothing" "B"), (C "Lost1" "NoSuchArea"), (C "Lost2" "NoSuchArea"), (C "Lost3" "NoSuchArea"), (C "Last" "B")) @()
     $out = Run-It @("-List", $list, "-Parts", "skip"); Write-Host $out

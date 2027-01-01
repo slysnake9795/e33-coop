@@ -2058,6 +2058,42 @@ void resume_explore(const char* why)
     }
 }
 
+// Which bodies the heroes have before and after a cutscene: the game replaces them after some (D61; Dan: "I wonder if we can expect the game to do that with every
+// cutscene"). "played": the one that this player walks with. The others are the game's followers, whoever steers them.
+std::map<std::string, std::vector<ue::Kept>> g_bodies;
+std::string g_bodies_level;
+
+std::map<std::string, std::vector<UObject*>> hero_bodies()
+{
+    std::map<std::string, std::vector<UObject*>> out;
+    if (UObject* p = game::explore_pawn()) out["played"] = {p};
+    for (const char* h : {"Frey", "Lune", "Maelle", "Sciel", "Verso", "Monoco"})
+        if (auto v = game::actor_instances(ue::from_utf8(std::string("BP_Pawn_AICompanion_") + h + "_C")); !v.empty()) out[h] = std::move(v);
+    return out;
+}
+
+void bodies_before()
+{
+    g_bodies.clear();
+    g_bodies_level = game::current_level();
+    for (const auto& [hero, v] : hero_bodies()) for (UObject* o : v) g_bodies[hero].push_back(ue::Kept(o));
+}
+
+void bodies_after()
+{
+    std::string same, other, gone, came;
+    auto add = [](std::string& to, const std::string& h) { to += (to.empty() ? "" : ",") + h; };
+    const auto now = hero_bodies();
+    for (const auto& [hero, was] : g_bodies) {
+        const auto it = now.find(hero);
+        if (it == now.end()) { add(gone, hero); continue; }
+        const bool kept = std::any_of(was.begin(), was.end(), [&](const ue::Kept& k) { return std::any_of(it->second.begin(), it->second.end(), [&](UObject* o) { return k.is(o); }); });
+        add(kept ? same : other, hero);
+    }
+    for (const auto& [hero, v] : now) if (!g_bodies.count(hero)) add(came, hero);
+    log().write("tr_hero_bodies", JsonObj().add("same", same).add("new", other).add("gone", gone).add("came", came).add("area_same", game::current_level() == g_bodies_level));
+}
+
 void run_explore_step(float dt)
 {
     if (g.step >= g.sc.explore.size()) { finish(true, "explore done"); return; }
@@ -2382,6 +2418,7 @@ void run_explore_step(float dt)
         ++g.metrics["zone_actions"];
         next_step("done");
     } else if (what == "game_action") {
+        bodies_before();
         const std::string how = explore::run_game_action(st["path"].as_string(""));
         log().write("tr_game_action", JsonObj().add("path", st["path"].as_string("")).add("how", how));
         if (how != "ran") { fail("game_action: " + how); return; }
@@ -2406,7 +2443,7 @@ void run_explore_step(float dt)
         if (on && skip >= 0 && g.step_t - began >= skip && explore::scene_look().ahead && asked < 0) { asked = g.step_t; log().write("tr_scene_skip", JsonObj().add("scene", key).add("held", true)); explore::wish_to_skip(); }
         if (talk && !stands && g.step_t >= turn) { turn = g.step_t + 1.5; if (explore::choice_pending()) game::choose_dialogue(0); else game::next_dialogue_line(); }
         if (on || cine || talk || moving || stands || game::map_change_in_progress() || !game::explore_pawn()) calm = -1; else if (calm < 0) calm = g.step_t;
-        if (seen >= static_cast<int>(st["least"].as_int(1)) && calm >= 0 && g.step_t - calm >= st["calm_s"].as_number(12)) { next_step("done"); return; }
+        if (seen >= static_cast<int>(st["least"].as_int(1)) && calm >= 0 && g.step_t - calm >= st["calm_s"].as_number(12)) { bodies_after(); next_step("done"); return; }
     } else if (what == "message_box") {
         // What a crashed game looks like to Windows: a message on the screen and a game that doesn't run on. It closes by itself after "s".
         std::thread([close = st["s"].as_number(6)] {
