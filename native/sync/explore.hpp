@@ -60,6 +60,7 @@ std::string run_game_action(const std::string& path);   // tests: "ran", or why 
 bool between_two_scenes();
 struct SceneLook { double at = -1; bool waits = false;  bool ahead = false; };
 SceneLook scene_look();   // where the cutscene is (s, -1: none), and whether it stands still for another player      // séquence de cinématique en cours (OnSequenceStarted … OnSequenceFinished)
+void note_event();           // something has just changed the world here on purpose: what is compared or read regularly starts anew
 double last_event_age();     // secondes depuis le dernier événement d'exploration (interaction, choix, transition, combat, narration)
 void talk_goes_to_fight();          // this player's talk starts its fight now: the others, who may be at the last line, go on too
 int talk_line();                     // the line that the talk here is at

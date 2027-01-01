@@ -1,7 +1,6 @@
 #include "runner.hpp"
 #include "hero_walk.hpp"
 #include "measure.hpp"
-#include "rest_watch.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -2609,8 +2608,18 @@ void run_explore_step(float dt)
         if (over) next_step("done");
     } else if (what == "measure") {   // the game's own numbers, see measure.hpp
         if (measure::step(st, first)) next_step("done");
-    } else if (what == "rest") {   // what a rest at an expedition flag does, see rest_watch.hpp
-        if (rest_watch::step(HookBus::get(), st, first, g.step_t)) next_step("done");
+    } else if (what == "tire") {   // for a rest (D67): heroes at half health, one healing item of each kind gone
+        std::vector<std::pair<void*, void*>> pairs;
+        reflect::map_pairs(game::gi(), STR("CharactersCollection"), pairs, nullptr, nullptr);
+        for (auto& [k, v] : pairs)
+            if (UObject* cd = *static_cast<UObject**>(v)) ue::set_double(cd, STR("CurrentHP"), (std::max)(1.0, std::floor(ue::get_double(cd, STR("CurrentHP"), 2) / 2)));
+        std::map<std::string, int64_t> have;
+        game::economy_sample(have);
+        std::string took, e1;
+        for (const char* k : {"item:PartyHealConsumable", "item:Consumable_Health_Level0", "item:Consumable_Energy_Level0", "item:Consumable_Revive_Level0"})
+            if (have.count(k) && have[k] > 0 && game::economy_apply(k, -1, e1)) took += (took.empty() ? "" : ",") + std::string(k + 5);
+        log().write("tr_tired", JsonObj().add("took", took).add("health", game::team_health()).add("beaten", game::beaten_until_rest()).add("err", e1));
+        next_step("done");
     } else if (what == "request_pilot") {
         explore::request_pilot();
         next_step("requested");

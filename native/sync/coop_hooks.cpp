@@ -206,6 +206,7 @@ void subscribe()
     // Amélioration d'arme faite par ce joueur (Curateur du camp) : envoyée aussitôt (builds, D13).
     bus.pre(L"/Game/Gameplay/Pictos/BP_ItemUpgradeSystem.BP_ItemUpgradeSystem_C:UpgradeWeaponFromInstance", [](HookCtx&, UFunction*) { builds::on_upgrade_pre(); });
     bus.post(L"/Game/Gameplay/Pictos/BP_ItemUpgradeSystem.BP_ItemUpgradeSystem_C:UpgradeWeaponFromInstance", [](HookCtx&, UFunction*) { builds::on_upgrade_post(); });
+    bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_GI_Custom.BP_jRPG_GI_Custom_C:ResetStateByRestPointUsed", [](HookCtx&, UFunction*) { builds::on_rest(); });
     // Objet utilisé hors combat par ce joueur (élixir de chroma, objet donné à un personnage) : effet rejoué chez les autres.
     bus.pre(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Controller_World.BP_jRPG_Controller_World_C:HealParty", [](HookCtx&, UFunction*) { builds::on_item_use_pre("heal_party"); });
     bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Controller_World.BP_jRPG_Controller_World_C:HealParty", [](HookCtx&, UFunction*) { builds::on_item_use_post(); });

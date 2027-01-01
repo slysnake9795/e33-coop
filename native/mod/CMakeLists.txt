@@ -10,7 +10,6 @@ add_library(${TARGET} SHARED
     ../testrunner/runner.cpp
     ../testrunner/hero_walk.cpp
     ../testrunner/measure.cpp
-    ../testrunner/rest_watch.cpp
     ../sync/coop.cpp
     ../sync/coop_draws.cpp
     ../sync/armor.cpp

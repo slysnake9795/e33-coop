@@ -513,6 +513,7 @@ bool choice_pending() { return s.choice_pending; }
 
 bool sequence_playing() { return s.sequence_playing; }
 
+void note_event() { touch(); }
 double last_event_age() { return s.now - s.last_event_at; }
 
 void set_share_tutorial(bool on) { s.share_tutorial = on; }
