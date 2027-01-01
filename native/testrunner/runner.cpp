@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <thread>
 #include <memory>
 #include <optional>
 #include <set>
@@ -1806,7 +1807,7 @@ UObject* find_interactable(const std::string& prefix)
     for (const wchar_t* cls : {STR("BP_jRPG_NPC_Dialog_C"), STR("BP_jRPG_NPC_Base_C"), STR("BP_InteractionObjectBase_C"),
                                STR("BP_jRPG_InteractionObject_Base_C"), STR("BP_Chest_Regular_C")}) {
         std::vector<UObject*> all;
-        RC::Unreal::UObjectGlobals::FindAllOf(cls, all);
+        ue::find_all_of(cls, all);
         for (UObject* o : all)
             if (ue::short_name(o).rfind(prefix, 0) == 0) return o;
     }
@@ -2402,9 +2403,53 @@ void run_explore_step(float dt)
         }
         const double skip = st["skip_s"].as_number(-1);
         if (on && skip >= 0 && g.step_t - began >= skip && !explore::scene_look().waits && (asked < 0 || g.step_t - asked > 10.0)) { asked = g.step_t; log().write("tr_scene_skip", JsonObj().add("scene", key)); game::skip_cinematic(); }
+        if (on && skip >= 0 && g.step_t - began >= skip && explore::scene_look().ahead && asked < 0) { asked = g.step_t; log().write("tr_scene_skip", JsonObj().add("scene", key).add("held", true)); explore::wish_to_skip(); }
         if (talk && !stands && g.step_t >= turn) { turn = g.step_t + 1.5; if (explore::choice_pending()) game::choose_dialogue(0); else game::next_dialogue_line(); }
         if (on || cine || talk || moving || stands || game::map_change_in_progress() || !game::explore_pawn()) calm = -1; else if (calm < 0) calm = g.step_t;
         if (seen >= static_cast<int>(st["least"].as_int(1)) && calm >= 0 && g.step_t - calm >= st["calm_s"].as_number(12)) { next_step("done"); return; }
+    } else if (what == "message_box") {
+        // What a crashed game looks like to Windows: a message on the screen and a game that doesn't run on. It closes by itself after "s".
+        std::thread([close = st["s"].as_number(6)] {
+            Sleep(static_cast<DWORD>(close * 1000));
+            if (HWND h = FindWindowW(L"#32770", L"E33Coop test")) PostMessageW(h, WM_CLOSE, 0, 0);
+        }).detach();
+        MessageBoxW(nullptr, L"This closes by itself in a few seconds.", L"E33Coop test", MB_OK);
+        next_step("done");
+    } else if (what == "lose_body") {
+        // The game destroys the body of the other player's hero and throws it away "gc_after" s later, as after the cutscene that brought the host down on
+        // 2026-12-31 (D61). Then the old address is used once on purpose: the mod has to refuse it. "hero" only, without "gc_after": just counts the bodies.
+        static std::vector<UObject*> gone;
+        static bool thrown = false, counted = false;
+        const double gc_after = st["gc_after"].as_number(-1), over = gc_after < 0 ? 0 : gc_after + 10;
+        const std::wstring cls = ue::from_utf8("BP_Pawn_AICompanion_" + st["hero"].as_string("Lune") + "_C");
+        if (first) {
+            gone.clear();
+            thrown = counted = false;
+            if (gc_after >= 0) {
+                gone = game::actor_instances(cls);
+                for (UObject* o : gone) if (ue::Call c(o, STR("K2_DestroyActor")); c) c.invoke();
+                log().write("tr_lose_body", JsonObj().add("bodies", static_cast<int64_t>(gone.size())).add("left", static_cast<int64_t>(game::actor_instances(cls).size())));
+            }
+        }
+        if (gc_after >= 0 && !thrown && g.step_t >= gc_after) {
+            thrown = true;
+            if (ue::Call c(ue::find_object(STR("/Script/Engine.Default__KismetSystemLibrary")), STR("CollectGarbage")); c) c.invoke();   // done at the end of this frame
+        }
+        if (thrown && !counted && g.step_t >= gc_after + 1) {
+            counted = true;
+            int there = 0, called = 0;
+            for (UObject* o : gone) {
+                if (ue::live(o)) ++there;   // something else may have that address by now
+                else if (ue::Call c(o, STR("K2_GetActorLocation")); c && c.invoke()) ++called;
+            }
+            log().write("tr_body_gone", JsonObj().add("bodies", static_cast<int64_t>(gone.size())).add("still_there", there).add("called", called));
+        }
+        if (g.step_t < over) return;
+        int hidden = 0;
+        const auto now = game::actor_instances(cls);
+        for (UObject* o : now) if (ue::get_bool(o, STR("bHidden"))) ++hidden;
+        log().write("tr_bodies", JsonObj().add("bodies", static_cast<int64_t>(now.size())).add("hidden", hidden).add("after", gc_after >= 0 ? "destroyed" : "scene"));
+        next_step("done");
     } else if (what == "stays_free") {
         // The other player is in a scene that never comes here: the game may not stand still for it (D60).
         static double stood = 0, was = 0;

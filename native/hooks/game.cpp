@@ -161,7 +161,7 @@ std::vector<UObject*> by_spot(std::vector<UObject*> v)
 
 UObject* gi()
 {
-    if (!g_gi) g_gi = UObjectGlobals::FindFirstOf(STR("BP_jRPG_GI_Custom_C"));
+    if (!g_gi) g_gi = ue::first_of(STR("BP_jRPG_GI_Custom_C"));
     return g_gi;
 }
 
@@ -175,8 +175,8 @@ UObject* controller()
 UObject* battle_manager() { return ue::get_object(controller(), STR("AC_jRPG_BattleManager")); }
 UObject* save_manager() { return ue::get_object(gi(), STR("SaveManager")); }
 
-UObject* main_menu() { return UObjectGlobals::FindFirstOf(STR("WBP_MM_MainMenu_C")); }
-UObject* world_pawn() { return UObjectGlobals::FindFirstOf(STR("BP_jRPG_Character_World_C")); }
+UObject* main_menu() { return ue::first_of(STR("WBP_MM_MainMenu_C")); }
+UObject* world_pawn() { return ue::first_of(STR("BP_jRPG_Character_World_C")); }
 
 // Another number for each controller of the player, so for each level: what was found in the level before may be gone.
 static int level_number()
@@ -196,7 +196,7 @@ UObject* input_subsystem()
     static int level = -1;
     if (!sub || level != level_number()) {
         level = level_number();
-        sub = UObjectGlobals::FindFirstOf(STR("EnhancedInputLocalPlayerSubsystem"));
+        sub = ue::first_of(STR("EnhancedInputLocalPlayerSubsystem"));
     }
     return sub;
 }
@@ -240,7 +240,7 @@ std::vector<UObject*> players()
 std::vector<UObject*> instances_of(const wchar_t* base_class)
 {
     std::vector<UObject*> out;
-    UObjectGlobals::FindAllOf(base_class, out);   // classes dérivées comprises
+    ue::find_all_of(base_class, out);   // classes dérivées comprises
     return out;
 }
 
@@ -334,13 +334,13 @@ bool trigger_battle(const std::wstring& encounter, const std::vector<std::wstrin
     if (!dt || !cls) { err = "encounter table or trigger class not loaded"; return false; }
 
     std::vector<UObject*> maps;
-    UObjectGlobals::FindAllOf(STR("BP_BattleMap_C"), maps);
+    ue::find_all_of(STR("BP_BattleMap_C"), maps);
     if (maps.empty()) { err = "no BP_BattleMap_C in level"; return false; }
     // Arène la plus proche du personnage du joueur. (Avant : la première par nom, qui pouvait être ailleurs
     // dans le niveau, hors du décor chargé : caméra dans la roche, écran noir pendant les attaques ennemies.)
     std::sort(maps.begin(), maps.end(), [](UObject* a, UObject* b) { return a->GetName() < b->GetName(); });
     double best_d2 = -1;
-    if (UObject* pawn = UObjectGlobals::FindFirstOf(STR("BP_jRPG_Character_World_C")); pawn) {
+    if (UObject* pawn = ue::first_of(STR("BP_jRPG_Character_World_C")); pawn) {
         if (auto p = actor_location(pawn)) {
             std::stable_sort(maps.begin(), maps.end(), [&](UObject* a, UObject* b) {
                 auto la = actor_location(a), lb = actor_location(b);
@@ -1488,9 +1488,9 @@ bool change_map(const std::wstring& level, const std::wstring& spawn_tag)
 std::vector<UObject*> actor_instances(const std::wstring& cls)
 {
     std::vector<UObject*> all, out;
-    UObjectGlobals::FindAllOf(cls.c_str(), all);
+    ue::find_all_of(cls.c_str(), all);
     for (UObject* o : all)
-        if (o && ue::to_utf8(o->GetName()).rfind("Default__", 0) != 0) out.push_back(o);   // objet par défaut de la classe
+        if (ue::in_use(o) && ue::to_utf8(o->GetName()).rfind("Default__", 0) != 0) out.push_back(o);   // objet par défaut de la classe ; ni ceux que le jeu a retirés du monde (D61)
     return out;
 }
 
@@ -1504,7 +1504,7 @@ UObject* own_arena(const std::string& encounter, std::string& all)
     }
     std::erase_if(words, [](const std::string& w) { return w.size() < 4 || w == "boss" || w == "alpha" || w == "battle" || w == "quest"; });   // short ones: the area
     std::vector<UObject*> maps;
-    UObjectGlobals::FindAllOf(STR("BP_BattleMap_C"), maps);   // with the arenas made for one boss, whose classes come from this one
+    ue::find_all_of(STR("BP_BattleMap_C"), maps);   // with the arenas made for one boss, whose classes come from this one
     UObject* found = nullptr;
     for (UObject* m : maps) {
         const std::string name = ue::short_name(m->GetClassPrivate()) + ":" + ue::short_name(m);
@@ -1704,7 +1704,7 @@ static std::vector<std::string> g_passive_capsules, g_passive_detection;
 int passive_world_enemies()
 {
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
+    ue::find_all_of(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
     int n = 0;
     auto remember = [](std::vector<std::string>& v, const std::string& name) {
         if (std::find(v.begin(), v.end(), name) == v.end()) v.push_back(name);
@@ -1736,7 +1736,7 @@ int restore_world_enemies()
 {
     if (g_passive_capsules.empty() && g_passive_detection.empty()) return 0;
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
+    ue::find_all_of(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
     auto has = [](const std::vector<std::string>& v, const std::string& name) { return std::find(v.begin(), v.end(), name) != v.end(); };
     int n = 0;
     for (UObject* e : all) {
@@ -1764,7 +1764,7 @@ int restore_world_enemies()
 UObject* find_world_enemy(const std::string& name)
 {
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
+    ue::find_all_of(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
     if (!name.empty()) {
         for (UObject* e : all) if (ue::short_name(e) == name) return e;
         return nullptr;
@@ -1822,7 +1822,7 @@ UObject* defeat_modal(UObject* screen, bool* visible, UObject* skip)
     if (!screen) return nullptr;
     UObject* hidden = nullptr;
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("WBP_ModalPopup_C"), all);
+    ue::find_all_of(STR("WBP_ModalPopup_C"), all);
     for (UObject* m : all) {
         if (!m || m == skip || ue::get_object(m, STR("ParentActivatableWidget")) != screen || !ue::get_bool(m, STR("bIsActive"))) continue;
         // ESlateVisibility : 1 réduite (Collapsed), 2 masquée (Hidden)
@@ -1844,24 +1844,42 @@ bool is_game_paused()
     return c.out_bool(STR("ReturnValue"));
 }
 
+// FQualifiedFrameTime: frame (int32), part of a frame (float), frames per second (int32 / int32)
+static double frame_time(UObject* player, const wchar_t* fn)
+{
+    ue::Call at(player, fn);
+    if (!at || at.param_size(STR("ReturnValue")) != 16 || !at.invoke()) return kNoTime;
+    const auto* v = static_cast<const int32_t*>(at.param_ptr(STR("ReturnValue")));
+    return v && v[2] > 0 ? static_cast<double>(v[0]) * v[3] / v[2] : kNoTime;
+}
+
+double sequence_start(UObject* player) { return frame_time(player, STR("GetStartTime")); }
+
 std::map<UObject*, double> playing_sequences()
 {
     std::map<UObject*, double> out;
     for (UObject* p : actor_instances(STR("LevelSequencePlayer"))) {
-        ue::Call on(p, STR("IsPlaying")), at(p, STR("GetCurrentTime"));
+        ue::Call on(p, STR("IsPlaying"));
         if (!on || !on.invoke() || !on.out_bool(STR("ReturnValue"))) continue;
-        // FQualifiedFrameTime: frame (int32), part of a frame (float), frames per second (int32 / int32)
-        if (!at || at.param_size(STR("ReturnValue")) != 16 || !at.invoke()) continue;
-        const auto* v = static_cast<const int32_t*>(at.param_ptr(STR("ReturnValue")));
-        out[p] = v && v[2] > 0 ? static_cast<double>(v[0]) * v[3] / v[2] : -1;
+        out[p] = frame_time(p, STR("GetCurrentTime"));
     }
     return out;
+}
+
+std::string sequence_of(UObject* player) { UObject* q = ue::get_object(player, STR("Sequence")); return q ? ue::full_name(q) : ""; }
+
+double film_time(UObject* media)
+{
+    ue::Call c(media, STR("GetTime"));   // FTimespan: an int64 in steps of 0.1 microseconds
+    if (!c || c.param_size(STR("ReturnValue")) != 8 || !c.invoke()) return -1;
+    const auto* v = static_cast<const int64_t*>(c.param_ptr(STR("ReturnValue")));
+    return v ? static_cast<double>(*v) / 1e7 : -1;
 }
 
 UObject* tutorial_card()
 {
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("WBP_TutorialCard_C"), all);
+    ue::find_all_of(STR("WBP_TutorialCard_C"), all);
     for (UObject* w : all) {
         ue::Call c(w, STR("IsActivated"));
         if (c && c.invoke() && c.out_bool(STR("ReturnValue"))) return w;
@@ -1971,7 +1989,7 @@ bool back_to_title()
 bool run_zone_action(const std::string& name_part, std::string& err)
 {
     std::vector<UObject*> zones;
-    UObjectGlobals::FindAllOf(STR("BP_GameActionTriggerZone_C"), zones);
+    ue::find_all_of(STR("BP_GameActionTriggerZone_C"), zones);
     UObject* zone = nullptr;
     for (UObject* z : zones) if (ue::short_name(z).find(name_part) != std::string::npos) { zone = z; break; }
     if (!zone) { err = "zone not found: " + name_part; return false; }
@@ -2483,7 +2501,7 @@ std::vector<UObject*> data_tables()
     std::vector<UObject*> out;
     for (const wchar_t* cls : {STR("DataTable"), STR("CompositeDataTable")}) {
         std::vector<UObject*> all;
-        UObjectGlobals::FindAllOf(cls, all);
+        ue::find_all_of(cls, all);
         for (UObject* t : all) if (t && std::find(out.begin(), out.end(), t) == out.end()) out.push_back(t);
     }
     return out;
@@ -2497,7 +2515,7 @@ std::vector<PassiveRow> passive_rows()
     if (!known.empty())   // by class: a look by path goes through every object of the game and its owners, slow and once a crash (build 92)
         for (const wchar_t* cls : {STR("DataTable"), STR("CompositeDataTable")}) {
             std::vector<UObject*> all;
-            UObjectGlobals::FindAllOf(cls, all);
+            ue::find_all_of(cls, all);
             for (UObject* t : all)
                 if (t && std::find(known.begin(), known.end(), ue::to_utf8(t->GetName())) != known.end() && std::find(tables.begin(), tables.end(), t) == tables.end()) {
                     auto** rs = ue::value_ptr<UStruct*>(t, STR("RowStruct"));
@@ -2510,7 +2528,7 @@ std::vector<PassiveRow> passive_rows()
         std::string names;
         for (const wchar_t* cls : {STR("DataTable"), STR("CompositeDataTable")}) {
             std::vector<UObject*> all;
-            UObjectGlobals::FindAllOf(cls, all);
+            ue::find_all_of(cls, all);
             for (UObject* t : all) {
                 auto** rs = t ? ue::value_ptr<UStruct*>(t, STR("RowStruct")) : nullptr;
                 if (!rs || !*rs || std::find(tables.begin(), tables.end(), t) != tables.end()) continue;
@@ -2594,8 +2612,8 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
     }
     if (op == "materials") {   // what the Curator asks for: a stack of each, and gold
         std::vector<UObject*> tables, more;
-        UObjectGlobals::FindAllOf(STR("DataTable"), tables);
-        UObjectGlobals::FindAllOf(STR("CompositeDataTable"), more);
+        ue::find_all_of(STR("DataTable"), tables);
+        ue::find_all_of(STR("CompositeDataTable"), more);
         tables.insert(tables.end(), more.begin(), more.end());
         int given = 0;
         for (UObject* t : tables) {
@@ -2626,10 +2644,10 @@ bool build_test(const std::string& op, const std::string& hero, const std::strin
         std::string worn_weapon;
         for (auto& [place, item] : worn) if (lower(item).find(hero == "Lune" ? "im" : "am") != std::string::npos) { worn_weapon = lower(item); weapon = place.first; }
         std::vector<UObject*> tables;
-        UObjectGlobals::FindAllOf(STR("DataTable"), tables);
+        ue::find_all_of(STR("DataTable"), tables);
         {
             std::vector<UObject*> more;
-            UObjectGlobals::FindAllOf(STR("CompositeDataTable"), more);
+            ue::find_all_of(STR("CompositeDataTable"), more);
             tables.insert(tables.end(), more.begin(), more.end());
         }
         std::string seen;
@@ -2750,7 +2768,7 @@ bool add_story_hero(const std::string& name, int level, std::string& err)
         // The game's own starting state of each hero. This table comes with the action that swaps two heroes in the story.
         load_asset(STR("/Game/Gameplay/GameActionsSystem/ReplaceCharacter/BP_GameActionInstance_ReplaceCharacter.BP_GameActionInstance_ReplaceCharacter_C"));
         std::vector<UObject*> tables;
-        UObjectGlobals::FindAllOf(STR("DataTable"), tables);
+        ue::find_all_of(STR("DataTable"), tables);
         UObject* dt = nullptr;
         for (UObject* t : tables) if (t && ue::to_utf8(t->GetName()) == "DT_jRPG_CharacterSaveStates") { dt = t; break; }
         if (!dt) { err = "DT_jRPG_CharacterSaveStates not loaded (" + std::to_string(tables.size()) + " tables)"; return false; }
@@ -3012,7 +3030,7 @@ std::string active_contexts_with_key(const char* key)
     UObject* sub = input_subsystem();
     if (!sub) return "?";
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("InputMappingContext"), all);
+    ue::find_all_of(STR("InputMappingContext"), all);
     std::string out;
     for (UObject* imc : all) {
         ue::Call has(sub, STR("HasMappingContext"));
@@ -3033,7 +3051,7 @@ std::string top_context_for_key(const char* key)
     UObject* sub = input_subsystem();
     if (!sub) return "?";
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("InputMappingContext"), all);
+    ue::find_all_of(STR("InputMappingContext"), all);
     std::string best;
     int64_t best_prio = -1000000;
     for (UObject* imc : all) {
@@ -3053,7 +3071,7 @@ std::string top_context_for_key(const char* key)
 std::string active_common_widgets()
 {
     std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("CommonActivatableWidget"), all);
+    ue::find_all_of(STR("CommonActivatableWidget"), all);
     std::string out;
     int n = 0;
     for (UObject* w : all) {

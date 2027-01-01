@@ -251,9 +251,10 @@ proto::Defense defense_of(const std::string& d, bool jumpable)
 struct SceneAlong {
     json::Value cfg;
     std::string cur, theirs, next_key;
-    double at = 0, next_at = -1, their_s = 0, next_pos = 0, over_at = -1;
+    double told_at = -1, at = 0, next_at = -1, their_s = 0, next_pos = 0, over_at = -1;
     bool active = false, asked = false, game_asked = false;
     int count = 0;
+    std::map<std::string, int> count_of;
     uint32_t seq = 5000;
 
     bool on() const { return cfg.is_object(); }
@@ -277,9 +278,9 @@ struct SceneAlong {
     template <class Send>
     void go(const std::string& key, uint8_t me, double now, JsonLog& log, Send&& send)
     {
-        cur = key; at = now; asked = game_asked = false; over_at = next_at = -1; ++count;
+        told_at = now + cfg["late"][key].as_number(0);   // its first picture there: a PC that loads slowly
+        cur = key; at = told_at; asked = game_asked = false; over_at = next_at = -1; ++count; ++count_of[key];
         if (!active) { active = true; send(proto::NarrativeState{me, proto::NarrativeKind::Cinematic, true, ++seq}, true); }
-        send(proto::Reached{me, proto::ReachedWhat::Scene, 0, key}, true);
         log.write("along_scene", JsonObj().add("scene", key).add("game_is_in", theirs));
     }
     // true: all its scenes are over now.
@@ -288,8 +289,16 @@ struct SceneAlong {
     {
         if (!on()) return false;
         if (next_at >= 0 && now >= next_at) go(next_key, me, now, log, send);
-        if (cur.empty()) return false;
-        if (now >= next_pos) { next_pos = now + 0.25; send(proto::ScenePos{me, false, static_cast<uint32_t>((theirs == cur ? their_s : 0) * 1000), cur}, false); }
+        if (cur.empty() || now < told_at) return false;
+        if (told_at >= 0) { told_at = -1; send(proto::Reached{me, proto::ReachedWhat::Scene, 0, cur}, true); }
+        // Gone from one moment to the next, as in a crash, the n-th time that they are in that scene. Nobody hears of it.
+        if (const json::Value& q = cfg["quit"]; q.is_object() && q["scene"].as_string("") == cur && count_of[cur] >= q["n"].as_int(1) && now - at >= q["after_s"].as_number(0)) {
+            log.write("along_quit", JsonObj().add("scene", cur));
+            Sleep(200);
+            std::_Exit(0);
+        }
+        const double stop = cfg["stop"][cur].as_number(-1);   // they pause it there (Esc) and go on only by skipping
+        if (now >= next_pos) { next_pos = now + 0.25; send(proto::ScenePos{me, stop >= 0 && theirs == cur && their_s >= stop, static_cast<uint32_t>((theirs == cur ? stop >= 0 ? std::min(stop, their_s) : their_s : 0) * 1000), cur}, false); }
         const double skip = cfg["skip_s"].as_number(-1);
         if (skip >= 0 && !asked && theirs == cur && now - at >= skip) { asked = true; send(proto::SceneSkip{me, ++seq, cur}, true); }
         if (asked && game_asked) {

@@ -52,6 +52,27 @@ bool get_bool(UObject* o, const wchar_t* name, bool def = false);
 UObject* get_object(UObject* o, const wchar_t* name);
 // Whether this address really holds an object of the game: for a value from a field that nobody has looked at before. Never crashes.
 bool is_object(const void* p);
+// Is this still an object, not one that the game has thrown away? The address alone doesn't tell: a call on a body that was gone crashed the host on
+// 2026-12-31 (docs/DECISIONS.md D61). Call, prop and the names below ask this by themselves. Never crashes.
+bool live(const void* o);
+// Live, and not taken out of the world either: the game throws such an object away with its next clean-up, up to a minute later.
+bool in_use(const void* o);
+// The objects of a class and of those made from it, without those that the game has already given up. Goes through every object of the game (about 1 ms).
+void find_all_of(const wchar_t* cls, std::vector<UObject*>& out);
+UObject* first_of(const wchar_t* cls);
+
+// An object that is kept from one frame to the next. get() gives nothing once that one is gone, also when another has its address by now.
+class Kept {
+public:
+    Kept() = default;
+    explicit Kept(UObject* o);
+    UObject* get() const;
+    bool is(const UObject* o) const { return o && o == o_ && get(); }
+private:
+    UObject* o_ = nullptr;
+    uint64_t name_ = 0;
+    int32_t index_ = -1;
+};
 std::vector<UObject*> get_object_array(UObject* o, const wchar_t* name);
 std::string get_name_string(UObject* o, const wchar_t* name);       // FName -> UTF-8
 bool set_bool(UObject* o, const wchar_t* name, bool v);
