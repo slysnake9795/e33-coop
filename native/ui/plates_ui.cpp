@@ -41,7 +41,8 @@ constexpr double kTileW = 36 * kUnit, kTileH = 48 * kUnit;     // a picture; the
 constexpr double kStep = 28 * kUnit;                           // from one plate to the next
 constexpr double kBarEnd = 349, kBarY = 75, kGap = 20;         // the bar's right end from the middle of the screen, and its height (measured on pictures of the game: its widget is in the battle screen's
                                                                // BossOverheadBox, whose own size says nothing about it)
-constexpr double kSmall = 0.62, kSmallGap = 14;                // at an enemy's own bar: the size against a boss's, and the way from the bar's end
+constexpr double kSmall = 0.67;                                // at an enemy's own bar, in units of the screen: the game draws that bar at about this size
+constexpr double kSmallGap = 20, kSmallUp = 12;                // and in the bar's own units: behind its end (its number hangs over there), above its line (statuses are below)
 constexpr double kOwnBar = 225;                                // width of such a bar (measured on pictures too), for when it can't be found
 constexpr double kFall = 0.75;                                 // seconds
 constexpr double kCardMax = 90;                                // the card closes by itself, so that nobody is ever stuck
@@ -309,11 +310,11 @@ bool place_of(const armor::Plated& v, UObject* screen, UObject* canvas, const Ve
             Vec in, in_wide;
             if (!place_in(b.host, b.bar, in, in_wide)) return false;
             host = b.host;
-            unit = kSmall * in_wide.x / wide.x;   // the bar's canvas may be drawn larger or smaller than the battle screen's
+            unit = 1;   // the game draws the bar larger or smaller as it likes, and the plates with it
             bar = in;
             wide = in_wide;
         }
-        at = {bar.x + wide.x + kSmallGap * unit / kSmall, bar.y + wide.y / 2};
+        at = {bar.x + wide.x + kSmallGap * unit, bar.y + wide.y / 2 - kSmallUp * unit};
         return true;
     }
     // Nothing of the enemy's is a widget: no use in looking on. With one that was never seen, it isn't drawn yet.
@@ -322,7 +323,7 @@ bool place_of(const armor::Plated& v, UObject* screen, UObject* canvas, const Ve
     if (told != g.fight) { told = g.fight; log().write("plates_place", JsonObj().add("spot", v.spot).add("how", "next to the enemy")); }
     b.next = g_now + 5;
     if (!on_screen(v.enemy, size, bar)) return false;
-    at = {bar.x + kOwnBar / 2 + kSmallGap, bar.y};
+    at = {bar.x + kOwnBar * unit / 2 + kSmallGap * unit, bar.y - kSmallUp * unit};
     return true;
 }
 
