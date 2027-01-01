@@ -7,10 +7,12 @@
 #   -Stage long: Conductive Shock on the Portier on turn 1 (a Volester in the air dodges skills, so it stayed unseen in the first run), two Immolations whose damage jumps, then Thunderfall.
 #   -Stage gustave: only Gustave. The test shocks the Portier, one stack short. Overcharge with full Charges makes it conductive, its sure critical hit adds no stack (or the Portier would be
 #            Overloaded). Then two Lumiere Assaults whose damage jumps, and another full Overcharge.
+#   -Stage look: to watch. All four heroes against a Portier. On Lune's first turn the test shocks the Portier and three heroes, then the lightning looks of the list below ($looks) come
+#            one after the other, 4 seconds each, with a number on the screen (ui/frozen_look.cpp). The heroes wait meanwhile.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
-    [ValidateSet("first", "long", "gustave")][string]$Stage = "first",
+    [ValidateSet("first", "long", "gustave", "look")][string]$Stage = "first",
     [int]$SettleSec = 8,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -58,6 +60,36 @@ function Asset($hero, $name) {
 }
 function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill; combo = @("perfect", "success"); "else" = @{ type = "attack"; combo = @("perfect", "success") } } }
 
+# The looks, one per line (+: belongs to the one before it): kind|file|words|color|size|speed|where, see frozen_look.cpp. All names come from the game's own files (list-game-files.ps1).
+# A surface that a body can't wear is left out while the game runs, its number too.
+$looks = @'
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|Lightning sparks
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_LightningOnceSmall|Small arcs all over||||spread
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_Lightning|Lightning
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_LightningRework|Lightning, newer
+effect|Characters/Enemies/YellowForest/Boss_Scavenger/PlaceHolder_FX/FX_ElectricCharge|Electric charge
+effect|FX/FX_Leo/FX/Lune/Orbs/Systems/FX_Orb_Electric|Electric orb
+effect|FX/FX_Leo/FX/Lune/Thunder_Fall/Systems/FX_Thunder_Fall_Charge|Thunderfall charge
+effect|FX/FX_Leo/FX/Lune/Thunder_Fall/Systems/NS_Impact_Electric1|Thunderfall impacts all over||||spread
+effect|FX/Packs/Realistic_Starter_VFX_Pack_Niagara/Niagara/Destruction/NS_Destruction_Electric|Short circuit
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_BallLightning|Ball lightning
+effect|FX/FX_Leo/FX/Weapons/Systems/FX_ShardsLightning|Lightning shards
+effect|FX/FX_Leo/FX/Generic/Systems/FX_MecanicalSparks|Blue sparks all over|0.35,0.6,1|||spread
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_ExplosionLightning|Lightning bursts
+surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Electric glow|0.35,0.6,1
+skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Thunder Eveque, metal
+skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Wood_Lightning_Alpha|Thunder Eveque, wood
+surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Glow and sparks|0.35,0.6,1
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning
+surface|FX/FX_Leo/Materials/M_MimeFXOverlay|Glow and small arcs|0.35,0.6,1
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_LightningOnceSmall|||||spread
+skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Thunder Eveque and small arcs
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_LightningOnceSmall|||||spread
+'@
+function Write-Looks($path) {
+    $lines = $looks -split "\r?\n" | Where-Object { $_ } | ForEach-Object { $f = $_ -split "\|"; $f[1] = "/Game/$($f[1]).$(($f[1] -split '/')[-1])"; $f -join "|" }
+    [IO.File]::WriteAllLines($path, [string[]]$lines)   # no BOM
+}
 function New-Scenario {
     $elec = { param($n) $x = Skill "Lune" "Electrify"; $x.target = "enemy:$n"; $x }
     $fire = Skill "Lune" "Immolation"; $fire.target = "enemy:2"
@@ -84,7 +116,21 @@ function New-Scenario {
         $sc.sure_crits = @(, "UnleashCharge"); $sc.full_charge = @(1, 4); $sc.prep = @{ Frey = @(, @{ shock = @(, "E0") }) }
         $sc.actions = @($over, $plain, $plain, $over); $sc.done = @{ Frey = 4 }
     }
+    if ($Stage -eq "look") {
+        $sc.party = @("Frey", "Lune", "Maelle", "Sciel"); $sc.encounter = "SM_Portier*1"; $sc.Remove("pictos"); $sc.Remove("lune_stains"); $sc.action_delay_s = 6
+        foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
+        $sc.prep = @{ Lune = @(, @{ shock = @("E0", "H0", "H1", "H2") }) }; $sc.actions = @(, (& $elec 0)); $sc.done = @{ Lune = 1 }; $sc.max_turns = 14
+        $sc.launch_args += "-e33shocklooks=$(Join-Path $dir "looks.txt")"
+    }
     $sc
+}
+# Which look was shown when (the pictures are named after the PC's clock).
+function Show-Look($ev) {
+    $shown = @(& $ev '"ev":"look_show"' | Where-Object { -not $_.data.over }); $seen = @($shown | Where-Object { $_.data.bodies })
+    Say ($seen.Count) "lightning looks shown: $($seen.Count) of $($shown.Count)"
+    Say (@(& $ev '"ev":"look_show"' | Where-Object { $_.data.over }).Count) "the whole list was gone through"
+    foreach ($x in $shown) { Write-Host "      $($x.data.number) at $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')) $($x.data.words): $(if ($x.data.bodies) { "on $($x.data.bodies)" } else { 'NOT shown' }) $($x.data.bad)" }
+    foreach ($h in @(& $ev '"ev":"frame_hitch"' | Where-Object { $_.data.steps.frozen_look -gt 15 })) { Write-Host "      stutter of $($h.data.dt_ms) ms, $($h.data.steps.frozen_look) of them by the looks" }
 }
 # Each turn in a line, then the answers.
 function Show-Shock($ev) {
@@ -147,6 +193,7 @@ try {
     $dir = Join-Path $batch $Stage
     New-Item -ItemType Directory -Force $dir | Out-Null
     $scenario = Join-Path $dir "scenario.json"
+    if ($Stage -eq "look") { Write-Looks (Join-Path $dir "looks.txt") }
     Save-Json $scenario (New-Scenario)
     $limit = 600
     Write-Host "One fight by itself, hands off."
@@ -158,7 +205,7 @@ try {
     $shot = Get-Date
     while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
         Start-Sleep 1
-        if (((Get-Date) - $shot).TotalSeconds -ge 2) { Save-Picture $dir; $shot = Get-Date }
+        if (((Get-Date) - $shot).TotalSeconds -ge $(if ($Stage -eq "look") { 1 } else { 2 })) { Save-Picture $dir; $shot = Get-Date }
     }
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
     Start-Sleep $SettleSec
@@ -172,7 +219,7 @@ try {
     $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
     if (-not $log) { throw "the game left no log" }
     $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
-    Show-Shock $ev
+    if ($Stage -eq "look") { Show-Look $ev } else { Show-Shock $ev }
 } catch {
     Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")

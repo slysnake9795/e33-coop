@@ -1112,3 +1112,8 @@ so the effects sit on the attack on one hero, whatever its number of hits. Of th
 **Test**: `tools/dev/landed-test.ps1`, one short fight, every hero takes every hit.
 **First run** (build 211, one PC, level 4, heroes still dodged part of the hits): all five effects came and matched their numbers: Shell 3 times, a shield for each ally once, 1 AP twice, the Volester's healing 7 times, the Abbest's once (20 %); none of the 15 dodged attacks gave anything. Two landed shots of the Abbest wait for Wards.
 **Found there**: Shell lasted one turn longer than meant (4 and 2 instead of 3 and 1), because the game adds a turn when it puts a status on; fixed, not seen yet. A Volester has only 96 health there and a landed hit does 146, so half of it healed it from half to full every time; a quarter since then, about 36. **Open**: the Évêque, the variants, both sides of a co-op fight.
+
+## D64 — The look of shock and Overloaded on the body (2027-01-01, Dan: "exactly like we did with frost and frozen", "can look at burn as a good refrence...but obviously a lightning effect instead")
+`ui/frozen_look.cpp` now keeps two layers per body, ice and lightning, which come and go by themselves, so that a target can have frost and shock at once. Where both would change the surface, ice wins; effects of both stay. Only frozen stops the animations.
+**New sort of effect** (`spread`): five of them all over the body, each at another place whenever it starts again, so that it clings to the whole body as Burn does.
+**Trial**: `shock-test.ps1 -Stage look` shows 19 looks made of the game's own lightning, for Dan to pick one for shock (`kShock`) and one for Overloaded (`kOverloaded`). Until then both are empty and nothing shows in a normal fight. Not seen in the game yet.

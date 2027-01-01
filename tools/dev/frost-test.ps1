@@ -1,7 +1,7 @@
 # Frost and freezing, see docs/DECISIONS.md D55. Four fights in Spring Meadows at level 4 against a Portier, a Lancelier and a Volester.
 #   first    by itself, a handful of turns, one launch: only Lune against a Portier, Ice Lance every turn. Does it give frost, and is that to be seen at the health bar?
 #   look     by itself, 16 turns at most, one launch: the icons and the frozen bodies. Lune's Ice Lance gives a Portier frost; on her second turn the test freezes it, Gustave and Lune
-#            herself. They stand still, and what the game has of ice is shown on them, 4 seconds each with a number on the screen (ice_show in the log). Last, the game's own Freeze.
+#            herself. They stand still, and what the game has of ice is shown on them, 4 seconds each with a number on the screen (look_show in the log). Last, the game's own Freeze.
 #   ice      by itself, 14 turns at most, one launch: the looks that Dan chose. Only Lune against a Portier, Ice Lance every turn, nothing forced:
 #            frost, frozen by the real rules, out of the ice, immune. (The first version froze the Portier and Gustave by force, which looked like a mistake of the game to Dan.)
 #   host     by itself, 32 turns at most: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Two Lanceliers: Lune freezes the first one with Ice Lance,
@@ -232,8 +232,8 @@ function Show-Look($ev) {
     $head = @(& $ev '"ev":"frost_portrait"'); Say ($head.Count) "icons at a portrait: $($head.Count) ($(@($head | Select-Object -First 3 | ForEach-Object { $_.data.text }) -join ', '))"
     $on = @(& $ev '"ev":"frozen_look"' | Where-Object { $_.data.on -and $_.data.frozen }); Say ($on.Count -ge 2 -and -not @($on | Where-Object { -not $_.data.still }).Count) "frozen bodies: $($on.Count) ($(@($on | ForEach-Object { "$($_.data.who), $($_.data.meshes) parts" }) -join '; '))"
     $still = @(& $ev '"ev":"frozen_still"'); Say (@($still | Where-Object { $_.data.still }).Count) "stood still: $(@($still | Where-Object { $_.data.still }).Count) times, moved for a hit or a parry: $(@($still | Where-Object { -not $_.data.still }).Count) times"
-    $shown = @(& $ev '"ev":"ice_show"' | Where-Object { -not $_.data.over }); $seen = @($shown | Where-Object { $_.data.bodies }); Say ($seen.Count) "icy looks shown: $($seen.Count) of $($shown.Count)"
-    Say (@(& $ev '"ev":"ice_show"' | Where-Object { $_.data.over }).Count) "the whole list was gone through"
+    $shown = @(& $ev '"ev":"look_show"' | Where-Object { -not $_.data.over }); $seen = @($shown | Where-Object { $_.data.bodies }); Say ($seen.Count) "icy looks shown: $($seen.Count) of $($shown.Count)"
+    Say (@(& $ev '"ev":"look_show"' | Where-Object { $_.data.over }).Count) "the whole list was gone through"
     foreach ($x in $shown) { Write-Host "      $($x.data.number) at $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')) $($x.data.words): $(if ($x.data.bodies) { "on $($x.data.bodies)" } else { 'NOT shown' }) $($x.data.bad)" }
 }
 
