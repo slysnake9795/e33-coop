@@ -915,6 +915,7 @@ each would make the host's rule text too long); the slow Bruler 4, the three Orp
 Jerijeri and Pinabby 2. Two heroes fight a merchant, and the two players may well bring nobody who can Break (the first such skills of Lune, Maelle and Sciel cost 2 to 3 points). A plate that stays up
 takes 9.5% off each hit (two: 19%) and makes the fight at least five attacks long (six), so it can always be won. **None**: Petanks (they run away after three or four turns), mimes (hardly take damage until broken anyway),
 arena duels, the Chromatic Sakapatates of the later hidden arena, and everything of later areas. Not seen in the game yet.
+**The tournament** in Gestral Village, Sciel included, and the hidden arena's same four fighters have 1 plate since build 241 or later: two heroes fight there with the mod, as against a merchant. This replaces the "none" above.
 **Who really stands in Act 1** (Dan, 2027-01-01: "Check all act one areas"): an area's prefix in an enemy's name doesn't say where it stands. The game's tables don't either, so the list comes from several guides
 (`act-1-plates-and-wards.md`). From later areas' files: the Troubadour (Flying Waters), the Orphelins (Yellow Harvest), Pelerin and Benisseur (continent; whether already in Act 1 is unclear, 3 plates to be safe).
 The log line `area_enemy` now lists each fight that an area has loaded, on the PC whose enemies are passive, so a playthrough shows it for real.
