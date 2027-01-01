@@ -15,7 +15,7 @@
 #include <Unreal/Property/FStrProperty.hpp>
 
 #include "../common/jsonlog.hpp"
-#include "../common/lune_texts.hpp"
+#include "../common/hero_texts.hpp"
 #include "../common/pictos.hpp"
 #include "../common/prof.hpp"
 #include "../common/skill_text.hpp"
@@ -35,7 +35,15 @@ namespace {
 using Bytes = std::vector<uint8_t>;
 
 struct Entry { const char* key; const char* asset; const char* bleeds = nullptr; };   // bleeds: name of the skill, if it can cause bleed in Twilight (common/bleed.hpp)
-constexpr Entry kSkills[] = {
+constexpr Entry kSkills[] = {   // the texts themselves stand in common/hero_texts.hpp, found by the asset; "only_": nowhere else
+    {"only_breaking_rules", "DA_Skill_Maelle_BreakingRules"},
+    {"only_invigorating_fire", "DA_Skill_Maelle_NEW19_InvigoratingFire"},
+    {"only_virtuose_strike", "DA_Skill_Maelle_VirtuoseStrike"},
+    {"only_degagement", "DA_Skill_Maelle_Degagement"},
+    {"only_rain_of_fire", "DA_Skill_Maelle_NEW9_RainOfFire"},
+    {"only_pyrolyse", "DA_Skill_Maelle_Pyrolyse"},
+    {"only_revenge", "DA_Skill_Maelle_Revenge"},
+    {"only_gustaves_memory", "DA_Skill_Maelle_GustaveSMemoire"},
     {"skill_lumiere_assault", "DA_Skill_Gustave_Combo1"},
     {"skill_overcharge", "DA_Skill_Gustave_UnleashCharge"},
     {"skill_powerful", "DA_Skill_Gustave_Powerful"},
@@ -79,7 +87,6 @@ constexpr Entry kSkills[] = {
     {"skill_sciel_rush", "DA_Skill_Sciel_SpeedUp"},
     {"skill_intervention", "DA_Skill_Sciel_Intervention"},
     {"skill_fortunes_fury", "DA_Skill_Sciel_FortunesFury"},
-    // Lune's texts stand in common/lune_texts.hpp, found by the asset.
     {"skill_immolation", "DA_Skill_Lune_Immolation"},
     {"skill_wildfire", "DA_Skill_Lune_Wildfire"},
     {"skill_rockslide", "DA_Skill_Lune_EarthSpike"},
@@ -191,23 +198,34 @@ std::string coop_ours(const Entry& e, std::string game)
 double bleed_weight(const Entry& e) { return !e.bleeds || !balance::bleed_planned() ? 0 : bleed::drinks(e.bleeds) || bleed::rips(e.bleeds) ? 100 : bleed::weight(balance::planned().bleeds, e.bleeds); }
 bool only_bleed(const Entry& e) { return std::string_view(e.key).starts_with("bleed_"); }
 
-std::string skill_ours(const Entry& e, std::string game)
+// What the skill does with bleed in Twilight, as one sentence. Empty: nothing.
+std::string bleed_sentence(const Entry& e)
 {
-    const auto& rules = balance::planned();
-    auto whole = [](double v) { return static_cast<int>(std::lround(v)); };
-    if (std::string lune = lune_texts::of(e.asset, lang() == Lang::Fr, {balance::frost_planned(), balance::shock_planned(), whole(rules.frost_numbers.fire), whole(rules.frost_numbers.brittle),
-                                                                     whole(rules.shock_numbers.long_turns), rules.break_plates}); !lune.empty()) return lune;
-    if (balance::skills_planned() && !only_bleed(e)) game = coop_ours(e, std::move(game));
     const double w = bleed_weight(e);
-    if (w <= 0) return game;
+    if (w <= 0) return {};
     const auto& n = balance::planned().bleed_numbers;
     auto num = [](double v) { const long tenths = std::lround(v * 10); return std::to_string(tenths / 10) + (tenths % 10 ? "." + std::to_string(tenths % 10) : ""); };
-    if (bleed::drinks(e.bleeds)) {   // the game's own text fills the box in a fight already: ours says both, shorter
+    if (bleed::drinks(e.bleeds)) {
         const std::string rise = (n.one_at > 0 ? ui::text("skill_harvest_one", {num(n.one_at)}) : "") + (n.all_at > 0 ? ui::text("skill_harvest_all", {num(n.all_at)}) : "");
         return ui::text("skill_harvest", {num(n.heal), rise});
     }
-    if (bleed::rips(e.bleeds)) return skill_text::in_first_paragraph(std::move(game), ui::text("skill_end_slice", {num(n.burst / 100)}));
-    return skill_text::in_first_paragraph(std::move(game), w >= 100 ? ui::text("skill_bleeds", {num(n.percent)}) : ui::text("skill_bleeds_less", {num(n.percent), num(100 / w)}));
+    if (bleed::rips(e.bleeds)) return ui::text("skill_end_slice", {num(n.burst / 100)});
+    return w >= 100 ? ui::text("skill_bleeds", {num(n.percent)}) : ui::text("skill_bleeds_less", {num(n.percent), num(100 / w)});
+}
+
+std::string skill_ours(const Entry& e, std::string game)
+{
+    const std::string bleeds = bleed_sentence(e);
+    if (balance::skills_planned()) {
+        const auto& rules = balance::planned();
+        auto whole = [](double v) { return static_cast<int>(std::lround(v)); };
+        const auto full = rules.breakers.find(std::string(hero_skills::kOvercharge));
+        const hero_texts::Show show{balance::frost_planned(), balance::shock_planned(), whole(rules.frost_numbers.fire), whole(rules.frost_numbers.brittle), whole(rules.shock_numbers.long_turns), rules.break_plates,
+                                    rules.breaker_list && full != rules.breakers.end() ? full->second.more : 0, rules.piercing.count(std::string(hero_skills::kPercee)) > 0, bleeds};
+        if (std::string ours = hero_texts::of(e.asset, lang() == Lang::Fr, show); !ours.empty()) return ours;
+        if (!only_bleed(e) && !std::string_view(e.key).starts_with("only_")) game = coop_ours(e, std::move(game));
+    }
+    return bleeds.empty() ? game : skill_text::in_first_paragraph(std::move(game), bleeds);
 }
 
 bool apply(UObject* skill, const Entry& e, const wchar_t* field)
