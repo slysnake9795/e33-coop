@@ -198,7 +198,7 @@ void perturb_state()
 
 // Client : test de la fin imposée (-e33perturbend=N) : au début du tour N, après son contrôle, les ennemis vivants
 // d'ici reçoivent 100 fois leurs PV. Le coup fatal de l'hôte ne les tue pas ici : l'hôte gagne, le combat continue ici
-// (comme le Lancelier de l'essai à deux PC du 2026-10-22) et doit être clos par client_force_end_tick.
+// (comme le Lancelier de l'essai à deux PC du 2026-10-22) et doit être clos par force_end_tick.
 void perturb_end()
 {
     int n = 0;
@@ -815,7 +815,7 @@ void on_turn_start(UObject* actor)
     if (s.role != Role::Solo && s.battle.active) {
         const bool hero = game::is_player(actor);
         const bool mine = hero && controls(game::spot(actor));
-        // Combat fini chez l'hôte : plus d'action ici, la fin est imposée (client_force_end_tick).
+        // Combat fini chez l'hôte : plus d'action ici, la fin est imposée (force_end_tick).
         const bool over = s.role == Role::Client && s.battle.host_end >= 0;
         set_local_input((!hero || mine) && !over, over ? "host battle over" : "turn start", mine && !over);
     }

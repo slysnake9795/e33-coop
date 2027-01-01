@@ -934,3 +934,19 @@ fight, real ones too, the log says when scenery stood between the camera and the
 **Test**: `tools/dev/hero-fight-test.ps1` (one PC, three launches by itself), also tries `SM_EvequeLuneScript*1` to see when Lune comes in. `coop_turn_begin` logs each turn's owners.
 **Seen** (build 165, one PC with a stand-in, both sides): 1 and 2 work, 15 turns alike, no correction. `SM_EvequeLuneScript*1` with Gustave alone ran 26 turns without Lune.
 **Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet. 3 has not run.
+
+## D57 — Talks that go into a fight: one player turns the pages (2026-12-31, Dan: "there are plenty of fights that start from talking")
+
+**Seen** (build 165, two PCs, the duel with Maelle, both logs): the watching host's game froze in turn 1. The mod closed the third tutorial card with `DeactivateWidget`, which takes
+the card away but skips the game's own "card closed" code, so the game stayed paused. The other side waited 15 s for it in each of Maelle's turns, won alone, and then waited
+for the host's fight, which never ended. In the talk before it F did nothing for the host: the mod gave `IMC_UI_Exploration` back when the talk began, in front of the
+talk's own keys (that this swallowed F is a conclusion). The lines ran at each player's own pace, 22 s apart at the question.
+**Decision**:
+1. A watching player's card is closed by the key press that a player uses (`game::press_space`), half a second after the other player has finished reading.
+2. In every talk the leader turns the pages (`Reached` with `Line`): who is behind goes on by the game's own `OnNextClicked`, who is ahead waits. The follower's keys for the talk are off
+   meanwhile, and the screen says who turns the pages. Auto-play therefore only counts for the leader. If the pages don't turn after 25 tries, the follower's own keys work again.
+3. A fight that a talk starts waits up to 30 s for the other player while they are still in the talk (`talk_fight`).
+4. Safety net: when the player who has all heroes has finished the fight, the other PC's copy is closed after 15 s (`force_end_tick`, before only for the joining PC).
+
+**Test**: `tools/dev/talk-fight-test.ps1` (one PC, four launches by itself, with the save of that evening). **Open**: not run in the game yet; talks with merchants and in arenas use
+the same code but aren't in the test; two real PCs.

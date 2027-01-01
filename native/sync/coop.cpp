@@ -373,6 +373,7 @@ uint8_t owner_of_spot(int spot)
     auto it = s.battle.owner_by_spot.find(spot);
     return it == s.battle.owner_by_spot.end() ? 0 : it->second;
 }
+bool owns_all(uint8_t player) { return std::all_of(s.battle.owner_by_spot.begin(), s.battle.owner_by_spot.end(), [&](const auto& o) { return o.second == player; }); }
 bool controls(int spot) { return owner_of_spot(spot) == s.my_player_id; }
 
 proto::Unit actor_unit(UObject* actor) { return sync::unit_of(actor); }
@@ -611,6 +612,13 @@ bool handle_battle_common(Peer& p, proto::Message& m)
         else if (auto* x5 = std::get_if<proto::AimView>(&m)) sign(x5->battle_id, x5->turn);
         else if (auto* x6 = std::get_if<proto::DefenseResult>(&m)) sign(x6->battle_id, x6->turn);
         else if (auto* x7 = std::get_if<proto::EnemyActionDone>(&m); x7 && x7->player == p.player_id) sign(x7->battle_id, x7->turn);
+    }
+    if (auto* be = std::get_if<proto::BattleEnd>(&m); be && s.role == Role::Host) {
+        if (be->battle_id != b.id || b.owner_by_spot.empty() || !owns_all(p.player_id)) return true;
+        b.owner_end = be->result;
+        b.owner_end_at = s.now;
+        log().write("coop_owner_end", JsonObj().add("player", static_cast<int>(p.player_id)).add("result", static_cast<int>(be->result)), b.turn);
+        return true;
     }
     if (auto* ac = std::get_if<proto::ActionCommand>(&m)) {
         if (ac->battle_id != b.id) return true;

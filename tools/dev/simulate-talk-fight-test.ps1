@@ -1,0 +1,83 @@
+# Runs talk-fight-test.ps1 from start to end without the game, in GitHub Actions: a stand-in for Steam writes the files that the game would.
+$ErrorActionPreference = "Stop"
+$root = Join-Path $env:RUNNER_TEMP "sim"
+$win64 = Join-Path $root "game"; $build = Join-Path $root "build"; $saves = Join-Path $root "saves"; $work = Join-Path $root "work"; $tools = Join-Path $root "tools"
+$rel = "ue4ss\Mods\E33Coop\dlls"; $kept = Join-Path $win64 "ue4ss\Mods\E33Coop\logs\20261231-155939"
+New-Item -ItemType Directory -Force (Join-Path $win64 $rel), (Join-Path $build $rel), (Join-Path $saves "123"), $work, $tools, $kept | Out-Null
+Set-Content (Join-Path $win64 "$rel\main.dll") "installed"; Set-Content (Join-Path $build "$rel\main.dll") "test"
+Set-Content (Join-Path $saves "123\EXPEDITION_0.sav") "prologue"; Set-Content (Join-Path $kept "snapshot.sav") "GVAS"
+foreach ($exe in "steam.exe", "SandFall-Win64-Shipping.exe") { Copy-Item "$env:SystemRoot\System32\PING.EXE" (Join-Path $root $exe) }
+$steam = Start-Process (Join-Path $root "steam.exe") -ArgumentList "-n", "3000", "127.0.0.1" -PassThru -WindowStyle Hidden
+$fake = Join-Path $root "fake-steam.ps1"
+@'
+$scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33test=", ""
+$dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
+$sc = Get-Content $scenario -Raw | ConvertFrom-Json
+$stage = $sc.name -replace "talkfight_", ""
+$client = $stage -eq "join"; $watches = $client -or $stage -eq "watch"
+$do = @($sc.explore | ForEach-Object { $_.do })
+if ([bool]$sc.join -ne $client -or ($sc.cards -eq "mod") -ne $watches -or $do[-1] -ne "end" -or $do -notcontains "battle" -or ($stage -eq "play" -and $do -notcontains "interact") -or
+    ($stage -eq "watch") -ne ($do -contains "reassign") -or $sc.defense_turns.Count -ne 2 -or $sc.defense_turns[0][0] -ne "dodge" -or $sc.trace.Count -ne 7 -or
+    ($sc.explore | Where-Object { $_.do -eq "teleport" -and $_.pos.Count -ne 3 }) -or (-not $client -and -not (Test-Path (Join-Path $env:SIM_SAVES "$($sc.save).sav")))) { throw "scenario $stage" }
+Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
+$bad = $env:SIM_BAD -eq "1" -and $watches   # what happened that evening: a card never lets the game go on
+$l = New-Object Collections.ArrayList
+function E($ts, $ev, $data, $turn = -1) { [void]$l.Add((@{ ts = $ts; ev = $ev; turn = $turn; data = $data } | ConvertTo-Json -Compress -Depth 5)) }
+E 1 "tr_step" @{ do = "wait_join" }
+if ($stage -eq "play" -or $client) { 1..3 | ForEach-Object { E (1 + $_) "coop_line" @{ n = $_ } }; if (-not $client) { E 5 "tr_talk_state" @{ when = "space" }; E 9 "coop_line" @{ n = 4 }} else { E 9 "coop_line" @{ n = 4 } } }
+1..14 | ForEach-Object { E (100 + $_) "coop_line" @{ n = $_ }; if ($watches -and $_ -gt 1) { E (99.5 + $_) "coop_line_next" @{ try = 1 } } }
+E 116 "coop_choice_asked" @{}; E 118 "coop_line" @{ n = 15 }
+if ($stage -eq "play") { E 116 "coop_question_wait" @{ on = $true } }
+if ($bad) { E 116 "coop_line_stuck" @{ here = 3 } }
+foreach ($t in 1..$(if ($bad) { 1 } else { 5 })) { E (120 + 10 * $t) "coop_turn_begin" @{ actor_kind = 1 - $t % 2 } $t }
+foreach ($c in 1..3) { E (130 + $c) "coop_tutorial" @{ open = $true }; if ($watches) { E (130.5 + $c) "coop_tutorial_watcher" @{ try = 1 } }; E (130.8 + $c) "coop_tutorial" @{ open = $false; game_paused = ($bad -and $c -eq 3) } }
+if (-not $bad) { E 180 "tr_battle_end" @{ result = 1 } 5 } else { E 150 "coop_force_end" @{ step = 1 } }
+[IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
+Set-Content (Join-Path $dir "result.json") $(if ($bad) { '{"status":"fail","reason":"timeout in phase battle"}' } else { '{"status":"pass","reason":"explore end"}' })
+Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "8", "127.0.0.1" -WindowStyle Hidden
+'@ | Set-Content $fake
+# The stand-in player: writes the files of the real one.
+Add-Type -OutputType ConsoleApplication -OutputAssembly (Join-Path $tools "fakepeer.exe") -TypeDefinition @'
+using System; using System.IO;
+class P {
+    static string Arg(string[] a, string k) { int i = Array.IndexOf(a, k); return i < 0 ? null : a[i + 1]; }
+    static void Main(string[] a) {
+        string log = Arg(a, "--log"), script = Arg(a, "--script"), replay = Arg(a, "--replay");
+        if (a[0] == "client") {
+            string s = File.ReadAllText(script);
+            File.WriteAllText(Arg(a, "--record"), "{\"type\": \"TurnStart\"}\n{\"type\": \"BuildOffer\"}\n{\"type\": \"Tu");
+            File.WriteAllText(Arg(a, "--save-out"), "GVAS");
+            string o = "";
+            if (s.Contains("\"steps\"")) {
+                int lines = s.Split(new string[] { "\"line\"" }, StringSplitOptions.None).Length - 1;
+                if (lines < 17) return;   // 14 pages as in the first launch, and three times "no more lines"
+                for (int n = 1; n <= 14; n++) { o += "{\"ts\":" + n + ",\"ev\":\"step\",\"data\":{\"do\":\"line\"}}\n{\"ts\":" + n + ".6,\"ev\":\"talk_seen\",\"data\":{\"what\":\"line\",\"n\":" + n + "}}\n"; }
+            }
+            File.WriteAllText(log, o);
+        } else if (File.ReadAllLines(replay).Length != 1 || !File.Exists(Arg(a, "--snapshot"))) return;
+        else File.WriteAllText(log, "");
+        System.Threading.Thread.Sleep(60000);
+    }
+}
+'@
+$env:SIM_SAVES = $saves
+$wrong = 0
+function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) $text"; if (-not $ok) { $script:wrong++ } }
+function Run-It { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "talk-fight-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -Work $work -SteamExe $fake *>&1 | Out-String }
+try {
+    $out = Run-It
+    Write-Host $out
+    Check ($out -notmatch "BAD|STOP") "a good run has no BAD line"
+    Check ($out.TrimEnd().EndsWith("True")) "ends with True"
+    Check (([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 37) "all 37 looks are there: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count)"
+    Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back"
+    Check ((Get-Content (Join-Path $saves "123\EXPEDITION_0.sav")) -eq "prologue" -and -not (Test-Path (Join-Path $saves "e33coop-test\talkfight.sav"))) "the saves are back, without the test's own"
+    Check (@(Get-ChildItem $work -Filter "*-talkfight.zip").Count -eq 1) "one zip"
+    Check (-not (Get-Process "fakepeer" -ErrorAction SilentlyContinue)) "no stand-in is left"
+    $env:SIM_BAD = "1"
+    $out = Run-It
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("False") -and ([regex]::Matches($out, "(?m)^\s+BAD ")).Count -ge 10) "the evening that broke ends with False"
+    Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back again"
+} finally { Stop-Process -Id $steam.Id -Force -ErrorAction SilentlyContinue }
+exit $wrong

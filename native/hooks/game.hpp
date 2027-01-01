@@ -234,6 +234,7 @@ bool interact(UObject* target, bool instant);
 // Dialogues
 UObject* dialogue_system();
 bool in_dialogue();
+bool next_dialogue_line();   // as the key for the next line does
 bool choose_dialogue(int index);
 // The window in which a dialogue asks for a hero (arena fights): who was picked (before OnCharacterSelectionDone), the same pick made here,
 // no pick, and the window's buttons on or off.
@@ -264,6 +265,9 @@ bool pause_menu_visible();
 bool is_game_paused();             // UGameplayStatics::IsGamePaused
 // Carte de tutoriel ouverte (WBP_TutorialCard_C activée), nulle sinon. Parcourt tous les objets : pas à chaque image.
 UObject* tutorial_card();
+// The game's own closing of that card: a press of Space, as from the player, whether the window is in front or not. It has to come this way. The widget's
+// DeactivateWidget only takes the card away: the game stays paused and the tutorial doesn't go on (two-PC session of 2026-12-31).
+bool press_space();
 // Level sequences that are playing now, and where each one is, in seconds. Goes through all objects: only for a single look.
 std::map<UObject*, double> playing_sequences();
 double world_seconds();            // UGameplayStatics::GetTimeSeconds : n'avance pas quand le jeu est en pause

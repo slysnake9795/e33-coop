@@ -460,7 +460,7 @@ void tick(double dt)
         }
     }
     if (s.role == Role::Host) align_tick();   // D28 : tour ennemi relâché quand les clients l'ont commencé
-    client_force_end_tick();
+    force_end_tick();
     defeat_tick();
     // Fin sans victoire : clôture dès que le résultat de l'hôte est là (8 s au plus).
     if (auto& b = s.battle; b.end_flow_at >= 0 && !b.finalized && (s.role == Role::Host || b.host_end >= 0 || s.now - b.end_flow_at > 8.0))

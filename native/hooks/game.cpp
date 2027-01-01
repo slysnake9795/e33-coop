@@ -15,6 +15,13 @@
 #include <optional>
 #include <set>
 
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define NOGDI
+#include <Windows.h>
+
 #include <Unreal/UObjectGlobals.hpp>
 #include <Unreal/UClass.hpp>
 #include <Unreal/UFunction.hpp>
@@ -1544,6 +1551,12 @@ bool in_dialogue()
     return c.out_bool(STR("ReturnValue"));
 }
 
+bool next_dialogue_line()
+{
+    ue::Call c(dialogue_system(), STR("OnNextClicked"));   // its parameter, the button that was clicked, stays empty
+    return c && c.invoke();
+}
+
 bool choose_dialogue(int index)
 {
     ue::Call c(dialogue_system(), STR("OnChoiceMade"));
@@ -1832,6 +1845,21 @@ UObject* tutorial_card()
         if (c && c.invoke() && c.out_bool(STR("ReturnValue"))) return w;
     }
     return nullptr;
+}
+
+bool press_space()
+{
+    HWND win = nullptr;
+    EnumWindows([](HWND h, LPARAM out) -> BOOL {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        wchar_t cls[64]{};
+        GetClassNameW(h, cls, 63);
+        if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || std::wstring(cls) != L"UnrealWindow") return TRUE;
+        *reinterpret_cast<HWND*>(out) = h;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&win));
+    return win && PostMessageW(win, WM_KEYDOWN, VK_SPACE, 0x00390001) && PostMessageW(win, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0390001));
 }
 
 double world_seconds()
