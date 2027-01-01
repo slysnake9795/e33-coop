@@ -12,6 +12,8 @@ $logs = Join-Path $ue "Mods/E33Coop/logs"
 $take = @()
 if (Test-Path $logs) { $take += @(Get-ChildItem $logs -Directory | Where-Object { Get-ChildItem $_.FullName -Recurse -File | Where-Object { $_.LastWriteTime -gt $since } }) }
 $take += @(Get-ChildItem $ue -File | Where-Object { ($_.Name -like "crash_*.dmp" -or $_.Name -like "UE4SS*.log") -and $_.LastWriteTime -gt $since })
+$own = Join-Path $env:LOCALAPPDATA "Sandfall\Saved\Crashes"   # a crash at startup is only reported here
+if (Test-Path $own) { $take += @(Get-ChildItem $own -Directory | Where-Object { $_.LastWriteTime -gt $since }) }
 if (-not $take) { Write-Host "STOP: no co-op logs from the last $Hours hours." -ForegroundColor Red; exit 1 }
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("e33logs-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $stage | Out-Null
