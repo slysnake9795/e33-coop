@@ -16,7 +16,7 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry.
-if ($sc.enemy_hp -isnot [array] -or $sc.actions -isnot [array] -or $sc.add_heroes -isnot [array] -or $sc.prep.start.defend.Frey.Count -ne 3 -or $sc.prep.start.defend.all.Count -ne 3) { exit 1 }
+if ($sc.enemy_hp -isnot [array] -or $sc.actions -isnot [array] -or $sc.add_heroes -isnot [array] -or $sc.prep.start.defend.all -isnot [array] -or "$($sc.prep.start.defend.all)" -ne "fail") { exit 1 }
 # A lineup that the game doesn't have gives a fight without enemies (shock's first run, build 210).
 if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + '",') -Quiet)) { exit 1 }
 $spoil = $env:SPOIL

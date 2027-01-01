@@ -1,6 +1,6 @@
 # What the enemies of Spring Meadows gain when their attack lands, see docs/DECISIONS.md D63. One fight by itself, one launch, about four minutes.
-# Portier, Lancelier, Volester and Abbest at level 4 against four heroes who only skip their turns. In turn everybody is hit, only Gustave, and nobody (all dodge),
-# so that the effects are seen growing, and not coming at all. The enemies stay at half health, so that there is something to heal.
+# Portier, Lancelier, Volester and Abbest at level 4 against four heroes who only skip their turns and take every hit, so that every attack shows its effect.
+# The enemies stay at half health, so that there is something to heal.
 # Which attack an enemy picks is up to the game: what it didn't use is listed as "not seen".
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
@@ -52,7 +52,7 @@ function New-Scenario {
         expect = @{ battle_end = "any" }; close_pause = $true; action_delay_s = 0.5; timeout_s = 560; hero_ap = 5
         immortal_heroes = $true; hero_hp = 99999; heal_enemies = $true; enemy_hp_x = 1; enemy_hp = @(, @{ turn = 1; pct = 50; enemy = "EnemyBattle" }); break_after = 99
         actions = @(, @{ type = "skip" })
-        prep = @{ start = @{ defend = @{ Frey = @("fail", "fail", "dodge"); all = @("fail", "dodge", "dodge") } } }
+        prep = @{ start = @{ defend = @{ all = @(, "fail") } } }
         done = @{ Frey = 7 }; max_turns = 80; launch_args = @("-e33solo=1", "-e33updates=off", "-e33platescard=3")
     }
 }
