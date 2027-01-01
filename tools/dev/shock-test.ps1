@@ -89,19 +89,19 @@ function Show-Shock($ev) {
         if ($line) { Write-Host "      $line" }
     }
     $of = { param($n) @($all | Where-Object { $_.ev -eq $n }) }
-    $rules = & $of "balance_rules"; Say ($rules.Count -and "$($rules[0].data.rules)" -match 'shock on;shock 1 ') "shock is on: $([regex]::Match("$($rules[0].data.rules)", 'shock on.*?overload [\d. ]+').Value)"
-    $gain = & $of "shock_gain"; Say ($gain.Count) "critical lightning hits that gave shock: $($gain.Count)"
-    $jump = & $of "shock_jump"; $wrong = @($jump | Where-Object { -not $_.data.ok -or ([math]::Abs($_.data.took - $_.data.wanted) -gt 1.5 -and -not $_.data.dead) })
+    $rules = @(& $of "balance_rules"); Say ($rules.Count -and "$($rules[0].data.rules)" -match 'shock on;shock 1 ') "shock is on: $([regex]::Match("$($rules[0].data.rules)", 'shock on.*?overload [\d. ]+').Value)"
+    $gain = @(& $of "shock_gain"); Say ($gain.Count) "critical lightning hits that gave shock: $($gain.Count)"
+    $jump = @(& $of "shock_jump"); $wrong = @($jump | Where-Object { -not $_.data.ok -or ([math]::Abs($_.data.took - $_.data.wanted) -gt 1.5 -and -not $_.data.dead) })
     Say (@($jump | Where-Object { $_.data.took -gt 0 }).Count -and -not $wrong) "jumped to neighbors: $($jump.Count) times, with a wrong amount: $($wrong.Count)"
     $fixed = @($all | Where-Object { $_.ev -like "fixed_hit_*" }); Say (-not $fixed) "jumps that the game changed or refused: $($fixed.Count)"
-    $ui = & $of "shock_ui"; Say ($ui.Count -and -not @($ui | Where-Object { -not $_.data.icon }).Count) "shown at a health bar: $($ui.Count) times"
-    $gone = & $of "shock_gone"; Say ($gone.Count) "shock that ended by itself: $($gone.Count)"
-    $cond = & $of "shock_conductive"; $cond += @($gain | Where-Object { $_.data.conductive }); Say ($cond.Count) "Conductive Shock: $($cond.Count)"
-    $stain = & $of "hs_second_stain"; Say ($stain.Count -and -not @($stain | Where-Object { -not $_.data.ok }).Count) "second Stain spent: $($stain.Count) ($(@($stain | ForEach-Object { $_.data.how }) -join ', '))"
-    $over = & $of "shock_overload"; $rush = & $of "shock_rush"; Say ($over.Count) "Overloaded: $($over.Count)"; Say ($rush.Count -ge $over.Count -and $rush.Count) "Rush with it: $($rush.Count)"
-    $more = @((& $of "shock_over_hit") | Where-Object { $_.data.element -gt 1 -and [math]::Abs($_.data.times - 1.25) -lt 0.001 }); Say ($more.Count) "elemental hits on an overloaded one, 25 percent more: $($more.Count)"
-    $crit = & $of "pi_burn_crit"; Say ($crit.Count -and -not @($crit | Where-Object { [math]::Abs($_.data.extra_damage - $_.data.extra_damage_before - 0.25) -gt 0.001 }).Count) "Critical Burn, 25 percent more critical damage: $($crit.Count) hits"
-    $chance = & $of "pi_burn_chance"; Say ($chance.Count -and -not @($chance | Where-Object { -not $_.data.ok }).Count) "Critical Burn, its critical chance taken away: $($chance.Count) hits"
+    $ui = @(& $of "shock_ui"); Say ($ui.Count -and -not @($ui | Where-Object { -not $_.data.icon }).Count) "shown at a health bar: $($ui.Count) times"
+    $gone = @(& $of "shock_gone"); Say ($gone.Count) "shock that ended by itself: $($gone.Count)"
+    $cond = @(& $of "shock_conductive"); $cond += @($gain | Where-Object { $_.data.conductive }); Say ($cond.Count) "Conductive Shock: $($cond.Count)"
+    $stain = @(& $of "hs_second_stain"); Say ($stain.Count -and -not @($stain | Where-Object { -not $_.data.ok }).Count) "second Stain spent: $($stain.Count) ($(@($stain | ForEach-Object { $_.data.how }) -join ', '))"
+    $over = @(& $of "shock_overload"); $rush = @(& $of "shock_rush"); Say ($over.Count) "Overloaded: $($over.Count)"; Say ($rush.Count -ge $over.Count -and $rush.Count) "Rush with it: $($rush.Count)"
+    $more = @((@(& $of "shock_over_hit")) | Where-Object { $_.data.element -gt 1 -and [math]::Abs($_.data.times - 1.25) -lt 0.001 }); Say ($more.Count) "elemental hits on an overloaded one, 25 percent more: $($more.Count)"
+    $crit = @(& $of "pi_burn_crit"); Say ($crit.Count -and -not @($crit | Where-Object { [math]::Abs($_.data.extra_damage - $_.data.extra_damage_before - 0.25) -gt 0.001 }).Count) "Critical Burn, 25 percent more critical damage: $($crit.Count) hits"
+    $chance = @(& $of "pi_burn_chance"); Say ($chance.Count -and -not @($chance | Where-Object { -not $_.data.ok }).Count) "Critical Burn, its critical chance taken away: $($chance.Count) hits"
 }
 
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-shock")
