@@ -72,7 +72,7 @@ function Show-Landed($ev) {
         }
         if ($line) { Write-Host "      $line" }
     }
-    $rules = @(& $of "balance_rules"); Say ($rules.Count -and "$($rules[0].data.rules)" -match 'landed on;landed 3 1 1 50 20') "effects are on: $([regex]::Match("$($rules[0].data.rules)", 'landed on;landed [\d. ]+').Value)"
+    $rules = @(& $of "balance_rules"); Say ($rules.Count -and "$($rules[0].data.rules)" -match 'landed on;landed 3 1 1 25 20') "effects are on: $([regex]::Match("$($rules[0].data.rules)", 'landed on;landed [\d. ]+').Value)"
     $hits = @(& $of "landed_attack"); Say ($hits.Count) "attacks with an effect: $($hits.Count)"
     # The effect's own line comes in the same turn, right after the attack. Nothing landed: no such line.
     $one = { param($name, $line, $good)

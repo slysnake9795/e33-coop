@@ -17,7 +17,7 @@
 // "shock 1 3 50 1 3": stacks of a critical lightning hit, percent of health for one more, percent of a hit that jumps to each neighbor at most, turns, turns of Conductive Shock.
 // "overload 3 13 30 3 25": a Break bar's percent of health divided by this is what an enemy takes, heroes and enemies without such a bar, such bosses, turns, percent more elemental damage.
 // "shock off": none of that.
-// "landed 3 1 1 50 20": what the enemies of Spring Meadows and their variants gain when their attack lands (common/landed.hpp). "landed off": nothing.
+// "landed 3 1 1 25 20": what the enemies of Spring Meadows and their variants gain when their attack lands (common/landed.hpp). "landed off": nothing.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
 

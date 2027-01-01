@@ -192,7 +192,7 @@ constexpr const char* kTemplate =
     "# skills off\r\n"
     "# The enemies of Spring Meadows and their variants, when an attack of theirs lands: most turns of Shell for a Portier's slam, shields for each ally of a Portier, AP that a Lancelier's slow attack takes,\r\n"
     "# percent of the health it takes that a Volester gets back, percent of an ally's health that an Abbest heals:\r\n"
-    "# landed = 3, 1, 1, 50, 20\r\n"
+    "# landed = 3, 1, 1, 25, 20\r\n"
     "# landed off\r\n"
     "# Merchant and arena fights with one hero, as in the game:\r\n"
     "# duo off\r\n"

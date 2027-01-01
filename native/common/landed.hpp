@@ -19,7 +19,7 @@ struct Numbers {
     double shell = 3;      // turns of Shell for the Portier when its slam hits everybody, 1 when it hits one
     double shields = 1;    // shields for each ally of a Portier
     double ap = 1;         // AP that the Lancelier's slow attack takes
-    double leech = 50;     // percent of the health a Volester takes that it gets back
+    double leech = 25;     // percent of the health a Volester takes that it gets back
     double heal = 20;      // percent of an ally's health that an Abbest gives it
     bool operator==(const Numbers&) const = default;
 };

@@ -22,7 +22,7 @@ if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + 
 $spoil = $env:SPOIL
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
-$rules = $(if ($spoil) { "landed off;landed 3 1 1 50 20" } else { "shock on;landed on;landed 3 1 1 50 20;extra x y" })
+$rules = $(if ($spoil) { "landed off;landed 3 1 1 25 20" } else { "shock on;landed on;landed 3 1 1 25 20;extra x y" })
 Add "balance_rules" 0 ('{"rules":"' + $rules + '","unreadable":""}')
 function Attack($turn, $effect, $hit, $aimed) { Add "landed_attack" $turn ('{"by":"X","spot":0,"effect":"' + $effect + '","aimed":' + $aimed + ',"hit":' + $hit + ',"whole":true,"taken":80,"alive":true}') }
 Attack 2 "leech" 1 1; if (-not $spoil) { Add "landed_leech" 2 '{"ally":"V","spot":1,"before":34,"after":68,"max":68,"ok":true}' }

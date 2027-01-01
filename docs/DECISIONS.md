@@ -1091,13 +1091,13 @@ Heroes and enemies follow the same rules. The numbers are first guesses and stan
 **Found there**: a jump used up a sure critical hit (Offensive Switch's, too), fixed. Electrify's text was a line too long for its box, shortened. A Volester in the air dodges skills, so it got no shock on Conductive Shock's turn, but what jumps does reach it. **Open**: Conductive Shock (`shock-test.ps1 -Stage long`), shock on heroes, the joining side, two real PCs.
 
 ## D63 — Spring Meadows enemies gain something when their attack lands (2027-01-01, Dan: "so you get punished for sucking", "that is the bare basics they get now")
-Longer fights only for those who miss their parries. A hit that is parried, dodged, jumped over or taken by a shield doesn't land. The numbers stand in `balance.txt` (`landed = 3, 1, 1, 50, 20`, `landed off`).
+Longer fights only for those who miss their parries. A hit that is parried, dodged, jumped over or taken by a shield doesn't land. The numbers stand in `balance.txt` (`landed = 3, 1, 1, 25, 20`, `landed off`).
 | Enemy | Attack | Effect |
 |---|---|---|
 | Portier | slam on everybody | Shell: 1 turn for one hero hit, 2 for some, 3 for all it was aimed at |
 | Portier | attack on one hero, all of it | 1 shield for each of its allies |
 | Lancelier | slow attack | takes 1 AP |
-| Volester | any | heals itself by half of the health it took |
+| Volester | any | heals itself by a quarter of the health it took (half up to build 214) |
 | Abbest | strike from close by, all of it | heals the ally that is worst off by 20 % |
 | Abbest | shot | a Ward for an ally, **once Wards exist** |
 | Évêque | ground attack | a Ward for itself, **once Wards exist** |
@@ -1108,4 +1108,4 @@ so the effects sit on the attack on one hero, whatever its number of hits. Of th
 **When**: AP at the hit, all else as the next turn begins (`StartCharacterTurn`): the Lampmaster's and the Sakapatates' hits come 2 to 4 s after their own `OnTurnEnded`, and by then the game has taken a turn off the attacker's statuses.
 **Test**: `tools/dev/landed-test.ps1`, one short fight, every hero takes every hit.
 **First run** (build 211, one PC, level 4, heroes still dodged part of the hits): all five effects came and matched their numbers: Shell 3 times, a shield for each ally once, 1 AP twice, the Volester's healing 7 times, the Abbest's once (20 %); none of the 15 dodged attacks gave anything. Two landed shots of the Abbest wait for Wards.
-**Found there**: Shell lasted one turn longer than meant (4 and 2 instead of 3 and 1), because the game adds a turn when it puts a status on; fixed, not seen yet. A Volester has only 96 health there and a landed hit does 146, so half of it heals it from half to full. **Open**: the Évêque, the variants, both sides of a co-op fight.
+**Found there**: Shell lasted one turn longer than meant (4 and 2 instead of 3 and 1), because the game adds a turn when it puts a status on; fixed, not seen yet. A Volester has only 96 health there and a landed hit does 146, so half of it healed it from half to full every time; a quarter since then, about 36. **Open**: the Évêque, the variants, both sides of a co-op fight.
