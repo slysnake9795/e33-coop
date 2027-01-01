@@ -1,4 +1,5 @@
 # Frost and freezing, see docs/DECISIONS.md D55. Four fights in Spring Meadows at level 4 against a Portier, a Lancelier and a Volester.
+#   first    by itself, a handful of turns, one launch: only Lune against a Portier, Ice Lance every turn. Does it give frost, and is that to be seen at the health bar?
 #   look     by itself, short, after the other two since it may crash: the second enemy gets the game's own status Freeze, later the first one its Frozen. The pictures and the log show what each looks like and what ends it.
 #   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Lune freezes the first enemy with Ice Lance, it comes out by itself and is brittle;
 #            later it is frozen again and Immolation thaws it. Gustave is frozen by the test and misses a turn, Sciel is frozen and Maelle's Spark on another enemy thaws Sciel.
@@ -83,7 +84,8 @@ function New-Scenario($stage) {
         name = "frost_$stage"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = $party; encounter = "SM_Portier*1Lancelier*1Volester*1"; enemy_level = 4
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{}
     }
-    foreach ($h in $party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
+    if ($stage -eq "first") { $sc.party = @("Lune"); $sc.encounter = "SM_Portier*1" }
+    foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
     if ($stage -eq "play") {
         $sc.manual = $true; $sc.defense = @("manual"); $sc.max_turns = 1000; $sc.timeout_s = $PlaySec - 60
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1")
@@ -92,6 +94,11 @@ function New-Scenario($stage) {
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 1140; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
     $sc.target_hero = "Frey"; $sc.defense_turns = $defPlan
+    if ($stage -eq "first") {
+        $sc.target_hero = "Lune"; $sc.action_delay_s = 3; $sc.actions = @(1..4 | ForEach-Object { Skill "Lune" "IceGust" })
+        $sc.done = @{ Lune = 4 }; $sc.max_turns = 14; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
+        return $sc
+    }
     if ($stage -eq "look") {
         $sc.actions = @(@{ hero = "Frey"; type = "attack"; target = "enemy:0"; combo = @("success") }, @{ hero = "Frey"; type = "attack"; target = "enemy:1"; combo = @("success") }, @{ type = "attack"; target = "enemy:2"; combo = @("success") })
         # One at a time, so that a crash says which one it was.
@@ -138,6 +145,25 @@ function Show-Frost($ev, $stage) {
     foreach ($k in @(@("frost_thawed_by_hit", "thawed by a fire skill that hit it"), @("frost_thawed_by_ally", "thawed by an ally's fire skill"), @("frost_out", "came out of the ice by itself"), @("frost_over", "brittle over"), @("frost_immune", "ice hits without frost after a freeze"))) {
         $x = @(& $ev "`"ev`":`"$($k[0])`""); Say ($x.Count -or -not $auto) "$($k[1]): $($x.Count) ($(@($x | Select-Object -First 6 | ForEach-Object { "turn $($_.turn) $($_.data.who)" }) -join ', '))"
     }
+}
+# The short first fight: each turn in a line, then the two answers.
+function Show-First($ev) {
+    $all = @(& $ev '"ev":"(tr_turn|tr_damage|frost_[a-z_]+)"')
+    foreach ($e in $all) {
+        $d = $e.data
+        $line = switch ($e.ev) {
+            "tr_turn" { "turn $($e.turn): $($d.actor)" }
+            "frost_gain" { "   Ice Lance took $([math]::Round($d.lost)) health, +$($d.got) frost: $($d.frost) of $($d.needs), speed $([math]::Floor($d.speed))" }
+            "frost_ui" { "   shown at the health bar: $($d.text)" }
+            "frost_frozen" { "   FROZEN" }
+            "frost_turn" { if ($d.frozen) { "   misses this turn" } }
+            "frost_out" { "   out of the ice, brittle for $($d.after) turns" }
+        }
+        if ($line) { Write-Host "      $line" }
+    }
+    $gain = @($all | Where-Object { $_.ev -eq "frost_gain" }); $seen = @($all | Where-Object { $_.ev -eq "frost_ui" })
+    Say ($gain.Count) "Ice Lance gives frost: $($gain.Count) times"
+    Say ($seen.Count) "frost shown at the health bar: $($seen.Count) times"
 }
 # The game's own two statuses: how long each stayed.
 function Show-Look($ev) {
@@ -193,7 +219,7 @@ try {
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
-            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
+            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } elseif ($stage -eq "first") { 2 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
         Start-Sleep $SettleSec
@@ -207,6 +233,7 @@ try {
         $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
         if (-not $log) { Write-Host "   BAD no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
+        if ($stage -eq "first") { Show-First $ev; continue }
         if ($stage -eq "look") { Show-Look $ev; continue }
         Show-Frost $ev $stage
         if ($stage -eq "play") { continue }
@@ -240,12 +267,13 @@ try {
     if (-not $hadPics -and (Test-Path $gamePics)) { Remove-Item $gamePics -Recurse }
     $back = (Get-FileHash $dll).Hash -eq $before
     if ($back -and (Test-Path $keep)) { Remove-Item $keep }
-}
-try { Stop-Transcript | Out-Null } catch { }
-$zip = "$batch.zip"
-for ($i = 1; $i -le 10; $i++) {
-    try { Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force; break }
-    catch { if ($i -eq 10) { Write-Host "BAD no zip ($($_.Exception.Message)). Send me the files in $batch instead." } else { Start-Sleep 2 } }
+    # Here, so that a run stopped with Ctrl+C leaves its zip as well.
+    try { Stop-Transcript | Out-Null } catch { }
+    $zip = "$batch.zip"
+    for ($i = 1; $i -le 10; $i++) {
+        try { Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force; break }
+        catch { if ($i -eq 10) { Write-Host "BAD no zip ($($_.Exception.Message)). Send me the files in $batch instead." } else { Start-Sleep 2 } }
+    }
 }
 Write-Host "Done, send me this file: $zip"
 Write-Host "Your normal build is back in the game: $back"
