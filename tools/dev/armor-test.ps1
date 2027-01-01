@@ -290,4 +290,3 @@ for ($i = 1; $i -le 10; $i++) {
 Write-Host "Done, send me this file: $zip"
 Write-Host "Your normal build is back in the game: $back"
 Write-Host $back
-if (-not $env:CI) { 1..3 | ForEach-Object { try { [console]::Beep(1000, 500) } catch { }; Start-Sleep -Milliseconds 200 } }   # the test is over (Dan, 2027-01-01)
