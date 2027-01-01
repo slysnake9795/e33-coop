@@ -7,7 +7,7 @@
 #   -Stage long: Conductive Shock on the Portier on turn 1 (a Volester in the air dodges skills, so it stayed unseen in the first run), two Immolations whose damage jumps, then Thunderfall.
 #   -Stage gustave: only Gustave. The test shocks the Portier, one stack short. Overcharge with full Charges makes it conductive, its sure critical hit adds no stack (or the Portier would be
 #            Overloaded). Then two Lumiere Assaults whose damage jumps, and another full Overcharge.
-#   -Stage look: to watch. Lune and Gustave against the same three enemies. On Lune's first turn the test shocks the Portier and Lune, then the looks of the list below ($looks), from -First on,
+#   -Stage look: to watch. Lune and Gustave against the same three enemies. On Lune's first turn the test shocks the Portier and both heroes, then the looks of the list below ($looks), from -First on,
 #            come one after the other, 4 seconds each, with a number on the screen (ui/frozen_look.cpp). The heroes wait meanwhile. Before and after it: the looks that were chosen.
 #            Then Electrify makes the Lancelier conductive (turn 1) and overloads the Portier (turn 2).
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
@@ -127,7 +127,7 @@ function New-Scenario {
     if ($Stage -eq "look") {
         $sc.party = @("Frey", "Lune"); $sc.Remove("pictos"); $sc.action_delay_s = 6
         foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
-        $sc.prep = @{ Lune = @(@{ shock = @("E0", "H0", "H1") }, @{ shock = @(, "E0") }) }; $sc.lune_stains = @(@(2, 4), @(, 2), @(, 2))
+        $sc.prep = @{ Lune = @(@{ shock = @("E0", "H0", "H2") }, @{ shock = @(, "E0") }) }; $sc.lune_stains = @(@(2, 4), @(, 2), @(, 2))
         $sc.actions = @((& $elec 2), (& $elec 0), (& $elec 0)); $sc.done = @{ Lune = 3 }; $sc.max_turns = 24
         $sc.launch_args += "-e33shocklooks=$(Join-Path $dir "looks.txt")", "-e33lookfirst=$First"
     }
