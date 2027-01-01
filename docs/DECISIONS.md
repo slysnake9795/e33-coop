@@ -1142,12 +1142,19 @@ last given away with F5 stays where it was put, unless there is no other. The lo
 **Limit**: a player who gives all heroes away on purpose gets one back at the next fight.
 **Test**: `tools/dev/hero-fight-test.ps1 -Stages late`, one launch, six turns, this very case. Log: `coop_hero_shared`. Not seen in the game yet.
 
-## D67 — A rest at an expedition flag counts for both (2027-01-01, in work)
+## D67 — A rest at an expedition flag counts for both (2027-01-01)
 **Seen**: in the session on build 226 a rest healed the heroes and gave the healing item back on the PC of the player who rested. Only the item went to the other PC by itself; the health came along up to 39 s later with a hero's build.
 The mod knows nothing about a rest, and doesn't compare `TransientBattledEnemies`, so enemies that came back on one PC only would go unnoticed.
 **Decision**: a rest by either player heals all heroes and refills the healing items on both PCs, and the area is reset on both: beaten enemies come back as in the game alone,
 those that never come back (bosses, one-time fights) stay gone. A player who is in a fight, a scene or a menu at that moment gets it right afterwards.
-**Open**: the names of the game's functions behind it. `tools/dev/rest-test.ps1` finds them: one fight by itself, then a rest by hand. Runner steps `rest` (`native/testrunner/rest_watch.cpp`), only for this question: they go once it is answered.
+**What a rest is** (Dan's rest by hand on build 231, one PC): `AC_jRPG_InventoryManager_C:RefillConsumables`, `BP_jRPG_GI_Custom_C:ResetStateByRestPointUsed` (empties `TransientBattledEnemies` and the
+saved places of the enemies, and every enemy of the loaded area looks up its state again), and 0.7 s later `AC_jRPG_CharactersManager_C:FullHealAllCharacters`. None takes a parameter. `BattledEnemies`, which holds the
+one-time fights, stays as it is.
+**How**: when the game resets the area, the part `rest` goes to the others in an `EconomyDelta` (`builds::on_rest`), and their mod calls the same three functions (`rest_tick`). Items and health wait for the end of a
+fight or a loading screen, the area also for the end of a talk or a cutscene; an open menu is no reason to wait. The refilled items themselves are not sent, or they would come twice. A note says who rested.
+**Limit**: a fight that begins within the same moment as the rest can leave its enemy on one of the two PCs only.
+**Test**: `tools/dev/rest-test.ps1`, one launch by itself, both directions on the host's side and a rest during a fight. Log: `coop_rest_local`, `coop_rest_team`, `coop_rest_area`. Not seen in the game yet, nor between two
+real PCs. The first version of that script said BAD about the healing items by mistake: it healed without using one up, so nothing was missing.
 
 ## D68 — Faults of the first whole area on two real PCs (2027-01-01, Spring Meadows, build 228)
 **Seen**: 18 fights, 209 turns, no crash, every turn alike after small repairs. Four things went wrong besides the rest (D67):

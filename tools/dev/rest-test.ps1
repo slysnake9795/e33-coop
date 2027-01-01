@@ -1,10 +1,12 @@
-# What the game does when somebody rests at an expedition flag, docs/DECISIONS.md D67. One launch, about 4 minutes, the last half minute by hand:
-#   look     by itself: one fight with the closest enemy, one healing item used, both heroes hurt, then the team stands at a flag.
-#            By hand: open the flag, rest, leave the menu, press F9. The log then holds every change to health, items and beaten enemies, and the functions behind them.
-# Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav. The rest itself
-# writes the game's autosave: the saves are put back as they were.
+# A rest at an expedition flag counts for both players, docs/DECISIONS.md D67. One launch, about 4 minutes, everything by itself. The game hosts, fakepeer.exe is the other player.
+#   1. Both fight the closest enemy. In turn 2 the other player rests: once the fight is over, the area has to be reset here.
+#   2. Heroes at half health and one healing item of each kind gone, then a rest here: the other player has to hear of it.
+#   3. The other player rests: everyone is healed here and the items are refilled.
+# Three beeps at the end, whatever happened. Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
+# Works on the copy REPEAT.sav, and puts all saves back as they were.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
+    [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [int]$LimitSec = 900,
     [int]$SettleSec = 8,
     [string]$Win64 = "",
@@ -15,7 +17,8 @@ param(
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 . (Join-Path $PSScriptRoot "second-pc/common.ps1")
-function Stop-Here($text) { Write-Host "STOP: $text" -ForegroundColor Red; Write-Host "False"; exit 1 }
+function Beep-End { try { 1..3 | ForEach-Object { [Console]::Beep(1000, 500); Start-Sleep -Milliseconds 200 } } catch { } }   # Dan, 2027-01-01: every test
+function Stop-Here($text) { Write-Host "STOP: $text" -ForegroundColor Red; Write-Host "False"; Beep-End; exit 1 }
 $proc = "SandFall-Win64-Shipping"
 if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam").SteamExe }
 if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Stop-Here "open Steam first." }
@@ -28,6 +31,9 @@ $dll = Join-Path $Win64 $rel
 $new = Join-Path $Build $rel
 $keep = "$dll.before-four-heroes"   # same name as in the other test scripts: each of them puts back what another one left
 foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Stop-Here "not found: $f" } }
+$fakePeer = Get-ChildItem $Tools -Recurse -Filter "fakepeer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.FullName }
+if (-not $fakePeer) { Stop-Here "fakepeer.exe not found in $Tools" }
+$peer = $null
 if (Test-Path $keep) { Copy-Item $keep $dll -Force; Remove-Item $keep }
 $before = (Get-FileHash $dll).Hash
 function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 12)) }   # no BOM
@@ -48,16 +54,22 @@ function Save-Picture($dir) {
 }
 $script:badLines = 0
 function Look($ok, $text) { if (-not $ok) { $script:badLines++ }; Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+$attack = @{ type = "attack"; combo = @("perfect", "success") }
 $scenario = [ordered]@{
-    name = "rest_look"; save = "e33coop-test/REPEAT"; close_pause = $true; launch_args = @("-e33solo=1", "-e33seed=1234", "-e33updates=off")
-    actions = @(@{ type = "attack"; combo = @("perfect", "success") }); defense = @("parry"); immortal_heroes = $true
+    name = "rest_shared"; save = "e33coop-test/REPEAT"; close_pause = $true; wait_players = 1; launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off")
+    actions = @($attack); defense = @("parry"); immortal_heroes = $true
     action_delay_s = 1.0; combo_auto_success = 0; max_turns = 60; timeout_s = $LimitSec - 60; expect = @{ battle_end = "any" }
     explore = @(
-        @{ do = "wait_world"; timeout = 90 }, @{ do = "wait"; s = 5 }, @{ do = "rest"; what = "calls" },
-        @{ do = "world_battle"; timeout = 90 }, @{ do = "wait_world"; timeout = 90 }, @{ do = "wait"; s = 3 },
-        @{ do = "rest"; what = "hurt" }, @{ do = "call_fn"; target = "controller"; fn = "HealParty"; optional = $true }, @{ do = "wait"; s = 3 },
-        @{ do = "rest"; what = "hurt" }, @{ do = "to_flag" }, @{ do = "wait"; s = 2 },
-        @{ do = "rest"; what = "watch"; timeout = 300; soft = $true; exit_key = $true }, @{ do = "rest"; what = "calls" }, @{ do = "end" })
+        @{ do = "wait_join"; players = 1; timeout = 300 }, @{ do = "wait"; s = 5 },
+        @{ do = "world_battle"; players = 1; timeout = 90 }, @{ do = "wait_world"; timeout = 90 }, @{ do = "wait"; s = 6 },
+        @{ do = "tire" }, @{ do = "wait"; s = 3 },
+        @{ do = "call_fn"; target = "gi"; fn = "ResetStateByRestPointUsed" }, @{ do = "wait"; until = "rests_applied"; is = ">=2"; timeout = 30; soft = $true },
+        @{ do = "wait"; s = 4 }, @{ do = "end" })
+}
+$other = [ordered]@{
+    player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true
+    actions = @($attack); defense_turns = @(, @("parry"))
+    steps = @(@{ wait = "turn"; n = 2; after_s = 0.5; do = "rest" }, @{ wait = "rest"; after_s = 3; do = "rest" })
 }
 $batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-rest")
 $dir = Join-Path $batch "look"
@@ -71,22 +83,19 @@ try {
     Copy-Item $dll $keep
     Copy-Item $new $dll -Force
     Save-Json (Join-Path $dir "scenario.json") $scenario
-    Write-Host "Rest: about 3 minutes by itself, hands off until this window beeps and says that it is your turn."
+    Save-Json (Join-Path $dir "stand-in.json") $other
+    $peer = Start-Process $fakePeer -PassThru -WindowStyle Hidden -ArgumentList @("client", "--connect", "127.0.0.1:7777", "--script", "`"$(Join-Path $dir 'stand-in.json')`"",
+        "--timeout", "$LimitSec", "--log", "`"$(Join-Path $dir 'stand-in.jsonl')`"", "--save-out", "`"$(Join-Path $safe 'sent.sav')`"")
+    Write-Host "Rest: about 4 minutes by itself, hands off. Three beeps when it is over."
     & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$(Join-Path $dir 'scenario.json')" "-e33run=$dir"
     $t0 = Get-Date
     $game = $null
     while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
     if (-not $game) { Look $false "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
-    $shot = Get-Date; $told = $false
+    $shot = Get-Date
     while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $LimitSec) {
         Start-Sleep 1
-        $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
-        if (-not $told -and $log -and (Select-String -Path $log.FullName -Pattern '"ev":"rest_hooked"' -Quiet)) {
-            $told = $true
-            try { [Console]::Beep(880, 400); [Console]::Beep(1175, 600) } catch { }
-            Write-Host "YOUR TURN: click into the game. Open the flag, choose to rest, leave the menu. Once you stand in the world again, press F9." -ForegroundColor Yellow
-        }
-        if (((Get-Date) - $shot).TotalSeconds -ge $(if ($told) { 3 } else { 10 })) { Save-Picture $dir; $shot = Get-Date }
+        if (((Get-Date) - $shot).TotalSeconds -ge 4) { Save-Picture $dir; $shot = Get-Date }
     }
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $LimitSec s, closing it."; Stop-Process -Name $proc -Force }
     Start-Sleep $SettleSec
@@ -99,18 +108,25 @@ try {
     }
     $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
     if ($log) {
-        $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") }) }
-        Look (@(& $ev '"ev":"rest_calls"').Count -ge 1) "the list of functions was written"
-        Look (@(& $ev '"ev":"tr_explore_resume"').Count -ge 1) "one enemy was beaten before the rest"
-        Look (@(& $ev '"ev":"rest_changed"' | Where-Object { $_ -match 'hp:' }).Count -ge 1) "the rest healed the heroes"
-        Look (@(& $ev '"ev":"rest_changed"' | Where-Object { $_ -match 'item:' }).Count -ge 1) "the rest gave healing items back"
-        Write-Host "   lists of beaten enemies changed: $(@(& $ev '"ev":"rest_changed"' | Where-Object { $_ -match 'BattledEnemies' }).Count) time(s)"
+        $ev = { param($p, $f = $log.FullName) if (Test-Path $f) { Select-String -LiteralPath $f -Pattern "`"ev`":`"$p`"" | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { ($_ | ConvertFrom-Json).data } } }
+        Look (@(Select-String -LiteralPath $log.FullName -Pattern '"ev":"tr_explore_resume"').Count -ge 1) "the two players beat an enemy"
+        $area = @(& $ev "coop_rest_area"); $team = @(& $ev "coop_rest_team")
+        $late = @($area | Where-Object { $_.ok -and $_.waited_s -gt 1 -and $_.beaten_before -ge 1 -and $_.beaten -eq 0 })
+        Look ($late.Count -ge 1) "the other one rested during the fight: right after it, the beaten enemies came back here"
+        Look (@(& $ev "rest_received" (Join-Path $dir "stand-in.jsonl")).Count -eq 1) "a rest here reached the other player"
+        $tired = @(& $ev "tr_tired") | Select-Object -Last 1; $last = $team | Select-Object -Last 1
+        $second = $tired -and $team.Count -ge 2 -and $last.ok
+        Look ($second -and $last.health_before -eq $tired.health -and $last.health -ne $tired.health) "the other one rested: everyone here was healed ($($last.health_before) -> $($last.health))"
+        $took = @("$($tired.took)".Split(",") | Where-Object { $_ })
+        $gone = @($took | Where-Object { "$($last.items)".Split(",") -notcontains "item:$_=1" })
+        Look ($second -and $took.Count -ge 1 -and $gone.Count -eq 0) "the healing items that were used up came back, as they should (used: $($tired.took); back: $($last.items))"
     } else { Look $false "no log" }
 } catch {
     $script:badLines++
     Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")
 } finally {
+    if ($peer -and -not $peer.HasExited) { Stop-Process -Id $peer.Id -Force -ErrorAction SilentlyContinue }
     Get-Process $proc -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 2
     if (Test-Path $keep) { Copy-Item $keep $dll -Force }
@@ -135,3 +151,4 @@ Write-Host "Done, send me this file: $zip"
 Write-Host "Your normal build is back in the game: $back. Your saves are as before: $same"
 Write-Host "Looks that went wrong: $script:badLines"
 Write-Host ($back -and $same -and $script:badLines -eq 0)
+Beep-End
