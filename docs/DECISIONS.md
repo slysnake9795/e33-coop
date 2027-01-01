@@ -973,7 +973,9 @@ Build 184 (both sides, 23 turns alike, no correction): Overcharge's card, Harves
 the whole bleed, and the enemy lost nothing. Now the health is set to the bleed itself in `ReduceHP`, whatever the game makes of it (`bleed_changed` tells when that differs).
 Build 186 (both sides, 19 turns alike, no correction): with `BypassModifiers`, the attack at 0 and the multiplier at 1 the game's own number is the bleed (47 of 47); End Slice dealt 187, double the 93.6 that were left, at once; a second Twilight came.
 End Slice was followed by another turn of Sciel's both times, so the card didn't have to wait there.
-**Open**: the waiting card (`bleed-test.ps1 -Stages card`), and no icon at the health bar yet.
+The waiting card, build 186 (host's side, 20 turns): Overcharge broke the enemy after Twilight, the card waited, Sciel's next skill gave its own card, the waiting one followed, and Twilight came again three turns later.
+In that test the enemy stood at five times its real maximum health; the game puts such health back to the maximum when bleed hits, so the health lost there says nothing about bleed.
+**Open**: no icon at the health bar yet, and two real PCs.
 
 ## D57 — Talks that go into a fight: one player turns the pages (2026-12-31, Dan: "there are plenty of fights that start from talking")
 
