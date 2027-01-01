@@ -93,15 +93,29 @@ inline Breaks breaks(const Breakers& all, const std::string& what)
     return it == all.end() ? Breaks{} : it->second;
 }
 
-// Spring Meadows (Dan, 2026-12-31): the Portier two, Eveque and the two Chromatic ones there three; Lancelier, Abbest, Volester and Mime none.
+// Spring Meadows (Dan, 2026-12-31): the Portier two, Eveque three; Lancelier, Abbest, Volester and Mime none.
 // SM_First_Portier is left out: the game's teaching fight, whose yellow bar needs ten times its health, so nobody can ever break it. The same fight with the game's tutorials off is
 // SM_First_Portier_NoTuto, an ordinary Portier. SM_Portier is also the Portier of some later areas.
 // The other story bosses of Act 1 (Dan, 2027-01-01: "all of act one story bosses"): the Curator at the Manor, Goblu, the Ultimate Sakapatate, Francois, the Lampmaster.
-// None on purpose: Maelle's duel in Lumiere (a Break bar of ten times her health), the tournament's duels (most heroes have nothing that takes a plate off) and Renoir on the cliffs (can't be won).
+// None on purpose: Maelle's duel in Lumiere (a Break bar of ten times her health), the lesson in Sciel's skills after the tournament (GV_GestralScielTuto) and Renoir on the cliffs (can't be won).
 inline std::map<std::string, int> default_plates()
 {
-    return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3}, {"SM_Lancelier_Alpha", 3}, {"SM_Abbest_Alpha", 3},
-            {"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4}};
+    return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3},
+            // Act 1's other normal enemies (Dan, 2027-01-01: "the rest of act one normal enemies"): the heavy ones, at least 1.5 times an ordinary enemy's health and at most 1.1 times its
+            // speed, and from Stone Wave Cliffs on one plate for two light ones. All others have none and get Wards (ward.hpp). Other colors (_Alternative...) go by usual_name.
+            {"GO_Bruler", 1}, {"GO_Cruler", 2}, {"AS_PotatoBag_Tank", 2}, {"SC_CultistDualSword", 1}, {"SC_CultistHeavy", 3}, {"SC_CultistMage", 2},
+            {"YF_Chevaliere_B", 1}, {"YF_Chevaliere_C", 3}, {"YF_Jar", 2}, {"YF_Glaise", 3},
+            {"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4},
+            // Act 1's Chromatics by kind (see below), the slow Bruler one more, and those from later areas that stand in Act 1: the Troubadour in Flying Waters, the Orphelins in Yellow
+            // Harvest (three in one fight), and two on the continent by Gestral Village and Stone Wave Cliffs, the Pelerin and the Benisseur (the guides don't say from which act on).
+            {"chromatic", 3}, {"GO_Bruler_ALPHA", 4}, {"FB_Troubadour_Alpha", 3}, {"MM_Pelerin_ALPHA", 3}, {"FB_Benisseur_Alpha", 3},
+            {"RE_OrphelinHammer_Alpha", 1}, {"RE_OrphelinSpoon_Alpha", 1}, {"RE_OrphelinNail_Alpha", 1},
+            // Other optional bosses. _Quest: the same enemy in a Gestral's or Nevron's quest.
+            {"GO_Bourgeon", 3}, {"GO_Bourgeon_Quest", 3}, {"AS_PotatoBag_Boss_Quest", 3}, {"SC_Hexga", 2}, {"YF_Boss_Scavenger", 3}, {"YF_Glaise_Boss", 4},
+            // Merchants: two heroes fight them, maybe two who can't Break yet. One plate then only means five attacks at least. The last two come when everyone can have such a skill.
+            {"merchant", 1}, {"Merchant_SeaCliff", 2}, {"Merchant_YellowForest", 2},
+            // The tournament in Gestral Village and the hidden arena (the same four there): also two heroes with the mod (duel.hpp).
+            {"QUEST_BertrandBigHands", 1}, {"QUEST_DominiqueGiantFeet", 1}, {"QUEST_MatthieuTheColossus", 1}, {"QUEST_JulienTinyHead", 1}, {"GV_Sciel_Arena", 1}};
 }
 
 // The story has the same enemy under other names: the boss of Spring Meadows is SM_Boss_Eveque_ShieldTutorial while the game's tutorials are on (Dan's fight of 2027-01-01 had no plates),
@@ -113,11 +127,36 @@ inline std::string usual_name(const std::string& enemy)
     return enemy;
 }
 
-// How many plates an enemy starts with: by its own name in the game's files, by its usual name, else "boss" or "normal".
+// The name for the lines in a fight: SM_Boss_Eveque_ShieldTutorial is "Eveque", SM_Portier_AlternativA "Portier".
+inline std::string shown_name(const std::string& enemy)
+{
+    std::string name = usual_name(enemy);
+    if (const size_t at = name.find('_'); at != std::string::npos && at <= 3) name.erase(0, at + 1);
+    if (name.starts_with("Boss_")) name.erase(0, 5);
+    for (char& c : name) if (c == '_') c = ' ';
+    return name;
+}
+
+// Kinds of enemies that share one rule, "" for the others. Wards use them too (ward.hpp).
+// "chromatic": an enemy of Act 1's areas as a Chromatic one, wherever it stands. Not the Endless Tower's (..._CleaTower), not the three Chevalieres (one fight, a later area),
+// and not the Sakapatates (AS_), which are one-hero duels in the hidden arena of a later act.
+// "merchant": those of Act 1. Merchant_GestralVillage3 is Delsitra in Act 3; the _Minions are helpers in many fights.
+inline std::string kind_of(const std::string& enemy)
+{
+    if (enemy.ends_with("_Alpha") || enemy.ends_with("_ALPHA"))
+        for (const char* area : {"SM_", "GO_", "SC_", "YF_"})
+            if (enemy.starts_with(area)) return enemy.starts_with("YF_Chevaliere_") ? "" : "chromatic";
+    for (const char* name : {"Merchant_GoblusLair", "Merchant_GestralVillage1", "Merchant_GestralVillage2", "Merchant_SeaCliff", "Merchant_YellowForest"})
+        if (enemy == name) return "merchant";
+    return {};
+}
+
+// How many an enemy starts with: by its own name in the game's files, by its usual name, by its kind, else "boss" or "normal".
 inline int plates_for(const std::map<std::string, int>& rules, const std::string& enemy, bool boss)
 {
     auto it = rules.find(enemy);
     if (it == rules.end()) it = rules.find(usual_name(enemy));
+    if (const std::string kind = kind_of(enemy); it == rules.end() && !kind.empty()) it = rules.find(kind);
     if (it == rules.end()) it = rules.find(boss ? "boss" : "normal");
     return it == rules.end() ? 0 : std::clamp(it->second, 0, kMaxPlates);
 }

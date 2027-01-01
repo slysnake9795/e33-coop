@@ -906,9 +906,21 @@ would promise what doesn't work there. With the game's tutorials off it is `SM_F
 **Évêque in the story had none** (Dan, 2027-01-01): with the game's tutorials on the boss is `SM_Boss_Eveque_ShieldTutorial`, and the rules only knew `SM_Boss_Eveque`, which the tests fight.
 The game gives an enemy the name of its row in `DT_jRPG_Enemies`, not that row's `EnemyHardcodedName` (seen with `SM_Boss_EvequeLuneScript`). Such names now count as the usual one (`usual_name`), the
 Portiers of other colors (`SM_Portier_AlternativA` to `E`) too. `armor-test.ps1 -Against story` fights the story's Évêque.
+**Seen in the game** (build 232, one PC, hands off, in Évêque's own arena): `SM_Boss_Eveque_ShieldTutorial` starts with 3 plates, they are drawn, two full Overcharges took one each (one of them also broke him), the popup came once.
 **All story bosses of Act 1** (Dan, 2027-01-01; the numbers are Claude's): Évêque, Goblu, Ultimate Sakapatate and François 3, Lampmaster 4, the Curator at the Manor 2 (both of its entries: `GO_Curator_JumpTutorial`, with
 `_NoTuto` while the tutorials are off). **None, on purpose**: Maelle's duel in Lumière (Break bar of ten times her health), the tournament in Gestral Village with Sciel (duels, and most heroes have no skill that takes a
 plate off), Renoir on the cliffs (scripted, can't be won). Each of the others has one entry in `DT_jRPG_Enemies`; the same bosses in later areas (`CFH_`, `_ALPHA`, `_CleaTower`, `_Gold`) have none yet.
+**Act 1's special bosses and merchants** (Dan, 2027-01-01: "the merchants and special bosses like the chromatic enemies"; the numbers are Claude's). Chromatics 3 by one rule, `chromatic` (`armor::kind_of`, also for Wards: a row
+each would make the host's rule text too long); the slow Bruler 4, the three Orphelins 1 each. Bourgeon 3, Hexga 2, Scavenger 3, Glaise as the boss 4, the quests' Bourgeon and Sakapatate 3. Merchants: Noco, Jujubree and Eesda 1,
+Jerijeri and Pinabby 2. Two heroes fight a merchant, and the two players may well bring nobody who can Break (the first such skills of Lune, Maelle and Sciel cost 2 to 3 points). A plate that stays up
+takes 9.5% off each hit (two: 19%) and makes the fight at least five attacks long (six), so it can always be won. **None**: Petanks (they run away after three or four turns), mimes (hardly take damage until broken anyway),
+arena duels, the Chromatic Sakapatates of the later hidden arena, and everything of later areas. Not seen in the game yet.
+**The tournament** in Gestral Village, Sciel included, and the hidden arena's same four fighters have 1 plate since build 241 or later: two heroes fight there with the mod, as against a merchant. This replaces the "none" above.
+**Act 1's normal enemies** (Dan, 2027-01-01: "we need plates and stuff for the rest of act one normal enemies"; numbers from Claude's list): Bruler 1, Cruler 2, Robust Sakapatate 2, Cultist with two swords 1,
+Greatsword Cultist 3, Reaper Cultist (`SC_CultistMage`) 2, Chevalière B 1 and C 3, Jar 2, Glaise 3; the Portier keeps 2. All other normal ones have none. They keep these numbers as helpers in other fights and in the groups on the world map.
+**Who really stands in Act 1** (Dan, 2027-01-01: "Check all act one areas"): an area's prefix in an enemy's name doesn't say where it stands. The game's tables don't either, so the list comes from several guides
+(`act-1-plates-and-wards.md`). From later areas' files: the Troubadour (Flying Waters), the Orphelins (Yellow Harvest), Pelerin and Benisseur (continent; whether already in Act 1 is unclear, 3 plates to be safe).
+The log line `area_enemy` now lists each fight that an area has loaded, on the PC whose enemies are passive, so a playthrough shows it for real.
 **The numbers** (Hard, level 3, data test): 696 health, bar full after 278 (40%), so one Break per fight. Two plates hold back 19%, one attack takes 127 at most, 139
 with one plate, 174 while broken. Early hits do 50 to 190, so the block is felt a little and the limit mostly by a full Overcharge, which would do about 600.
 **Pictures**: in the canvas of the enemy's own health bar, found among the widgets that the enemy or its parts point at, by shape and name; else along with
@@ -1173,3 +1185,30 @@ taken, the mod takes it. 4. the host sends the early notice with the seed for ev
 **Limit**: a fight from a scene doesn't wait for the host's pictos at the start, as that would freeze the image for about 2 s; the first turn checks them.
 **Open**: the gold markers beside Upgrade Attributes and Learn Skills stay on with all points spent. `coop_unspent_points` now logs each hero's points when a menu opens and closes.
 **Test**: none of this seen in the game yet. Log: `coop_battle_notice` with "scene", `coop_setup_late_notice`, `coop_item_use_settled`.
+
+## D69 — Wards: enemies' shield against frost and Shock (2027-01-01, Dan: "something like plates that shields an enemy from taking those kind of thresholds unless they are removed first", "I like the look. go for it.")
+**Rules**: while a Ward is up, its owner takes no frost and no shock. Damage of any element wears it down and hurts as usual; physical hits don't touch it, and bleed ignores it. Each hit of a skill counts by itself, and what is more than a Ward can take
+goes on to the next one. The hit that breaks the last Ward gives no frost or shock yet, the next one does. Gone for the fight; a boss gets one back once it comes out of a freeze (also by a thaw) and once Overloaded is over, never more than it began with.
+**Numbers** (`common/ward.hpp`, `balance.txt`: `wards <enemy> = 1`, `ward = 35, 1`, `wards off`): a Ward takes 35 % of an ordinary enemy's health at the fight's level on Hard (level 3: 81, 8: 273, 12: 507, 16: 845, 19: about 1180), which is about one good
+elemental hit of Lune's all through Act 1. Plates / Wards: Évêque 3/1, Goblu 3/2, Ultimate Sakapatate 3/2, François 3/1, Lampmaster 4/3. The names are found as for plates (`armor::plates_for`), also under the story's other names.
+**The others of Act 1** (2027-01-01, Dan: "now the merchants and special bosses like the chromatic enemies"; the numbers are Claude's, by speed): Chromatics 2, but 1 for the slow ones (Bruler, Cruler, Bourgeon, Glaise, Jar, Cultist mage) and those of the meadows, the elemental Évêques too;
+Curator 1, each merchant 1, Bourgeon 1, Hexga, Scavenger and the big Glaise 2, Orphelins 1 each, Troubadour, Pelerin and Benisseur 2. To the game merchants are no bosses, so theirs doesn't come back. The Gestral arena's fighters have a plate but no Ward on purpose: twice an ordinary enemy's health, no faster than one, and Wards are for the fast. Left out as with the plates: Petanks, mimes, the quests' friendly Nevrons, the Endless Tower.
+**How**: `sync/ward.cpp` counts the health that a hit took, after plates and limit, the number that the player sees. Burn and what jumps from a shocked neighbor don't count, as for frost. It looks at a hit after `frost.cpp` and `shock.cpp`, which ask it before they give anything,
+so that they still see the Ward that breaks. Shock that is there already goes on jumping when a Ward comes back. `Coop.Wards` and `Coop.WardWorn` are compared between the PCs each turn.
+**Look** (approved by Dan): blue gems right of the plates, `ward_*.png` from `assets/plates/draw.js`; the light drains out as one wears down, it shatters, a dashed outline stays.
+**Normal enemies of Act 1** (2027-01-01, Dan: "we need plates and stuff for the rest of act one normal enemies. Wards as well"), one each and never back: Luster, Catapult and Ranger Sakapatate (`AS_PotatoBag_Mage`, `_Ranger`), the Cultists with two swords, with the greatsword, the flying one and the mage, Rocher,
+and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cruler, Robust Sakapatate, Mimes.
+**Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
+**Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.
+
+## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
+**Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.
+**Decision**: a normal fight with fewer than four enemies in the game's tables is filled up to four, in every act and with any number of heroes, as soon as co-op is ready (always, once a save is loaded). Stronger stats still need four heroes.
+**Who joins** (`common/lineups.hpp`, 548 fights): a kind that the fight lacks, from the same area, light ones first. At most one heavy one (the game's "Strong") joins, where there is no light kind left and no heavy one yet, and in Spring Meadows never in a fight of one or two
+light enemies. After that, a second light one. Color variants of an enemy get the same company as the enemy itself. Plates and Wards come by the enemy's own name.
+**As before**: tutorials and the story's first fights under all their names (also those ending in NoTuto), scenes, the prologue, fights that are not about winning; the helpers of bosses, the Bourgeon, Chromatics, mimes, Petanks, merchants and the arena. Also left out: the Endless Tower, the one-hero doors of the Chosen Path, the quests' Nevrons.
+**New in the list**: the first Robust Sakapatate of the Ancient Sanctuary, Coastal Cave, Flying Cemetery, the gold Ultimate Sakapatate of the Monolith.
+**Is it fair for two?** In the two-PC session on build 228 (Gustave and Lune, level 3, Hard) about a third of the enemies' hits landed in normal fights, 60 to 120 health each, of about 190 to 210 a hero has. Light fights were over after one turn each. The Portier with Lancelier and Volester took 11 turns; an Abbest more is 23 %
+more health. The same two also beat the Chromatic Lancelier with Portier, Abbest and Volester, on the fourth try. So nothing in the meadows looks unfair, but four enemies give up to four attacks a round, and whoever misses them all at first loses a hero. Flying Waters has not been measured.
+**Side effect**: most likely more experience per fight, since every enemy gives its own.
+**Tests by script** that count enemies pass `-e33rules=extra=off`. **Test**: `tools/dev/four-enemies-test.ps1`, one fight of two heroes against a Portier. Not seen in the game yet.

@@ -78,7 +78,7 @@ function New-Scenario($stage) {
         close_pause = $true; action_delay_s = 1.5; combo_auto_success = 0; timeout_s = $LimitSec - 60; max_turns = 14; expect = @{ battle_end = "any" }
     }
     if ($stage -eq "client") { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off"); return $sc }
-    $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off")
+    $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off", "-e33rules=extra=off")
     if ($stage -eq "late") { $sc.party = @("Frey", "Lune"); $sc.late_hero = $true; $sc.max_turns = 6; return $sc }
     if ($stage -eq "host") {
         $sc.battle_party = @("Frey", "Lune"); $sc.max_turns = 17   # goes further, so that the recording never ends first

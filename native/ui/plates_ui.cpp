@@ -28,6 +28,7 @@
 #include "../sync/bleed.hpp"
 #include "../sync/frost.hpp"
 #include "../sync/shock.hpp"
+#include "../sync/ward.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
 
@@ -48,6 +49,8 @@ constexpr double kSmall = 0.67;                                // at an enemy's 
 constexpr double kSmallGap = 20, kSmallUp = 12;                // and in the bar's own units: behind its end (its number hangs over there), above its line (statuses are below)
 constexpr double kOwnBar = 225;                                // width of such a bar (measured on pictures too), for when it can't be found
 constexpr double kFall = 0.75;                                 // seconds
+constexpr double kWardW = 48 * kUnit, kWardH = 60 * kUnit;     // a Ward's picture; the Ward itself is as big as a plate, at (12, 12) in it
+constexpr double kWardGap = 9 * kUnit;                         // between the plates and the first Ward
 constexpr double kCardMax = 90;                                // the card closes by itself, so that nobody is ever stuck
 
 std::map<std::string, int> g_counts;
@@ -74,7 +77,9 @@ struct Shown {
     Bar bar;
 };
 struct Tag { UObject* enemy = nullptr; UObject* host = nullptr; std::string built; Vec at; Bar bar; };   // a mark (frost, bleed, shock) in front of a health bar
-struct Scene { uint64_t fight = 0; bool hud = false; std::map<int, Shown> by_spot; std::map<int, Tag> frost, bleed, shock, heroes, heroes_shock; };   // hud: the game shows its displays
+// An enemy's Wards, right of its plates. bursting: the ones that have just broken, from "left" on.
+struct WardRow { UObject* enemy = nullptr; UObject* host = nullptr; int start = 0, left = -1, look = 0, bursting = 0; double burst_at = -10; std::string built; Vec at; Bar bar; bool moves = false; };
+struct Scene { uint64_t fight = 0; bool hud = false; std::map<int, Shown> by_spot; std::map<int, Tag> frost, bleed, shock, heroes, heroes_shock; std::map<int, WardRow> wards; };   // hud: the game shows its displays
 Scene g;
 
 struct Card { bool open = false, closing = false, keys_up = false; double since = 0, ready_at = -1; uint64_t done_for = 0; };
@@ -575,10 +580,113 @@ void tick_signs(UObject* screen, UObject* canvas, const Vec& size)
     tick_portraits("HeroShock", g.heroes_shock, signs, screen, canvas);
 }
 
+// --- Wards --------------------------------------------------------------------------------------------
+
+std::string ward_prefix(int spot) { return "E33Coop_Wards" + std::to_string(spot) + "_"; }
+
+void drop_wards(int spot, WardRow& r)
+{
+    if (ue::is_object(r.host)) remove_ours(r.host, ward_prefix(spot));
+    r.host = nullptr;
+    r.built.clear();
+}
+
+void build_wards(UObject* screen, UObject* host, int spot, const WardRow& r, double unit)
+{
+    remove_ours(host, ward_prefix(spot));
+    UObject* outer = tree_of(screen);
+    UObject* all = make(L"/Script/UMG.CanvasPanel", outer, (L"Wards" + std::to_wstring(spot)).c_str());
+    if (!all) return;
+    std::map<std::wstring, UObject*> textures;
+    int drawn = 0;
+    auto add = [&](int i, const std::wstring& name, const wchar_t* tag) {
+        if (!textures.count(name)) textures[name] = picture(screen, name.c_str());
+        UObject* w = nullptr;
+        if (UObject* texture = textures[name]) {
+            w = make(L"/Script/UMG.Image", outer, tag);
+            ue::Call c(w, L"SetBrushFromTexture");
+            if (!c) return;
+            c.set_object(L"Texture", texture).set_bool(L"bMatchSize", false).invoke();
+            ++drawn;
+        } else if (name != L"ward_burst") {   // a plain blue box as big as the Ward
+            w = border(outer, {0, 0, 0, 0}, 0, HFill, VFill, tag);
+            UObject* fill = border(outer, name == L"ward_off" ? col(0x8fb2ff, 0.25f) : col(0x2f5cf0), 0, HFill, VFill);
+            if (!w || !fill) return;
+            const float side = static_cast<float>(12 * kUnit * unit);
+            pad(w, side, side, side, side);
+            add_child(w, L"SetContent", fill);
+        }
+        if (w) put(all, w, i * kStep * unit, 0, kWardW * unit, kWardH * unit);
+    };
+    for (int i = 0; i < r.start; ++i) add(i, i >= r.left ? L"ward_off" : i == r.left - 1 && r.look ? L"ward_worn" + std::to_wstring(r.look) : L"ward_up", L"Ward");   // the last one goes first
+    for (int i = r.left; i < std::min(r.start, r.left + r.bursting); ++i) add(i, L"ward_burst", L"Burst");
+    call_int(all, L"SetVisibility", L"InVisibility", kHitTestInvisible);
+    if (!put(host, all, r.at.x, r.at.y, (kStep * r.start + kWardW) * unit, kWardH * unit)) return;
+    log().write("ward_ui", JsonObj().add("spot", spot).add("start", r.start).add("left", r.left).add("look", r.look).add("bursting", r.bursting).add("drawn", drawn).add("wanted", r.start + r.bursting).add("x", r.at.x).add("y", r.at.y).add("unit", unit));
+}
+
+void tick_wards(const std::vector<armor::Plated>& plated, UObject* screen, UObject* canvas, const Vec& size)
+{
+    const auto all = ward::view();
+    for (auto it = g.wards.begin(); it != g.wards.end();) {
+        if (std::any_of(all.begin(), all.end(), [&](const ward::Warded& w) { return w.spot == it->first && w.enemy == it->second.enemy; })) { ++it; continue; }
+        drop_wards(it->first, it->second);
+        it = g.wards.erase(it);
+    }
+    for (const ward::Warded& w : all) {
+        WardRow& r = g.wards[w.spot];
+        r.enemy = w.enemy;
+        if (r.left > w.left) { r.bursting = r.left - w.left; r.burst_at = g_now; }
+        else if (r.left != w.left) r.bursting = 0;
+        r.start = w.start;
+        r.left = w.left;
+        r.look = w.look;
+        const auto plates = g.by_spot.find(w.spot);   // the same bar as the plates', when it has any
+        Bar& b = plates != g.by_spot.end() && plates->second.enemy == w.enemy ? plates->second.bar : r.bar;
+        const auto p = std::find_if(plated.begin(), plated.end(), [&](const armor::Plated& q) { return q.spot == w.spot; });
+        armor::Plated v;
+        v.enemy = w.enemy;
+        v.spot = w.spot;
+        v.boss = w.boss;
+        UObject* host = nullptr;
+        Vec at;
+        double unit = 1;
+        const bool seen = place_of(v, screen, canvas, size, b, host, at, unit) && (g.hud || host != canvas);
+        r.moves = seen && !w.boss && host == canvas;
+        if (r.bursting && !seen) r.burst_at = g_now;   // it bursts when it can be seen
+        const double t = std::clamp((g_now - r.burst_at) / kFall, 0.0, 1.0);
+        if (r.bursting && t >= 1) r.bursting = 0;
+        if (!seen) {
+            if (r.host == canvas) drop_wards(w.spot, r);   // in its own bar it hides along with that
+            continue;
+        }
+        if (r.host && r.host != host) drop_wards(w.spot, r);
+        const double x = at.x + (p == plated.end() ? 0 : p->start * kStep + kWardGap) * unit - 12 * kUnit * unit, y = at.y - 30 * kUnit * unit;
+        const auto there = ours(host, ward_prefix(w.spot));
+        const std::string want = std::to_string(r.start) + "/" + std::to_string(r.left) + "." + std::to_string(r.look) + "-" + std::to_string(r.bursting);
+        if (want != r.built || there.empty()) {
+            r.at = {x, y};
+            build_wards(screen, host, w.spot, r, unit);
+            r.host = host;
+            r.built = want;
+        } else if (std::abs(x - r.at.x) > 0.5 || std::abs(y - r.at.y) > 0.5) {
+            r.at = {x, y};
+            call_vec2(ue::get_object(there.front(), L"Slot"), L"SetPosition", L"InPosition", x, y);
+        }
+        if (!r.bursting) continue;
+        if (const auto now = ours(host, ward_prefix(w.spot)); !now.empty())
+            for (UObject* burst : ours(now.front(), "E33Coop_Burst")) {
+                call_vec2(burst, L"SetRenderScale", L"Scale", 0.8 + 0.7 * t, 0.8 + 0.7 * t);
+                call_floats(burst, L"SetRenderOpacity", L"InOpacity", {static_cast<float>(std::min(1.0, 1.6 * (1 - t)))});
+            }
+    }
+}
+
 // Something moves: a plate that falls, or plates that go along with an enemy in the battle screen's canvas.
 bool busy()
 {
     for (const auto& [spot, e] : g.by_spot) if (e.seen && (e.falling > 0 || (!e.boss && !e.bar.host))) return true;
+    for (const auto& [spot, r] : g.wards) if (r.bursting || r.moves) return true;
     return false;
 }
 
@@ -715,6 +823,7 @@ void tick(double dt)
     if (!canvas || !size_of(canvas, size)) return;
     g.hud = visible(ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits"));
     tick_signs(screen, canvas, size);
+    tick_wards(v.enemies, screen, canvas, size);
     if (v.enemies.empty() && g.by_spot.empty()) return;
 
     for (auto it = g.by_spot.begin(); it != g.by_spot.end();) {   // dead: its own bar goes with it
