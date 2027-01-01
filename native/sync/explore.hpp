@@ -57,6 +57,11 @@ bool sequence_playing();
 struct SceneLook { double at = -1; bool waits = false; };
 SceneLook scene_look();   // where the cutscene is (s, -1: none), and whether it stands still for another player      // séquence de cinématique en cours (OnSequenceStarted … OnSequenceFinished)
 double last_event_age();     // secondes depuis le dernier événement d'exploration (interaction, choix, transition, combat, narration)
+void talk_goes_to_fight();          // this player's talk starts its fight now: the others, who may be at the last line, go on too
+int talk_line();                     // the line that the talk here is at
+bool others_in_scene();              // another player is in a talk or a cutscene
+bool free_paused_game();             // the game stands still and nobody wants it to (left over from a card): it runs again. true: it did
+bool card_open();                    // a tutorial card of the game stands on the screen here, in a fight
 void set_share_tutorial(bool on);   // -e33tutorialpause=0 : une carte de tutoriel ouverte n'arrête plus les autres
 bool local_paused();          // pause d'ici : menu pause, ou carte de tutoriel ouverte en combat
 bool remote_paused();         // jeu mis en pause ici par la pause d'un autre joueur (combat)

@@ -14,6 +14,14 @@
 #include <iterator>
 #include <optional>
 #include <set>
+#include <thread>
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define NOGDI
+#include <Windows.h>
 
 #include <Unreal/UObjectGlobals.hpp>
 #include <Unreal/UClass.hpp>
@@ -1565,6 +1573,12 @@ bool in_dialogue()
     return c.out_bool(STR("ReturnValue"));
 }
 
+bool next_dialogue_line()
+{
+    ue::Call c(dialogue_system(), STR("OnNextClicked"));   // its parameter, the button that was clicked, stays empty
+    return c && c.invoke();
+}
+
 bool choose_dialogue(int index)
 {
     ue::Call c(dialogue_system(), STR("OnChoiceMade"));
@@ -1854,6 +1868,90 @@ UObject* tutorial_card()
     }
     return nullptr;
 }
+
+static HWND own_window()
+{
+    HWND win = nullptr;
+    EnumWindows([](HWND h, LPARAM out) -> BOOL {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        wchar_t cls[64]{};
+        GetClassNameW(h, cls, 63);
+        if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || std::wstring(cls) != L"UnrealWindow") return TRUE;
+        *reinterpret_cast<HWND*>(out) = h;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&win));
+    return win;
+}
+
+// One press of a key or mouse button by its name in the game ("Q", "SpaceBar", "RightMouseButton"). false: unknown here (a gamepad's).
+static bool press_key(const std::string& name)
+{
+    HWND win = own_window();
+    if (!win) return false;
+    UINT down = WM_KEYDOWN, up = WM_KEYUP;
+    WPARAM vk = 0, held = 0;
+    static const std::map<std::string, WPARAM> named{
+        {"SpaceBar", VK_SPACE}, {"LeftShift", VK_SHIFT}, {"LeftControl", VK_CONTROL}, {"Tab", VK_TAB}, {"Enter", VK_RETURN}, {"Zero", '0'}, {"One", '1'}, {"Two", '2'},
+        {"Three", '3'}, {"Four", '4'}, {"Five", '5'}, {"Six", '6'}, {"Seven", '7'}, {"Eight", '8'}, {"Nine", '9'}, {"Up", VK_UP}, {"Down", VK_DOWN}, {"Left", VK_LEFT}, {"Right", VK_RIGHT}};
+    if (name.size() == 1 && name[0] >= 'A' && name[0] <= 'Z') vk = static_cast<WPARAM>(name[0]);
+    else if (const auto it = named.find(name); it != named.end()) vk = it->second;
+    else if (name == "LeftMouseButton") { down = WM_LBUTTONDOWN; up = WM_LBUTTONUP; held = MK_LBUTTON; }
+    else if (name == "RightMouseButton") { down = WM_RBUTTONDOWN; up = WM_RBUTTONUP; held = MK_RBUTTON; }
+    else if (name == "MiddleMouseButton") { down = WM_MBUTTONDOWN; up = WM_MBUTTONUP; held = MK_MBUTTON; }
+    else if (name == "ThumbMouseButton" || name == "ThumbMouseButton2") {
+        const WPARAM which = static_cast<WPARAM>(name == "ThumbMouseButton" ? XBUTTON1 : XBUTTON2) << 16;
+        down = WM_XBUTTONDOWN; up = WM_XBUTTONUP; vk = which; held = which | (name == "ThumbMouseButton" ? MK_XBUTTON1 : MK_XBUTTON2);
+    } else return false;
+    LPARAM lp = 0, lp_up = 0;
+    if (down == WM_KEYDOWN) {
+        lp = 1 | (static_cast<LPARAM>(MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC)) << 16);
+        lp_up = lp | (static_cast<LPARAM>(3) << 30);
+    } else {
+        RECT rc{};
+        GetClientRect(win, &rc);
+        lp = lp_up = MAKELPARAM(rc.right / 2, rc.bottom / 2);
+    }
+    if (!PostMessageW(win, down, held ? held : vk, lp)) return false;
+    std::thread([=] { Sleep(100); PostMessageW(win, up, vk, lp_up); }).detach();   // held for some frames, like a finger
+    return true;
+}
+
+// The keys that an action of the game is on right now, also after the player changed them.
+static std::vector<std::string> keys_of(const wchar_t* action_path)
+{
+    std::vector<std::string> out;
+    UObject* action = loaded_asset(action_path);
+    ue::Call c(input_subsystem(), STR("QueryKeysMappedToAction"));
+    if (!action || !c) return out;
+    if (!c.set_object(STR("Action"), action).invoke()) return out;
+    auto* ap = CastField<FArrayProperty>(c.param_property(STR("ReturnValue")));
+    auto* inner = ap ? CastField<FStructProperty>(ap->GetInner()) : nullptr;
+    FProperty* name = inner ? ue::struct_member(inner->GetStruct(), STR("KeyName")) : nullptr;
+    auto* arr = static_cast<FScriptArray*>(c.param_ptr(STR("ReturnValue")));
+    if (!name || !arr) return out;
+    auto* data = static_cast<uint8_t*>(arr->GetData());
+    for (int32 i = 0; data && i < arr->Num(); ++i)
+        out.push_back(ue::to_utf8(static_cast<FName*>(name->ContainerPtrToValuePtr<void>(data + static_cast<size_t>(i) * inner->GetSize()))->ToString()));
+    return out;
+}
+
+// Most cards close with Space, but the ones that teach a move only with the key of that move, in the middle of the enemy's hit (test of build 180).
+std::string close_card_key(int attempt)
+{
+    static const std::array<const wchar_t*, 5> moves{L"Dodge", L"Parry", L"Jump", L"JumpCounter", L"GradientCounter"};
+    std::vector<std::string> keys{"SpaceBar"};
+    for (const wchar_t* m : moves) {
+        const std::wstring a = std::wstring(L"IA_Battle_Defense_") + m;
+        for (const auto& k : keys_of((L"/Game/Gameplay/Inputs/InputMappingProfiles/Battle/InputActions/" + a + L"." + a).c_str()))
+            if (k.rfind("Gamepad", 0) != 0 && std::find(keys.begin(), keys.end(), k) == keys.end()) keys.push_back(k);
+    }
+    if (keys.size() == 1) keys.insert(keys.end(), {"Q", "E"});   // the game didn't tell: its own default keys for dodge and parry
+    const std::string& k = keys[static_cast<size_t>(std::max(attempt, 1) - 1) % keys.size()];
+    return press_key(k) ? k : k + " (not sent)";
+}
+
+bool press_space() { return press_key("SpaceBar"); }
 
 double world_seconds()
 {

@@ -1,7 +1,8 @@
 # Sciel in Twilight: bleed stacks, Harvest and End Slice, half of the plates, and the card from Overcharge, see docs/DECISIONS.md D56. Spring Meadows at level 4 against a Portier (2 plates), a Lancelier and a Volester.
 #   first    by itself, a handful of turns, one launch: only Sciel against a Portier, in Twilight from the start, Twilight Slash every turn. Does bleed land, show at the health bar and tick? The other three only after this one:
-#   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. The test gives Sciel the cards. Twilight Slash leaves stacks, Harvest drinks them and
-#            raises Maelle, whom the test takes down before; later End Slice rips them open. Gustave breaks the Lancelier with Overcharge twice.
+#   host     by itself, against one Portier: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Gustave breaks the Portier with Overcharge, which gives Sciel a card.
+#            Sciel's turns: Twilight Slash without Twilight; with cards from the test, Twilight Slash leaves stacks; Harvest drinks them and raises Maelle, whom the test takes down before; cards
+#            and a new slash; End Slice rips it open.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same bleed at every moment.
 #   play     by hand: all four heroes, one player; Sciel has Harvest and End Slice, too. Ends when the fight is won or lost.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
@@ -94,7 +95,7 @@ function New-Scenario($stage) {
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 1140; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
     $sc.target_hero = "Frey"; $sc.defense_turns = $defPlan
-    # Cards given at the start of one of Sciel's turns bring Twilight at once, for that turn and the next one. Cards given in the next one would end it.
+    # Cards given at the start of one of Sciel's turns bring Twilight at once, for that turn and the next one. Not on the first turn: when Sciel's first skill of a fight is in Twilight, that ends after it.
     $four = @("Sun", "Sun", "Moon", "Moon")
     if ($stage -eq "first") {
         $sc.target_hero = "Sciel"; $sc.heal_enemies = $false; $sc.enemy_hp_x = 5; $sc.action_delay_s = 3; $sc.done = @{ Sciel = 4 }; $sc.max_turns = 14
@@ -103,17 +104,16 @@ function New-Scenario($stage) {
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
         return $sc
     }
-    $sc.encounter = "SM_Portier*1Lancelier*1"; $sc.actions = $acts; $sc.full_charge = @(1, 3); $sc.done = @{ Sciel = 4 }; $sc.done_extra = $(if ($stage -eq "host") { 3 } else { 0 })
-    $sc.prep = @{ Frey = @(@{ break = 1 }, @{}, @{ break = 1 }); Sciel = @(@{ cards = $four }, @{ down = "Maelle" }, @{ raise = $true; cards = $four }, @{}) }
+    $sc.encounter = "SM_Portier*1"; $sc.actions = $acts; $sc.done = @{ Sciel = 5 }; $sc.done_extra = $(if ($stage -eq "host") { 3 } else { 0 })
+    $sc.prep = @{ Frey = @(, @{ break = 0 }); Sciel = @(@{}, @{ cards = $four }, @{ down = "Maelle" }, @{ raise = $true; cards = $four }, @{}) }
     $sc.max_turns = $MaxTurns + $(if ($stage -eq "host") { 3 } else { 0 })   # the host goes further, so that the recording never ends first
     if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=6") }
     else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off", "-e33platescard=6") }
     $sc
 }
 $defPlan = @(@("fail"), @("parry"), @("fail", "dodge"))
-$over = Skill "Frey" "UnleashCharge"; $over.target = "enemy:1"
-$acts = @($over, (Skill "Frey" "Combo1_Gustave"), $over, (Skill "Frey" "Combo1_Gustave"), (Skill "Lune" "Immolation"), (Skill "Maelle" "Percee")) +
-        @("GrimPrediction", "Harvest", "GrimPrediction", "EndSlice" | ForEach-Object { Skill "Sciel" $_ })
+$acts = @((Skill "Frey" "UnleashCharge"), (Skill "Frey" "Combo1_Gustave"), (Skill "Lune" "Immolation"), (Skill "Maelle" "Percee")) +
+        @("GrimPrediction", "GrimPrediction", "Harvest", "GrimPrediction", "EndSlice" | ForEach-Object { Skill "Sciel" $_ })
 
 # What the log says about bleed.
 function Show-Bleed($ev, $stage) {
@@ -152,6 +152,7 @@ function Show-First($ev) {
             "tr_turn" { "turn $($e.turn): $($d.actor)" }
             "hs_twilight" { "   Twilight $(if ($d.on) { "with $($d.cards) cards" } else { 'over' })" }
             "bleed_hit" { "   $($d.skill) took $([math]::Round($d.lost)) health: $($d.new_stacks) stacks of $($d.each) a turn, now $($d.stacks) with $([math]::Round($d.left)) left" }
+            "bleed_changed" { "   the game would have shown $($d.game) instead of $($d.wanted)" }
             "bleed_ui" { "   shown at the health bar: $($d.text)" }
             "bleed_tick" { "   bleed took $([math]::Round($d.lost)) of $($d.wanted) wanted, $($d.stacks) stacks go on" }
         }

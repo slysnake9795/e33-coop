@@ -12,6 +12,7 @@ void apply_pause()
 {
     const bool want = !s.pause_reasons.empty();
     if (want != s.pause_applied) {
+        if (!want && s.tutorial_open) { s.pause_applied = false; return; }   // the game's own card still holds it, and lets it go when it closes
         if (game::set_game_paused(want)) s.pause_applied = want;
         return;
     }
@@ -149,7 +150,7 @@ void on_local_scene(proto::NarrativeKind kind, const std::string& id, const std:
     if (dlg && sc.local_scene == key && s.now - sc.local_scene_at < 5.0) return;   // même dialogue réactivé (étapes)
     sc.local_scene = key;
     sc.local_scene_at = s.now;
-    if (dlg) s.questions = 0; else sc.cine_key = key;
+    if (dlg) { s.questions = s.lines = 0; s.line_at = s.now; } else sc.cine_key = key;
     proto::SceneStart m;
     m.scene = id; m.sequence = seq; m.kind = kind;
     auto recent = [](double at) { return at >= 0 && s.now - at < kSceneCauseWindow; };
@@ -342,16 +343,21 @@ void tutorial_tick(bool battle)
         s.tutorial_scan_ms = std::max(s.tutorial_scan_ms, ms);
         s.tutorial_next = s.now + std::max(kPollPeriod, ms * 0.02);
     }
-    // Someone who only watches this fight sees the card as long as the one who plays it reads it: it is closed here with theirs.
+    // Someone who only watches this fight sees the card as long as the one who plays it reads it: then it is closed here too, the way a key does it.
     if (open && s.tutorial_open && watching_fight()) {
-        static double tried = 0;
-        const int learner = s.net.sole_player();
-        if (s.now - s.tutorial_since > 1.5 && s.now - tried > 1.0 && !s.remote_pause[static_cast<uint8_t>(learner)]) {
+        static double tried = 0, opened = -1;
+        static int tries = 0;
+        static bool read = false;
+        if (opened != s.tutorial_since) { opened = s.tutorial_since; tries = 0; read = false; }
+        const bool reading = s.remote_pause[static_cast<uint8_t>(s.net.sole_player())];
+        read = read || reading;
+        // Not heard of a reader yet: that fight may be a little behind this one.
+        if (!reading && s.now - s.tutorial_since > (read ? 0.5 : 2.0) && s.now - tried > 0.5 && tries < 60) {
             tried = s.now;
-            ue::Call c(game::tutorial_card(), STR("DeactivateWidget"));
-            const bool ok = c && c.invoke();
+            ++tries;
+            const std::string key = game::close_card_key(tries);
             bump("tutorials_closed_for_watcher");
-            log().write("coop_tutorial_watcher", JsonObj().add("closed", ok).add("learner", learner).add("after_s", s.now - s.tutorial_since));
+            log().write("coop_tutorial_watcher", JsonObj().add("key", key).add("try", tries).add("read", read).add("after_s", s.now - s.tutorial_since));
         }
     }
     if (open == s.tutorial_open) return;

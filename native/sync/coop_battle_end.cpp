@@ -298,26 +298,31 @@ namespace e33::coop {
 //      il l'envoie hors combat, le client le recharge et sort du combat).
 // Les récompenses restent celles de l'hôte (RollBattleRewards) ; la clôture passe par les chemins habituels.
 
-void client_force_end_tick()
+// The same for a host who only watches: the player who owns every hero of the fight has ended it on their PC, and it still goes on here 15 s later. Without
+// this that player waited for good (the duel with Maelle, two-PC session of 2026-12-31).
+void force_end_tick()
 {
     auto& b = s.battle;
-    if (s.role != Role::Client || !b.active || b.finalized || b.host_end < 0 || b.ending || b.end_flow_at >= 0) return;
+    const bool host = s.role == Role::Host;
+    const int end = host ? b.owner_end : b.host_end;
+    if (s.role == Role::Solo || !b.active || b.finalized || end < 0 || b.ending || b.end_flow_at >= 0) return;
     if (!game::in_battle()) return;   // déjà sorti du combat : clôture par la règle « host_end » du tick
     if (game::pause_menu_visible()) return;
-    const double since = s.now - b.host_end_at;
+    const double since = s.now - (host ? b.owner_end_at : b.host_end_at);
     auto step_log = [&](const char* what, bool ok, const std::string& how) {
         bump("battle_end_forced_steps");
         log().write("coop_force_end", JsonObj().add("battle", b.id).add("step", b.force_step).add("what", what).add("ok", ok).add("how", how)
-                                          .add("host_end", b.host_end).add("since_host_end_s", since).add("turn_restarted", b.force_now), b.turn);
+                                          .add("host", host).add("end", end).add("since_end_s", since).add("turn_restarted", b.force_now), b.turn);
     };
     std::string how;
     switch (b.force_step) {
     case 0: {
-        if (!b.force_now && since < kForceEndGrace) return;
+        if (host ? since < kWatcherEndGrace : !b.force_now && since < kForceEndGrace) return;
+        if (explore::free_paused_game()) step_log("unpause", true, "");
         b.force_step = 1;
         b.force_at = s.now;
         bump("battles_end_forced");
-        const bool ok = game::force_battle_end(b.host_end, false, how);
+        const bool ok = game::force_battle_end(end, false, how);
         step_log("ForceBattleEnd", ok, how);
         return;
     }
@@ -325,7 +330,7 @@ void client_force_end_tick()
         if (s.now - b.force_at < 3.0) return;
         b.force_step = 2;
         b.force_at = s.now;
-        const bool ok = game::force_battle_end(b.host_end, true, how);
+        const bool ok = game::force_battle_end(end, true, how);
         step_log("StartBattleEndFlow", ok, how);
         return;
     }
@@ -334,7 +339,7 @@ void client_force_end_tick()
         b.force_step = 3;
         b.force_at = s.now;
         int killed = 0, failed = 0;
-        if (b.host_end == game::EndVictory)
+        if (end == game::EndVictory)
             for (UObject* e : game::enemies())
                 if (!game::is_dead_fast(e)) (game::kill_unit(e) ? killed : failed)++;
         step_log("kill_enemies", failed == 0, std::to_string(killed) + " killed, " + std::to_string(failed) + " failed");
@@ -343,6 +348,7 @@ void client_force_end_tick()
     case 3: {
         if (s.now - b.force_at < 10.0) return;
         b.force_step = 4;
+        if (host) { step_log("give_up", true, "finalize"); finalize_battle("owner_end_forced"); return; }
         step_log("resync", true, "finalize + ResyncRequest");
         bump("battle_end_resyncs");
         finalize_battle("host_end_forced");

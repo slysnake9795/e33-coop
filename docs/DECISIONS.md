@@ -947,7 +947,8 @@ whoever that is meant for. Burn, counterattacks and basic attacks don't.
 **How** (`common/frost.hpp`, `sync/frost.cpp`): own counters; the lowered speed is written where the game keeps it (it works it out anew when its own statuses change), the missed turn
 is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
-**Open**: the second player's side hasn't run. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
+Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
+**Open**: the 70% limit and Slow not counting haven't run in the game; two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
 
 ## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
 
@@ -962,6 +963,31 @@ the damage that was left. Both at the end of Sciel's turn. The numbers are a sta
 **How** (`common/bleed.hpp`, `sync/bleed.cpp`): own counters like frost. Burn keeps every application as its own status; bleed does the same with its own list, because the game has no status of its own for it.
 The damage goes through the game's `ReceiveDamage` with multiplier 0 and a fixed number, as Burn's does, at the end of the enemy's turn, before the game looks who has died. Numbers in balance.txt (`bleed`, `bleeds`, `harvest`, `end_slice`, `twilight_plates`, `bleed off`).
 **Shown**: `BLEED 4` in front of the enemy's health bar (`plates_ui.cpp`), below the frost mark when there are both.
-**Twilight's length** (logs of 2026-12-30): two of Sciel's own turns, so a slash and then Harvest fit. Cards given at the start of the second one ended it at once; another reason for no card in Twilight.
+**Twilight's length** (logs of 2026-12-30): two of Sciel's own turns, so a slash and then Harvest fit. In build 177 it was gone after the first one: Twilight Slash was Sciel's first skill of the fight there, with cards given by the test, which doesn't happen in real play. Most likely the game's first card list of a fight (all zeros) ended it.
 What counts for bleed is the Twilight that the skill began in.
-**Open**: never run in the game. Which `DamageReason` the game has for Burn (in the log: `info`), and no icon at the health bar yet.
+**Seen** (build 177, one PC, host's side, Portier): Twilight Slash took 195, left 4 stacks of 6.5 a turn, `BLEED 4` stood at the health bar, the enemy lost 26 at the end of each of its three turns, half plates counted. The number that the game
+showed in the air was wrong, 129: 26 and Sciel's attack of 103, most likely since `BypassModifiers` also skips the multiplier 0. The bleed now sets the attack to 0 and leaves `BypassModifiers` out; if the game still makes another number of it, the next bleed puts it back (`bleed_changed`). Once a test shows which one is right, the other goes.
+**Open**: that number, Harvest, End Slice, the second player's side, and no icon at the health bar yet.
+
+## D57 — Talks that go into a fight: one player turns the pages (2026-12-31, Dan: "there are plenty of fights that start from talking")
+
+**Seen** (build 165, two PCs, the duel with Maelle, both logs): the watching host's game froze in turn 1. The mod closed the third tutorial card with `DeactivateWidget`, which takes
+the card away but skips the game's own "card closed" code, so the game stayed paused. The other side waited 15 s for it in each of Maelle's turns, won alone, and then waited
+for the host's fight, which never ended. In the talk before it F did nothing for the host: the mod gave `IMC_UI_Exploration` back when the talk began, in front of the
+talk's own keys (that this swallowed F is a conclusion). The lines ran at each player's own pace, 22 s apart at the question.
+**Decision**:
+1. A watching player's card is closed by the key press that a player uses (`game::close_card_key`), half a second after the other player has finished reading. Space closes most cards; the
+   "Dodge" card in the middle of an enemy's attack closes only with the dodge key, so after Space come the keys that the game has for dodge, parry and the other defenses.
+   The watching player's own dodge that may follow isn't counted (`coop_stray_defense`).
+2. In every talk the leader turns the pages (`Reached` with `Line`): who is behind goes on by the game's own `OnNextClicked`, who is ahead (auto-play) waits. The follower's keys for the talk are off
+   meanwhile, and the screen says who turns the pages. Auto-play therefore only counts for the leader. If the pages don't turn after 25 tries, the follower's own keys work again.
+3. A fight that a talk starts waits up to 30 s for the other player while they are still in the talk (`talk_fight`).
+4. Safety net: when the player who has all heroes has finished the fight, the other PC's copy is closed after 15 s (`force_end_tick`, before only for the joining PC).
+
+**Test**: `tools/dev/talk-fight-test.ps1` (one PC, four launches by itself, with the save of that evening). **Seen** (build 178, stand-in as the leader): `OnNextClicked` turns the page every time. But the talk stood still before Maelle's question: `PlayNextDialogueLine` runs twice for each line, so the
+count was off, the mod took the host for being ahead and held its game, and a held game never gets to the next line. Now a line counts when it is shown
+(`TryStartTimerToWaitToAutoSkipLines`), only a line that stands there is held, and nobody is held once the leader is at the question.
+Build 180: the talk, the question and the duel (8 turns) ran to the end, no safety net needed. But the "Dodge" card in each of Maelle's turns stayed until Dan pressed Q
+(5 to 45 s), since the mod only pressed Space; the test now reports a slow card.
+**Open**: the other keys for those cards haven't run in the game; the game playing the duel itself, and joining; talks with merchants and in arenas use
+the same code but aren't in the test; two real PCs.

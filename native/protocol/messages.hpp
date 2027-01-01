@@ -348,7 +348,8 @@ struct SceneStart {
 struct SceneSkip { uint8_t player = 0; uint32_t seq = 0; std::string scene; };
 // How far a player is in a scene that both watch, so nobody goes on alone (explore_together.cpp, D49). Scene: this cutscene is
 // on the screen (n = 255: this player isn't coming). Question: the n-th question of the talk "scene" is on the screen (n = 255: this player is in another talk).
-enum class ReachedWhat : uint8_t { Scene = 0, Question = 1 };
+// Line: the same for its lines (n = 255: no more lines for now, the talk is over or its fight begins).
+enum class ReachedWhat : uint8_t { Scene = 0, Question = 1, Line = 2 };
 struct Reached { uint8_t player = 0; ReachedWhat what = ReachedWhat::Scene; uint8_t n = 0; std::string scene; };
 // Where this player's cutscene is, a few times a second while it is on (explore_together.cpp, D49). paused: the player has stopped it.
 struct ScenePos { uint8_t player = 0; bool paused = false; uint32_t t_ms = 0; std::string scene; };

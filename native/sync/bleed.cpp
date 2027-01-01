@@ -45,6 +45,9 @@ struct Hit { UObject* target = nullptr; double hp = 0; int cards = 0; };
 std::vector<Hit> g_hits;
 UObject* g_paying = nullptr;          // stats of the enemy that bleeds right now
 double g_pays = 0;
+// The first run in the game (build 177): most likely BypassModifiers skips the multiplier 0 too, since the game added one plain hit of Sciel's (103) to the number on the screen; the health was
+// right. So without it, and the attack at 0 as well. Should the game still make another number of it, the next bleed tries it with BypassModifiers.
+bool g_bypass = false;
 
 uint32_t turn() { return coop::s.battle.turn; }
 
@@ -251,10 +254,12 @@ void init(HookBus& bus)
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         if (g_paying) {
             if (g_paying != ctx.Context) return;
-            // Every weakness and bonus is in the hit already that it comes from. It doesn't use up a Mark or a shield and doesn't fill the yellow bar.
-            for (const wchar_t* name : {STR("BypassModifiers"), STR("IgnoreMarkedRemoval"), STR("IgnoreShields")})
+            // Only the fixed number counts. It doesn't use up a Mark or a shield and doesn't fill the yellow bar.
+            for (const wchar_t* name : {STR("IgnoreMarkedRemoval"), STR("IgnoreShields")})
                 if (!ue::set_bool(builder, name, true)) log().write("bleed_error", JsonObj().add("what", "no " + ue::to_utf8(name)), turn());
-            if (!ue::set_double(builder, STR("INPUT_BreakBarMultiplier"), 0)) log().write("bleed_error", JsonObj().add("what", "no INPUT_BreakBarMultiplier"), turn());
+            if (g_bypass && !ue::set_bool(builder, STR("BypassModifiers"), true)) log().write("bleed_error", JsonObj().add("what", "no BypassModifiers"), turn());
+            for (const wchar_t* name : {STR("INPUT_BreakBarMultiplier"), STR("AttackPowerMultiplier"), STR("FinalDamageMultiplier")})
+                if (!ue::set_double(builder, name, 0)) log().write("bleed_error", JsonObj().add("what", "no " + ue::to_utf8(name)), turn());
             return;
         }
         if (g.skill.empty() || !on() || g.skill.empty() || countering()) return;
@@ -270,7 +275,10 @@ void init(HookBus& bus)
         int size = 0;
         auto* amount = static_cast<double*>(ue::param_address(ctx, f, STR("Amount"), &size));
         if (!amount || size != sizeof(double) || !std::isfinite(*amount)) return;
-        if (std::abs(*amount - g_pays) > 0.5) log().write("bleed_changed", JsonObj().add("wanted", g_pays).add("game", *amount), turn());
+        if (std::abs(*amount - g_pays) > 0.5) {
+            log().write("bleed_changed", JsonObj().add("wanted", g_pays).add("game", *amount).add("bypass", g_bypass), turn());
+            g_bypass = !g_bypass;
+        }
         *amount = std::min(*amount, g_pays);
     });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {   // when armor.cpp has settled the damage

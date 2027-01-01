@@ -420,9 +420,10 @@ bool context_wanted_locked(size_t i)
     const bool follower = sharing() && !is_pilot() && !game::in_battle();
     if (i < 5 && own::walks_free()) return false;
     if (i < 4) return follower && game::explore_pawn();   // déplacement
-    if (i == 4) return follower && game::explore_pawn() && !game::in_dialogue();   // interactions
+    // Interactions, also in a talk: given back when it began, that key took the one for the next line (two-PC session of 2026-12-31, F did nothing).
+    if (i == 4) return follower && game::explore_pawn();
     if (s.question_held) return true;                     // the leader's answer waits for the others (explore_together.cpp)
-    return follower && s.choice_pending && !sc.apart;     // choix de dialogue
+    return follower && !sc.apart && (s.choice_pending || lines_led());   // the leader answers and turns the pages
 }
 
 void movement_lock_tick()
@@ -451,6 +452,7 @@ void movement_lock_tick()
             // Rendu en combat, IMC_Locomotion_Default_ALS (priorité 1) passait devant IMC_BattleDefense (0) et prenait
             // RB (parade) et RT (contres, tir de la visée libre) à la manette du client (essai à deux PC du 2026-10-24).
             if (game::in_battle()) continue;
+            if (i == 5 && !prio && !game::in_dialogue()) { s.removed_locomotion.erase(it); continue; }   // the talk is over, and the game has put its keys away itself
             if (!prio) {
                 ue::Call add(sub, STR("AddMappingContext"));
                 if (!add) return;
