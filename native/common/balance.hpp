@@ -8,7 +8,7 @@
 // "broken 20 25": while it is broken, percent more physical damage, and percent of its health that one attack can take (0: no limit).
 // "break_plates 1": plates that go when the enemy is broken. "breakers off": only that takes plates off, no skill of the list.
 // "hero_armor off": heroes without armor, Defense against every hit as in the game; plates stay.
-// "frost 5 1 3 70": percent of the usual speed that one frost takes, frost of an ice hit, percent of health for one more, most of what freezes that one hit can give in percent.
+// "frost 5 1 3": percent of the usual speed that one frost takes, frost of an ice hit, percent of health for one more.
 // "freeze 50 1 75 50": frozen at this percent of its own speed, turns missed, percent less physical and more fire damage. "after_freeze 3 25 25": turns, slower, more physical and earth damage.
 // "thaw any on": an ally's fire skill thaws (any, next, off), and a fire skill of the other side that hits (on, off). "frost off": none of that.
 // "bleed 10 3 12": Sciel's bleed in Twilight, percent of the skill's damage that each stack does, turns, most stacks. A skill leaves one for each card in it, "bleeds SealedFate 50": half as many.
@@ -108,7 +108,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
                 for (double m : most) { if (!number(i + 1, m, v[i])) return false; ++i; }
                 return true;
             };
-            if (w[0] == "frost" && all({100, 100, 100, 100})) { n.step = v[0]; n.per_hit = std::floor(v[1]); n.share = v[2]; n.most = v[3]; }
+            if (w[0] == "frost" && all({100, 100, 100})) { n.step = v[0]; n.per_hit = std::floor(v[1]); n.share = v[2]; }
             else if (w[0] == "freeze" && all({100, 10, 100, 900})) { n.at = v[0]; n.turns = std::floor(v[1]); n.physical = v[2]; n.fire = v[3]; }
             else if (w[0] == "after_freeze" && all({20, 90, 900})) { n.after_turns = std::floor(v[0]); n.after_slow = v[1]; n.brittle = v[2]; }
             else if (w[0] == "thaw" && w.size() == 3 && (w[1] == "any" || w[1] == "next" || w[1] == "off") && (w[2] == "on" || w[2] == "off")) { n.by_ally = w[1] != "off"; n.only_next = w[1] == "next"; n.by_hit = w[2] == "on"; }
@@ -183,7 +183,7 @@ inline std::string text(const Rules& r)
     for (const auto& n : r.piercing) out += ";pierce " + n + " on";
     const auto& f = r.frost_numbers;
     out += r.frost_on ? ";frost on" : ";frost off";
-    out += ";frost " + num(f.step) + " " + num(f.per_hit) + " " + num(f.share) + " " + num(f.most) + ";freeze " + num(f.at) + " " + num(f.turns) + " " + num(f.physical) + " " + num(f.fire);
+    out += ";frost " + num(f.step) + " " + num(f.per_hit) + " " + num(f.share) + ";freeze " + num(f.at) + " " + num(f.turns) + " " + num(f.physical) + " " + num(f.fire);
     out += ";after_freeze " + num(f.after_turns) + " " + num(f.after_slow) + " " + num(f.brittle) + ";thaw " + (!f.by_ally ? "off" : f.only_next ? "next" : "any") + (f.by_hit ? " on" : " off");
     const auto& l = r.bleed_numbers;
     out += std::string(r.bleed_on ? ";bleed on" : ";bleed off") + ";bleed " + num(l.percent) + " " + num(l.turns) + " " + num(l.most) + ";harvest " + num(l.heal) + " " + num(l.heal_most) + " " + num(l.one_at) + " " + num(l.all_at) + " " + num(l.raise)

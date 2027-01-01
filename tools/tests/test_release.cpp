@@ -158,14 +158,14 @@ static void test_balance()
         auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
         CHECK(r.frost_on && sent.frost_on && sent.frost_numbers == n && !from_host("boss 1 1 1").frost_on && !from_host(text(parse("frost off", defaults()))).frost_on && text(r).size() < 3000);
         bad.clear();
-        const Rules o = from_host(text(parse("frost = 4, 2, 5, 50\nfreeze 40 2 50 0\nafter_freeze 2 10 30\nthaw next off\nfreeze 1 2 3\nthaw maybe on\nfrost 1 2 3 400", defaults(), &bad)));
-        CHECK(bad.size() == 3 && o.frost_on && (o.frost_numbers == Numbers{4, 2, 5, 50, 40, 2, 50, 0, 2, 10, 30, true, true, false}));
+        const Rules o = from_host(text(parse("frost = 4, 2, 5\nfreeze 40 2 50 0\nafter_freeze 2 10 30\nthaw next off\nfreeze 1 2 3\nthaw maybe on\nfrost 1 2 300", defaults(), &bad)));
+        CHECK(bad.size() == 3 && o.frost_on && (o.frost_numbers == Numbers{4, 2, 5, 40, 2, 50, 0, 2, 10, 30, true, true, false}));
         CHECK(from_host(text(parse("thaw off on", defaults()))).frost_numbers.by_ally == false);
         CHECK(usual_speed(0) == 200 && usual_speed(3) == 221 && near(usual_speed(4), 231) && usual_speed(99) == 2165 && usual_speed(999) == 8503);
         const double step = step_of(n, 3, 177);   // Spring Meadows: the faster, the more frost
         CHECK(near(step, 11.05) && needed(n, 177, step) == 9 && needed(n, 287, step) == 13 && needed(n, 380, step) == 18 && needed(n, 221, step) == 10 && near(step_of(n, 0, 100), 5) && needed(n, 100, 5) == 10);
         CHECK(needed(n, 70, 3.5) == 10 && needed(n, 70, 5) == 7 && needed(n, 150, 5) == 15);   // Dan's example
-        CHECK(gained(n, 10, 696, 177, step) == 1 && gained(n, 50, 696, 177, step) == 3 && gained(n, 165, 978, 184, 11.55) == 5 && gained(n, 600, 696, 177, step) == 6 && gained(n, 600, 696, 380, step) == 12 && gained(n, 0, 696, 177, step) == 0);
+        CHECK(gained(n, 10, 696) == 1 && gained(n, 50, 696) == 3 && gained(n, 165, 978) == 6 && gained(n, 171, 1125) == 6 && gained(n, 141, 232) == 21 && gained(n, 600, 696) == 29 && gained(n, 0, 696) == 0);
         State s;
         for (int i = 0; i < 8; ++i) { ++s.frost; CHECK(!freezes(n, s, 177, step)); }
         CHECK(!freezes(n, State{}, 177, step));

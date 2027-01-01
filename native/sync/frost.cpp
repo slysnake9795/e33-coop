@@ -250,8 +250,8 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
     if (element != Ice || b.burn || !landed || !other_side || dead || lost <= 0) return;
     Unit& u = unit(b.target);
     if (u.s.frozen > 0 || u.s.after > 0) { log().write("frost_immune", JsonObj().add("spot", game::spot(who)).add("enemy", !game::is_player(who)).add("lost", lost), turn()); return; }
-    const int n = gained(numbers(), lost, max_hp, u.own, u.step);
-    if (n <= 0) return;
+    const int n = gained(numbers(), lost, max_hp);
+    if (n <= 0 || u.step <= 0) return;
     game_speed(b.target, u);
     u.s.frost += n;
     put_speed(b.target, u);
