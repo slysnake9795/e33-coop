@@ -4,5 +4,6 @@
 namespace e33::frozen_look {
 
 void tick(double dt);   // game thread
+bool showing();         // test only: the trial of icy looks runs, the heroes wait
 
 } // namespace e33::frozen_look

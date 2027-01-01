@@ -1001,4 +1001,4 @@ portrait. Without the pictures the words come back.
 **Frozen body** (`ui/frozen_look.cpp`), heroes and enemies: it stands still, and an icy see-through surface lies over it (`SetOverlayMaterial`). Frost has no effect on the body for now (Dan).
 Animations that run once (being hit, parrying, dying) still play, so that no turn waits for one that is stopped.
 **Limits**: the mod alone can't bring surfaces, 3D ice or particles of its own, that takes a file made with Unreal's editor. So the ice has to be a surface that the game has loaded and that is made for bodies.
-**Open**: nothing of it has run in the game. `frost-test.ps1 -Stages look` shows which surface looks like ice; until then `kSurface` is empty and frozen ones only stand still. Not in the two-PC install (build 183).
+**Open**: nothing of it has run in the game. `frost-test.ps1 -Stages look` goes through the game's own icy surfaces, effects and meshes with a number each (Dan: use and change what the game has); until then `kSurface` is empty and frozen ones only stand still. Not in the two-PC install (build 183).

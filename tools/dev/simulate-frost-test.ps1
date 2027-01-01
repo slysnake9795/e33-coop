@@ -21,8 +21,8 @@ function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $
 Add "balance_rules" 0 '{"rules":"boss 25 15 15;frost on;frost 5 1 3 40;freeze 50 1 75 50;after_freeze 3 25 25;thaw any on;extra x y","unreadable":""}'
 Add "frozen_look" 1 '{"who":"SM_Portier","on":true,"meshes":2,"still":true}'; Add "frozen_look" 1 '{"who":"Gustave","on":true,"meshes":5,"still":true}'
 Add "frozen_still" 1 '{"who":"SM_Portier","still":true}'; Add "frost_portrait" 1 '{"spot":2,"text":"FROZEN"}'
-Add "ice_surfaces" 1 '{"when":"frozen","loaded":100,"see_through":20,"for_bodies":5,"names":"x"}'
-$l += '{"ts":1798765522.5,"ev":"ice_surface","turn":1,"data":{"number":1,"of":5,"over":false,"name":"x"}}'
+Add "ice_assets" 1 '{"class":"StaticMesh","all":100,"icy":5,"names":"x"}'
+$l += '{"ts":1798765522.5,"ev":"ice_show","turn":1,"data":{"number":1,"of":5,"over":false,"kind":"surface","name":"x"}}'
 Add "frost_unit" 1 '{"who":"SM_Portier","spot":0,"enemy":true,"base":177,"now":177,"level":4,"step":11.5,"needs":8}'
 foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A"}' }
 $u = '"who":"SM_Portier","spot":0,"enemy":true,"frost":3,"frozen":0,"after":0,"game":133'

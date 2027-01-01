@@ -35,6 +35,7 @@
 #include "../sync/mount.hpp"
 #include "../ui/options.hpp"
 #include "../ui/owners_ui.hpp"
+#include "../ui/frozen_look.hpp"
 #include "../ui/plates_ui.hpp"
 #include "../ui/hero_menu.hpp"
 #include "../ui/menu_lock.hpp"
@@ -2697,7 +2698,7 @@ void tick(float dt)
                 log().write("tr_takeover_turn", JsonObj().add("actor", game::char_class(cur)), g.turn);
             }
         }
-        if (g.pending_action_at >= 0 && g.t >= g.pending_action_at && game_stopped()) {
+        if (g.pending_action_at >= 0 && g.t >= g.pending_action_at && (game_stopped() || frozen_look::showing())) {   // or the trial of icy looks runs: same camera for all
             g.pending_action_at = g.t + 0.5;
             break;
         }

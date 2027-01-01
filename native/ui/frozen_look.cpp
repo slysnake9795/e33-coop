@@ -1,18 +1,23 @@
 // Standing still: the character's animations run at speed 0 (GlobalAnimRateScale), except while a single animation (a montage: being hit, parrying, dying) plays, so that the
 // fight never waits for one that doesn't end.
 // The ice: a second, see-through surface over every mesh of the character (SetOverlayMaterial, Unreal 5.1 and later). The mod can't bring a surface of its own, only use one that the
-// game has loaded and that is made for characters. Which one looks like ice is found out with -e33icelook=1 (frost-test.ps1 "look"): it shows the likely ones in turn and the log
-// names each (ice_surface). Until one is chosen (kSurface, or -e33icemat=<path>) a frozen character only stands still.
+// game has and that is made for characters. Dan (2026-12-31): use the game's own assets, changed where that works. So -e33icelook=1 (frost-test.ps1 "look") goes through what the game
+// has with ice in its name, each with a number on the screen: surfaces on the body, effects at it, pieces of ice around its feet (ice_show in the log). Until one is chosen (kSurface, or -e33icemat=<path>) a frozen character only stands still.
 #include "frozen_look.hpp"
 
 #include <algorithm>
-#include <cwctype>
+#include <cctype>
+#include <cmath>
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
 
 #include <Unreal/UObjectGlobals.hpp>
 #include <Unreal/UObject.hpp>
+#include <Unreal/UAssetRegistry.hpp>
+#include <Unreal/UAssetRegistryHelpers.hpp>
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 
 #include "../common/cmdline.hpp"
 #include "../common/jsonlog.hpp"
@@ -21,6 +26,7 @@
 #include "../hooks/reflect.hpp"
 #include "../hooks/ue.hpp"
 #include "../sync/frost.hpp"
+#include "widgets.hpp"
 
 namespace e33::frozen_look {
 
@@ -32,14 +38,15 @@ namespace {
 constexpr const wchar_t* kSurface = L"";   // none chosen yet
 constexpr float kIce[4] = {0.16f, 0.5f, 1.0f, 1.0f};
 constexpr double kEach = 4, kWait = 3;     // the trial: seconds per surface, and before the first
-constexpr size_t kTried = 10;
+constexpr size_t kSurfaces = 9, kEffects = 10, kPieces = 6;
 
 struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; double rate = 1; bool skeletal = false; };
 struct Body { std::vector<Mesh> meshes; bool still = false; };
 std::map<UObject*, Body> g_bodies;
 double g_now = 0, g_next = 0;
 
-struct Trial { bool looked = false, done = false; double since = -1; int at = -1; std::vector<UObject*> surfaces; std::vector<UObject*> kept; };
+struct Show { const char* kind; std::string path; UObject* asset; };   // kind: surface, effect, piece
+struct Trial { bool looked = false, done = false; double since = -1; int at = -1; std::vector<Show> shows; std::vector<UObject*> kept, made; };
 Trial g_trial;
 
 std::string lower(std::string s)
@@ -94,7 +101,7 @@ int cover_all(UObject* who, Body& b, UObject* surface)
 UObject* chosen()
 {
     static const std::wstring path = [] { const std::wstring a = cmdline::arg(L"e33icemat"); return a.empty() ? std::wstring(kSurface) : a; }();
-    return path.empty() ? nullptr : ue::find_object(path.c_str());
+    return path.empty() ? nullptr : game::load_asset(path.c_str());
 }
 
 void freeze(UObject* who)
@@ -153,29 +160,169 @@ int likeness(const std::string& name)
     return s;
 }
 
-// The only search through all surfaces that the game has loaded: once per test fight, and a second time at its end for the names.
-std::vector<UObject*> see_through(const char* when)
+// Every asset of a class that the game's own list of assets names, loaded or not.
+std::vector<std::string> assets_of(const wchar_t* package, const wchar_t* cls)
 {
-    std::vector<UObject*> all;
-    UObjectGlobals::FindAllOf(STR("MaterialInterface"), all);
-    std::vector<std::pair<int, UObject*>> fit;
-    int clear = 0;
-    for (UObject* m : all) {
-        if (!m || ue::is_a(m, L"MaterialInstanceDynamic")) continue;
-        UObject* base = base_of(m);
-        const int64_t blend = base ? ue::get_int(base, L"BlendMode", 0) : 0;
-        if (!base || ue::get_int(base, L"MaterialDomain", 0) != 0 || blend < 2) continue;   // 0 opaque, 1 with holes
-        ++clear;
-        if (!ue::get_bool(base, L"bUsedWithSkeletalMesh")) continue;
-        fit.emplace_back(likeness(ue::short_name(m) + " " + ue::short_name(base)), m);
+    std::vector<std::string> out;
+    auto* registry = static_cast<UObject*>(UAssetRegistryHelpers::GetAssetRegistry().ObjectPointer);
+    auto* fn = static_cast<UFunction*>(ue::find_object(L"/Script/AssetRegistry.AssetRegistry:GetAssetsByClass"));
+    if (!registry || !fn) return out;
+    ue::Call c(registry, fn);
+    const FName name[2] = {FName(package, FNAME_Add), FName(cls, FNAME_Add)};
+    auto* ap = CastField<FArrayProperty>(c.param_property(L"OutAssetData"));
+    auto* sp = ap ? CastField<FStructProperty>(ap->GetInner()) : nullptr;
+    if (!sp || c.param_size(L"ClassPathName") != sizeof name) return out;
+    FProperty* pack = ue::struct_member(sp->GetStruct(), L"PackageName"), *own = ue::struct_member(sp->GetStruct(), L"AssetName");
+    if (!pack || !own || !c.set_raw(L"ClassPathName", name).invoke()) return out;
+    const auto* arr = static_cast<const FScriptArray*>(c.param_ptr(L"OutAssetData"));
+    auto* data = static_cast<uint8_t*>(const_cast<void*>(static_cast<const void*>(arr->GetData())));
+    for (int32 i = 0; i < arr->Num(); ++i) {
+        void* d = data + static_cast<size_t>(i) * static_cast<size_t>(sp->GetSize());
+        out.push_back(ue::to_utf8(pack->ContainerPtrToValuePtr<FName>(d)->ToString()) + "." + ue::to_utf8(own->ContainerPtrToValuePtr<FName>(d)->ToString()));
+    }
+    return out;   // the list itself stays in memory: once per test
+}
+
+// Those with ice in their name, the likeliest first.
+std::vector<std::string> icy_ones(const wchar_t* package, const wchar_t* cls)
+{
+    const auto all = assets_of(package, cls);
+    std::vector<std::pair<int, std::string>> fit;
+    for (const auto& path : all) {
+        const auto dot = path.rfind('.');
+        const int s = 2 * likeness(path.substr(dot + 1)) + likeness(path.substr(0, dot)) / 2;
+        if (s >= 50) fit.emplace_back(s, path);
     }
     std::stable_sort(fit.begin(), fit.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     std::string names;
-    for (const auto& [s, m] : fit) if (names.size() < 12000) names += std::to_string(s) + " " + ue::full_name(m) + " < " + ue::short_name(base_of(m)) + "; ";
-    log().write("ice_surfaces", JsonObj().add("when", when).add("loaded", static_cast<int64_t>(all.size())).add("see_through", clear).add("for_bodies", static_cast<int64_t>(fit.size())).add("names", names));
-    std::vector<UObject*> out;
-    for (const auto& [s, m] : fit) if (out.size() < kTried) out.push_back(m);
+    std::vector<std::string> out;
+    for (const auto& [s, path] : fit) {
+        if (names.size() < 20000) names += std::to_string(s) + " " + path + "; ";
+        out.push_back(path);
+    }
+    log().write("ice_assets", JsonObj().add("class", ue::to_utf8(cls)).add("all", static_cast<int64_t>(all.size())).add("icy", static_cast<int64_t>(fit.size())).add("names", names));
     return out;
+}
+
+// A surface that a body can wear as a second one: see-through, and made for meshes that move.
+bool wearable(UObject* m)
+{
+    UObject* base = base_of(m);
+    return base && ue::get_int(base, L"MaterialDomain", 0) == 0 && ue::get_int(base, L"BlendMode", 0) >= 2 && ue::get_bool(base, L"bUsedWithSkeletalMesh");   // 0 opaque, 1 with holes
+}
+
+// Loading takes a moment each, so only as many as are shown, or looked through for surfaces that fit.
+void collect()
+{
+    auto add = [](const char* kind, const std::vector<std::string>& paths, size_t most, size_t look) {
+        size_t have = 0;
+        std::string bad;
+        for (size_t i = 0; i < paths.size() && i < look && have < most; ++i) {
+            UObject* o = game::load_asset(ue::from_utf8(paths[i]).c_str());
+            if (!o || (std::string(kind) == "surface" && !wearable(o))) { bad += paths[i] + "; "; continue; }
+            g_trial.shows.push_back({kind, paths[i], o});
+            ++have;
+        }
+        if (!bad.empty()) log().write("ice_unfit", JsonObj().add("kind", kind).add("names", bad));
+    };
+    auto surfaces = icy_ones(L"/Script/Engine", L"MaterialInstanceConstant");
+    const auto plain = icy_ones(L"/Script/Engine", L"Material");
+    surfaces.insert(surfaces.begin(), plain.begin(), plain.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(plain.size(), 20)));
+    add("surface", surfaces, kSurfaces, 80);
+    add("effect", icy_ones(L"/Script/Niagara", L"NiagaraSystem"), kEffects, kEffects * 2);
+    add("piece", icy_ones(L"/Script/Engine", L"StaticMesh"), kPieces, kPieces * 2);
+    for (size_t i = 0; i < g_trial.shows.size(); ++i)
+        log().write("ice_list", JsonObj().add("number", static_cast<int64_t>(i + 1)).add("kind", g_trial.shows[i].kind).add("name", g_trial.shows[i].path));
+}
+
+// Middle and half size of a character, from its own bounds.
+bool bounds(UObject* who, double mid[3], double half[3])
+{
+    ue::Call c(who, L"GetActorBounds");
+    if (!c || c.param_size(L"Origin") != 24 || c.param_size(L"BoxExtent") != 24) return false;
+    c.set_bool(L"bOnlyCollidingComponents", false).set_bool(L"bIncludeFromChildActors", false);
+    if (!c.invoke()) return false;
+    std::memcpy(mid, c.param_ptr(L"Origin"), 24);
+    std::memcpy(half, c.param_ptr(L"BoxExtent"), 24);
+    return half[2] > 1;
+}
+
+void set_vec(UObject* o, const wchar_t* fn, const wchar_t* param, double x, double y, double z)
+{
+    ue::Call c(o, fn);
+    const double v[3] = {x, y, z};
+    if (c && c.param_size(param) == sizeof v) c.set_raw(param, v).invoke();
+}
+
+void show_effect(UObject* who, UObject* system)
+{
+    ue::Call root(who, L"K2_GetRootComponent");
+    UObject* at = root && root.invoke() ? root.out_object(L"ReturnValue") : nullptr;
+    ue::Call c(ue::find_object(L"/Script/Niagara.Default__NiagaraFunctionLibrary"), L"SpawnSystemAttached");
+    if (!at || !c) return;
+    c.set_object(L"SystemTemplate", system).set_object(L"AttachToComponent", at).set_int(L"LocationType", 2).set_bool(L"bAutoDestroy", false).set_bool(L"bAutoActivate", true);   // 2: at the same place
+    if (!c.invoke()) return;
+    if (UObject* made = c.out_object(L"ReturnValue")) g_trial.made.push_back(made);
+}
+
+// Three of them around the feet, as high as the knee or so.
+void show_piece(UObject* who, UObject* mesh)
+{
+    double mid[3], half[3];
+    ue::Call box(mesh, L"GetBounds");   // FBoxSphereBounds: middle, half size, radius
+    if (!bounds(who, mid, half) || !box || !box.invoke() || box.param_size(L"ReturnValue") < 48) return;
+    double size[6];
+    std::memcpy(size, box.param_ptr(L"ReturnValue"), sizeof size);
+    const double largest = std::max({size[3], size[4], size[5], 1.0}), scale = std::clamp(half[2] * 0.4 / largest, 0.02, 20.0), around = std::min(std::max(half[0], half[1]), half[2]) * 0.6;
+    for (int i = 0; i < 3; ++i) {
+        ue::Call c(who, L"AddComponentByClass");
+        const size_t n = c.param_size(L"RelativeTransform");
+        if (!c || n < 80) return;
+        std::vector<double> t(n / sizeof(double), 0);   // FTransform: turn (4, the last is 1), place (3 and one unused), size (3)
+        t[3] = t[8] = t[9] = t[10] = 1;
+        c.set_object(L"Class", ue::find_object(L"/Script/Engine.StaticMeshComponent")).set_bool(L"bManualAttachment", false).set_raw(L"RelativeTransform", t.data()).set_bool(L"bDeferredFinish", false);
+        UObject* made = c.invoke() ? c.out_object(L"ReturnValue") : nullptr;
+        if (!made) return;
+        g_trial.made.push_back(made);
+        ue::Call hit(made, L"SetCollisionEnabled");
+        if (hit) hit.set_int(L"NewType", 0).invoke();
+        ue::Call put(made, L"SetStaticMesh");
+        if (put) put.set_object(L"NewMesh", mesh).invoke();
+        set_vec(made, L"SetWorldScale3D", L"NewScale", scale, scale, scale);
+        const double turn = 2.1 * i + 0.5;
+        set_vec(made, L"K2_SetWorldLocation", L"NewLocation", mid[0] + std::cos(turn) * around, mid[1] + std::sin(turn) * around, mid[2] - half[2] + (size[5] - size[2]) * scale);
+    }
+}
+
+void clear_made()
+{
+    for (UObject* o : g_trial.made) {
+        if (!ue::is_object(o)) continue;
+        ue::Call c(o, L"K2_DestroyComponent");
+        if (c) c.set_object(L"Object", o).invoke();
+    }
+    g_trial.made.clear();
+}
+
+// Large, in the upper middle: Dan names the best one by its number.
+void label(const std::string& s)
+{
+    using namespace widgets;
+    UObject* screen = ue::get_object(game::battle_manager(), L"BattleScreenWidget");
+    UObject* canvas = ue::get_object(screen, L"CanvasPanel_0");
+    if (!canvas) return;
+    for (UObject* w : ours(canvas, "E33Coop_IceLook_")) remove_widget(w);
+    if (s.empty()) return;
+    UObject* outer = tree_of(screen);
+    UObject* fill = border(outer, {0, 0, 0, 0.85f}, 14, HCenter, VCenter, L"IceLook");
+    UObject* words = text(outer, s, {1, 1, 1, 1}, 54, ue::get_object(ue::get_object(screen, L"WBP_HUD_BattleActionTooltip"), L"TitleText"));
+    if (!fill || !words) return;
+    add_child(fill, L"SetContent", words);
+    UObject* slot = add_child(canvas, L"AddChildToCanvas", fill);
+    if (ue::Call fit(slot, L"SetAutoSize"); slot && fit) fit.set_bool(L"InbAutoSize", true).invoke();
+    call_vec2(slot, L"SetAlignment", L"InAlignment", 0.5, 0);
+    call_vec2(slot, L"SetPosition", L"InPosition", 960, 150);
+    call_int(fill, L"SetVisibility", L"InVisibility", kHitTestInvisible);
 }
 
 void tick_trial()
@@ -185,27 +332,41 @@ void tick_trial()
     if (t.since < 0) t.since = g_now;
     for (const auto& [who, b] : g_bodies) if (std::find(t.kept.begin(), t.kept.end(), who) == t.kept.end()) t.kept.push_back(who);
     if (g_now - t.since < kWait) return;
-    if (!t.looked) { t.looked = true; t.surfaces = see_through("frozen"); }
+    if (!t.looked) { t.looked = true; collect(); t.since = g_now; return; }   // loading takes a while
     const int at = static_cast<int>((g_now - t.since - kWait) / kEach);
-    if (at == t.at) return;
+    if (g_now - t.since < kWait || at == t.at) return;
     t.at = at;
-    const bool over = at >= static_cast<int>(t.surfaces.size());
-    UObject* s = over ? nullptr : t.surfaces[static_cast<size_t>(at)];
-    if (s && !ue::is_object(s)) s = nullptr;
+    const bool over = at >= static_cast<int>(t.shows.size());
+    const Show* s = over ? nullptr : &t.shows[static_cast<size_t>(at)];
+    clear_made();
+    const bool there = s && ue::is_object(s->asset);
+    const std::string kind = s ? s->kind : "";
     int colors = 0;
-    for (auto& [who, b] : g_bodies) if (ue::is_object(who)) colors = cover_all(who, b, s);
-    log().write("ice_surface", JsonObj().add("number", at + 1).add("of", static_cast<int64_t>(t.surfaces.size())).add("over", over).add("name", ue::full_name(s)).add("colors", colors).add("bodies", static_cast<int64_t>(g_bodies.size())));
+    label(s ? std::to_string(at + 1) + (kind == "surface" ? "  ice on the body" : kind == "effect" ? "  ice effect" : "  ice at the feet") : "");
+    for (auto& [who, b] : g_bodies) {
+        if (!ue::is_object(who)) continue;
+        const int n = cover_all(who, b, there && kind == "surface" ? s->asset : nullptr);
+        colors = std::max(colors, n);
+        if (there && kind == "effect") show_effect(who, s->asset);
+        if (there && kind == "piece") show_piece(who, s->asset);
+    }
+    log().write("ice_show", JsonObj().add("number", at + 1).add("of", static_cast<int64_t>(t.shows.size())).add("over", over).add("kind", kind).add("name", s ? s->path : "").add("colors", colors)
+                                     .add("made", static_cast<int64_t>(t.made.size())).add("bodies", static_cast<int64_t>(g_bodies.size())));
     if (over) { t.done = true; t.kept.clear(); }
 }
 
+bool trial_on() { return cmdline::test_mode() && cmdline::arg(L"e33icelook") == L"1"; }
+
 } // namespace
+
+bool showing() { return trial_on() && !g_trial.done && !g_bodies.empty() && game::in_battle(); }
 
 void tick(double dt)
 {
     g_now += dt;
     if (g_now < g_next) return;
     g_next = g_now + 0.05;
-    static const bool on = cmdline::arg(L"e33frozenlook") != L"0", trial = cmdline::test_mode() && cmdline::arg(L"e33icelook") == L"1";
+    static const bool on = cmdline::arg(L"e33frozenlook") != L"0", trial = trial_on();
     if (!on) return;
     std::vector<UObject*> now;
     if (game::in_battle()) now = frost::frozen();
