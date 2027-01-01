@@ -9,6 +9,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [int]$LimitSec = 900,
     [int]$SettleSec = 8,
+    [int]$PauseSec = 15,
     [string]$Win64 = "",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -17,6 +18,7 @@ param(
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 . (Join-Path $PSScriptRoot "second-pc/common.ps1")
+. (Join-Path $PSScriptRoot "start-game.ps1")
 function Beep-End { try { 1..3 | ForEach-Object { [Console]::Beep(1000, 500); Start-Sleep -Milliseconds 200 } } catch { } }   # Dan, 2027-01-01: every test
 function Stop-Here($text) { Write-Host "STOP: $text" -ForegroundColor Red; Write-Host "False"; Beep-End; exit 1 }
 $proc = "SandFall-Win64-Shipping"
@@ -87,11 +89,8 @@ try {
     $peer = Start-Process $fakePeer -PassThru -WindowStyle Hidden -ArgumentList @("client", "--connect", "127.0.0.1:7777", "--script", "`"$(Join-Path $dir 'stand-in.json')`"",
         "--timeout", "$LimitSec", "--log", "`"$(Join-Path $dir 'stand-in.jsonl')`"", "--save-out", "`"$(Join-Path $safe 'sent.sav')`"")
     Write-Host "Rest: about 4 minutes by itself, hands off. Three beeps when it is over."
-    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$(Join-Path $dir 'scenario.json')" "-e33run=$dir"
-    $t0 = Get-Date
-    $game = $null
-    while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-    if (-not $game) { Look $false "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
+    $t0 = Start-Game $SteamExe (Join-Path $dir "scenario.json") $dir $Win64 $Saves $PauseSec
+    if (-not $t0) { throw "the game did not come up" }
     $shot = Get-Date
     while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $LimitSec) {
         Start-Sleep 1

@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "tools/dev/rest-test.ps1"
+      - "tools/dev/start-game.ps1"
       - "tools/dev/simulate-rest-test.ps1"
       - ".github/workflows/rest-test-check.yml"
 
