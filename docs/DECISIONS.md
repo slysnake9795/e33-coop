@@ -1194,5 +1194,7 @@ Curator 1, each merchant 1, Bourgeon 1, Hexga, Scavenger and the big Glaise 2, O
 **How**: `sync/ward.cpp` counts the health that a hit took, after plates and limit, the number that the player sees. Burn and what jumps from a shocked neighbor don't count, as for frost. It looks at a hit after `frost.cpp` and `shock.cpp`, which ask it before they give anything,
 so that they still see the Ward that breaks. Shock that is there already goes on jumping when a Ward comes back. `Coop.Wards` and `Coop.WardWorn` are compared between the PCs each turn.
 **Look** (approved by Dan): blue gems right of the plates, `ward_*.png` from `assets/plates/draw.js`; the light drains out as one wears down, it shatters, a dashed outline stays.
-**Not in yet**: normal enemies (the list for Act 1 is made, at most one each, none in the meadows), and enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
+**Normal enemies of Act 1** (2027-01-01, Dan: "we need plates and stuff for the rest of act one normal enemies. Wards as well"), one each and never back: Luster, Catapult and Ranger Sakapatate (`AS_PotatoBag_Mage`, `_Ranger`), the Cultists with two swords, with the greatsword and the flying one, Rocher,
+and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cruler, Robust Sakapatate, Mimes.
+**Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
 **Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.

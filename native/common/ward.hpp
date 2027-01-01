@@ -30,7 +30,10 @@ inline std::map<std::string, int> default_wards()
             {"GO_Bruler_ALPHA", 1}, {"GO_Cruler_ALPHA", 1}, {"GO_Bourgeon_ALPHA", 1}, {"SC_CultistMage_ALPHA", 1}, {"YF_Glaise_ALPHA", 1}, {"YF_Jar_ALPHA", 1},
             {"FB_Troubadour_Alpha", 2}, {"MM_Pelerin_ALPHA", 2}, {"FB_Benisseur_Alpha", 2}, {"RE_OrphelinHammer_Alpha", 1}, {"RE_OrphelinSpoon_Alpha", 1}, {"RE_OrphelinNail_Alpha", 1},
             {"GO_Bourgeon", 1}, {"GO_Bourgeon_Quest", 1}, {"AS_PotatoBag_Boss_Quest", 1}, {"SC_Hexga", 2}, {"YF_Boss_Scavenger", 2}, {"YF_Glaise_Boss", 2},
-            {"merchant", 1}};
+            {"merchant", 1},
+            // Act 1's normal enemies (Dan, 2027-01-01: "plates and stuff for the rest of act one normal enemies. Wards as well"), one each at most, none in the meadows. YF_Gault: its colors, YF_Gault_Alternativ...
+            {"GO_Luster", 1}, {"AS_PotatoBag_Mage", 1}, {"AS_PotatoBag_Ranger", 1}, {"SC_CultistDualSword", 1}, {"SC_CultistFlying", 1}, {"SC_CultistHeavy", 1}, {"SC_Rocher", 1},
+            {"YF_Gault", 1}, {"YF_GaultA", 1}, {"YF_GaultB", 1}, {"YF_Potier", 1}, {"YF_Sapling", 1}, {"YF_Chevaliere_A", 1}, {"YF_Chevaliere_B", 1}, {"YF_Chevaliere_C", 1}, {"YF_Jar", 1}, {"YF_Glaise", 1}};
 }
 
 // Health of an ordinary enemy by level, from the game's own table (DT_EnemyArchetype_Regular_Hard), at most 3 percent off up to level 99.
