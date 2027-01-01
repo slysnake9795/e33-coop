@@ -32,7 +32,7 @@ if ($act1) {
         if ([int]$p) { Add "armor_plates" 1 ('{"enemy":"' + $who + '","plates":' + $p + '}'); Add "plates_ui" 1 ('{"start":' + $p + ',"pictures":1,"wanted":1}') }
         if ([int]$w) { Add "ward_unit" 1 ('{"enemy":"' + $who + '","wards":' + $w + ',"strong":273}'); Add "ward_ui" 1 ('{"start":' + $w + ',"drawn":1,"wanted":1}') }
     }
-    Add "shock_warded" 2 '{}'; Add "ward_hit" 2 '{"who":"X","spot":1,"element":4,"lost":300,"strong":273,"left_before":1,"worn_before":0,"left":0,"worn":0,"broke":1}'; Add "frost_gain" 3 '{}'
+    Add "shock_warded" 2 '{}'; Add "ward_hit" 2 '{"who":"X","spot":1,"element":4,"lost":300,"strong":273,"left_before":1,"worn_before":0,"left":0,"worn":0,"broke":1}'; Add "frost_gain" 3 '{"enemy":true}'
     if ($spoil) { Add "ward_back" 4 '{}' }
 } else {
 foreach ($t in 1..3) { Add "tr_turn" $t '{"actor":"A","state":{"enemies":[1]}}' }

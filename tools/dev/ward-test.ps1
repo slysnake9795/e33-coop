@@ -108,7 +108,7 @@ function Show-Act1($ev, $fight) {
     $broke = @($hit | Where-Object { $_.data.broke }); Say ($broke.Count) "Wards broken: $(($broke | ForEach-Object { $_.data.broke } | Measure-Object -Sum).Sum)"
     $held = @(& $of "shock_warded").Count + @(& $of "frost_warded").Count; Say ($held) "hits whose frost or Shock a Ward kept off: $held"
     if ($fight -ne "lampmaster") {
-        $gain = @(@(& $of "frost_gain") + @(& $of "shock_gain")); Say ($gain.Count) "frost or Shock once a Ward was gone: $($gain.Count) times"
+        $gain = @(@(& $of "frost_gain") + @(& $of "shock_gain") | Where-Object { $_.data.enemy }); Say ($gain.Count) "frost or Shock once a Ward was gone: $($gain.Count) times"
         Say (-not @(& $of "ward_back").Count) "Wards that came back on a normal enemy: $(@(& $of "ward_back").Count)"
     }
     $pui = @(& $of "plates_ui"); $wui = @(& $of "ward_ui"); $bad = @($pui | Where-Object { $_.data.pictures -ne $_.data.wanted }) + @($wui | Where-Object { $_.data.drawn -ne $_.data.wanted })
