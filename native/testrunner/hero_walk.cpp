@@ -126,7 +126,7 @@ void sample(const char* what)
                                .add("looks_like", looks_like(me)).raw("followers", list + "]"));
 }
 
-void look_at(const P3& from, const P3& to)
+void aim(const P3& from, const P3& to)
 {
     ue::Call c(game::controller(), STR("SetControlRotation"));
     if (!c || c.param_size(STR("NewRotation")) != 24) return;
@@ -318,6 +318,63 @@ bool fight(const json::Value& st, bool first, double t, std::string& err)
     return false;
 }
 
+void aim(const P3& from, const P3& to)
+{
+    ue::Call c(game::controller(), STR("SetControlRotation"));
+    const double r[3] = {-12, std::atan2(to[1] - from[1], to[0] - from[0]) * 180 / kPi, 0};   // pitch, yaw, roll
+    if (c && c.param_size(STR("NewRotation")) == sizeof r) c.set_raw(STR("NewRotation"), r).invoke();
+}
+
+// Enemies that another player's game runs (D73). The hero is put near the closest enemy and looks at it. The stand-in takes that enemy and walks it in circles; it is
+// written down where it is seen here. Once it is given back, the hero walks up to it: it has to be awake again and a fight has to come of it.
+bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& err)
+{
+    static std::string name;
+    static double next = 0, look = 0, back_at = -1;
+    static bool seen = false;
+    static P3 at{};
+    UObject* me = game::explore_pawn();
+    P3 p{};
+    if (!where(me, p)) return false;
+    if (first) {
+        UObject* e = game::find_world_enemy("");
+        if (!e || !where(e, at)) { err = "enemy: none in this level"; return false; }
+        name = ue::short_name(e);
+        const double d = std::max(1.0, flat(p, at)), away = std::min(d, st["from"].as_number(1100));
+        const double to[3] = {at[0] + (p[0] - at[0]) / d * away, at[1] + (p[1] - at[1]) / d * away, at[2] + 60};
+        log().write("fl_enemy_near", JsonObj().add("enemy", name).add("off", std::round(d)));
+        if (d > away) game::teleport_pawn(me, to, std::atan2(at[1] - p[1], at[0] - p[0]) * 180 / kPi);
+        next = look = 0;
+        back_at = -1;
+        seen = false;
+        return false;
+    }
+    if (gap && back_at >= 0) { log().write("fl_enemy_fought", JsonObj().add("s", t - back_at)); ++s.counts["enemy_fought"]; return true; }
+    if (t >= next) {
+        next = t + 0.25;
+        const std::string is = explore::enemy_shown();
+        if (!is.empty()) {
+            if (!seen) { seen = true; ++s.counts["enemy_seen"]; }
+            log().write("fl_enemy", JsonObj().raw("is", is));
+        } else if (seen && back_at < 0) { back_at = t; ++s.counts["enemy_given_back"]; log().write("fl_enemy_back", JsonObj().add("t", t)); }
+    }
+    if (t >= look) {
+        look = t + 1;
+        if (UObject* e = game::find_world_enemy(name)) {
+            where(e, at);
+            if (back_at >= 0)
+                log().write("fl_enemy_after", JsonObj().add("s", t - back_at).add("x", std::round(at[0])).add("y", std::round(at[1])).add("off", std::round(flat(p, at))).add("chases", ue::get_bool(e, STR("IsChasingPlayer"))).add("ai", ue::get_int(e, STR("CurrentAiState"), -1)));
+        }
+    }
+    aim(p, at);
+    if (back_at >= 0 && t - back_at > 3) {
+        const double d = std::max(1.0, flat(p, at));
+        game::move_pawn(me, (at[0] - p[0]) / d, (at[1] - p[1]) / d, 1.0);
+    }
+    if (t > st["max_s"].as_number(70) || (back_at >= 0 && t - back_at > 25)) { log().write("fl_enemy_none", JsonObj().add("seen", seen).add("given_back", back_at >= 0)); return true; }
+    return false;
+}
+
 } // namespace
 
 int count(const std::string& name)
@@ -350,6 +407,7 @@ static bool run_step(const json::Value& st, bool first, double t, float dt, std:
     if (op == "run") return run(st, first, t, err);
     if (op == "keys") return keys(st, first, t, err);
     if (op == "fight") return fight(st, first, t, err);
+    if (op == "enemy") return enemy(st, first, t, gap, err);
     if (op == "claim") {   // free walking: takes the lead as a scene would, and gives it back by itself
         log().write("fl_claim", JsonObj().add("led_before", explore::is_pilot()).add("ok", explore::claim_lead("test")));
         return true;

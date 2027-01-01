@@ -475,6 +475,7 @@ bool follow_render(const FollowCtl& c, double r, Rendered& out);
 // What a hero does besides walking: read here, shown on the body of the other side (explore_pose.cpp).
 namespace pose {
 bool special(const proto::PilotState& p);          // a move that a follower's body can't do by itself: climbing, a ledge, a rope, flying
+bool montage_of(UObject* pawn, std::string& name, float& pos, float& rate);   // what a character plays, the same way for heroes and enemies
 void read(UObject* pawn, proto::PilotState& m);    // of this player's hero, into what is sent; m's movement is filled in already
 struct Shown {                                      // on one body
     std::string playing, shown_name;    // what the player plays, and the name of the montage it is on this body
@@ -500,6 +501,7 @@ private:
 namespace own {
 void received(const proto::PilotState& p);          // where another player is, leader or not
 void tick(double dt);
+bool place_of(uint8_t player, const std::string& level, double pos[3]);   // where that player's hero is; false: not in this level, or unknown
 void forget(uint8_t player);
 void release_all(const char* why);
 bool scene_on_here();                               // a talk or a scene in this game
@@ -520,6 +522,16 @@ void lead_tick();
 void lead_kept();                                   // F8: the lead is taken for good
 uint8_t settled_leader();                           // whose ways out of the area work
 bool hunted();                                      // enemies are awake in this game
+}
+
+// Enemies walking around are in the same place on every PC (explore_enemies.cpp).
+namespace enemies {
+void received(const proto::EnemyStates& m);
+void tick();
+void fight_begins();
+void forget(uint8_t player);
+void release_all(const char* why);
+std::string closest_shown();
 }
 void max_speed_restore(UObject* pawn);
 void sprint_start(UObject* pawn);

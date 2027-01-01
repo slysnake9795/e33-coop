@@ -202,6 +202,14 @@ void encode_payload(const Message& m, wire::Writer& w)
             w.u8(x.player); w.u8(static_cast<uint8_t>(x.what)); w.u8(x.n); w.str(x.scene);
         } else if constexpr (std::is_same_v<T, ScenePos>) {
             w.u8(x.player); w.u8(x.paused); w.u32(x.t_ms); w.str(x.scene);
+        } else if constexpr (std::is_same_v<T, EnemyStates>) {
+            w.u8(x.player); w.u32(x.t_ms); w.str(x.level); w.u16(static_cast<uint16_t>(x.list.size()));
+            for (auto& e : x.list) {
+                w.u32(e.id); w.u32(e.number); w.u8(e.flags);
+                for (float v : {e.x, e.y, e.z, e.yaw, e.vx, e.vy, e.vz}) w.f32(v);
+                w.str(e.montage);
+                if (!e.montage.empty()) { w.f32(e.montage_pos); w.f32(e.montage_rate); }
+            }
         } else if constexpr (std::is_same_v<T, EnemyActionDone>) {
             w.u32(x.battle_id); w.u32(x.turn); w_unit(w, x.actor); w.u8(x.player);
             w.u16(static_cast<uint16_t>(x.hits.size()));
@@ -488,6 +496,19 @@ std::optional<Message> decode_payload(MsgType t, wire::Reader& r, std::string& e
         if (x.player > 3) r.fail();
         return finish(x);
     }
+    case MsgType::EnemyStates: {
+        EnemyStates x; x.player = r.u8(); x.t_ms = r.u32(); x.level = r.str(256);
+        if (x.player > 3) r.fail();
+        const uint16_t n = r.count(kEnemiesMax);
+        for (uint16_t i = 0; i < n && r.ok(); ++i) {
+            EnemyState e; e.id = r.u32(); e.number = r.u32(); e.flags = r.u8();
+            for (float* v : {&e.x, &e.y, &e.z, &e.yaw, &e.vx, &e.vy, &e.vz}) { *v = r.f32(); if (!std::isfinite(*v)) r.fail(); }
+            e.montage = r.str(256);
+            if (!e.montage.empty()) { e.montage_pos = r.f32(); e.montage_rate = r.f32(); if (!std::isfinite(e.montage_pos) || !std::isfinite(e.montage_rate)) r.fail(); }
+            x.list.push_back(std::move(e));
+        }
+        return finish(x);
+    }
     case MsgType::EnemyActionDone: {
         EnemyActionDone x; x.battle_id = r.u32(); x.turn = r.u32(); x.actor = r_unit(r); x.player = r.u8();
         if (x.player > 3) r.fail();
@@ -613,6 +634,7 @@ const char* type_name(MsgType t)
     case MsgType::EnemyActionDone: return "EnemyActionDone";
     case MsgType::Reached: return "Reached";
     case MsgType::ScenePos: return "ScenePos";
+    case MsgType::EnemyStates: return "EnemyStates";
     case MsgType::FlagSet: return "FlagSet";
     case MsgType::DuelHero: return "DuelHero";
     case MsgType::WorldLeavesRequest: return "WorldLeavesRequest";
@@ -646,7 +668,7 @@ MsgType type_of(const Message& m)
                                         MsgType::BuildOffer, MsgType::BuildChunk, MsgType::EconomyDelta,
                                         MsgType::IntentPreview, MsgType::AimView, MsgType::MenuState, MsgType::SceneStart, MsgType::SceneSkip,
                                         MsgType::DefeatChoice, MsgType::EnemyActionDone, MsgType::FlagSet, MsgType::WorldLeavesRequest, MsgType::WorldLeaves,
-                                        MsgType::DuelHero, MsgType::Reached, MsgType::ScenePos};
+                                        MsgType::DuelHero, MsgType::Reached, MsgType::ScenePos, MsgType::EnemyStates};
     static_assert(std::size(order) == std::variant_size_v<Message>);
     return order[m.index()];
 }
@@ -802,6 +824,12 @@ std::string to_json(const Message& m)
             o.add("player", static_cast<int>(x.player)).add("seq", x.seq).add("scene", x.scene);
         } else if constexpr (std::is_same_v<T, Reached>) {
             o.add("player", static_cast<int>(x.player)).add("what", static_cast<int>(x.what)).add("n", static_cast<int>(x.n)).add("scene", x.scene);
+        } else if constexpr (std::is_same_v<T, EnemyStates>) {
+            std::string l = "[";
+            for (auto& e : x.list)
+                l += (l.size() > 1 ? "," : "") + JsonObj().add("id", e.id).add("n", e.number).add("f", static_cast<int>(e.flags)).add("x", std::round(e.x)).add("y", std::round(e.y)).add("z", std::round(e.z))
+                         .add("yaw", std::round(e.yaw)).add("v", std::round(std::hypot(e.vx, e.vy))).add("m", e.montage).str();
+            o.add("player", static_cast<int>(x.player)).add("t_ms", x.t_ms).add("level", x.level).raw("list", l + "]");
         } else if constexpr (std::is_same_v<T, ScenePos>) {
             o.add("player", static_cast<int>(x.player)).add("paused", x.paused).add("t_ms", static_cast<int64_t>(x.t_ms)).add("scene", x.scene);
         } else if constexpr (std::is_same_v<T, DefeatChoice>) {

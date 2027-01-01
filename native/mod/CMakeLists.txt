@@ -31,6 +31,7 @@ add_library(${TARGET} SHARED
     ../sync/explore_join.cpp
     ../sync/explore_follow.cpp
     ../sync/explore_own.cpp
+    ../sync/explore_enemies.cpp
     ../sync/explore_free.cpp
     ../sync/explore_pose.cpp
     ../sync/explore_replay.cpp

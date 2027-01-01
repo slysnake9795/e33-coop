@@ -540,6 +540,14 @@ void received(const proto::PilotState& p)
     follow_push(b.c, p);
 }
 
+bool place_of(uint8_t player, const std::string& level, double pos[3])
+{
+    const auto it = bodies.find(player);
+    if (it == bodies.end() || s.now - it->second.at > kFresh || it->second.last.level != level) return false;
+    pos[0] = it->second.last.x; pos[1] = it->second.last.y; pos[2] = it->second.last.z;
+    return true;
+}
+
 void forget(uint8_t player)
 {
     if (auto it = bodies.find(player); it != bodies.end()) { drop(it->second, "player left", world_ready()); bodies.erase(it); }

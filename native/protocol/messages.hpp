@@ -40,7 +40,7 @@ enum class MsgType : uint16_t {
     WorldInteract = 47, DialogueChoice = 48, MapChange = 49, NarrativeState = 50, BarrierRelease = 51, PauseState = 52, SceneStart = 53, SceneSkip = 54,
     Owners = 60, BattleReady = 61, Roster = 62, WorldHash = 63, ResyncRequest = 64,
     BuildOffer = 65, BuildChunk = 66, EconomyDelta = 67, DefeatChoice = 68,
-    EnemyActionDone = 70, FlagSet = 72, WorldLeavesRequest = 73, WorldLeaves = 74, DuelHero = 75, Reached = 76, ScenePos = 77,
+    EnemyActionDone = 70, FlagSet = 72, WorldLeavesRequest = 73, WorldLeaves = 74, DuelHero = 75, Reached = 76, ScenePos = 77, EnemyStates = 78,
 };
 
 const char* type_name(MsgType t);
@@ -400,6 +400,21 @@ struct WorldLeaves { uint32_t seq = 0; std::string part; uint64_t hash = 0; uint
 // The hero this player brings to merchant fights (F3): client -> host -> the others.
 struct DuelHero { uint8_t player = 0; std::string hero; };
 
+// Enemies walking around the level, from the game that runs them (D73): several in one message, unreliable, 10 times a second while they move and once a
+// second while they stand. An enemy that its game lets go of is told reliably.
+constexpr uint8_t kEnemyAlert = 1;        // it is after that player's hero
+constexpr uint8_t kEnemyLetGo = 2;        // that player's game no longer runs it
+constexpr size_t kEnemiesMax = 64;
+struct EnemyState {
+    uint32_t id = 0;                      // from the actor's name (common/enemy_hold.hpp)
+    uint32_t number = 0;                  // who took it last has the highest
+    uint8_t flags = 0;
+    float x = 0, y = 0, z = 0, yaw = 0, vx = 0, vy = 0, vz = 0;
+    std::string montage;                  // as in PilotState
+    float montage_pos = 0, montage_rate = 1;
+};
+struct EnemyStates { uint8_t player = 0; uint32_t t_ms = 0; std::string level; std::vector<EnemyState> list; };
+
 using Message = std::variant<Hello, Welcome, Reject, Bye, Ping, Pong, BattleStart, TurnStart, ActionCommand,
                              DefenseRequest, DefenseResult, StateHash, BattleEnd, Draws, ComboResult, StateSync,
                              BattleRewards, FreeAimEvent,
@@ -407,7 +422,7 @@ using Message = std::variant<Hello, Welcome, Reject, Bye, Ping, Pong, BattleStar
                              WorldInteract, DialogueChoice, MapChange, NarrativeState, BarrierRelease, PauseState,
                              Owners, BattleReady, Roster, WorldHash, ResyncRequest, BuildOffer, BuildChunk, EconomyDelta,
                              IntentPreview, AimView, MenuState, SceneStart, SceneSkip, DefeatChoice, EnemyActionDone,
-                             FlagSet, WorldLeavesRequest, WorldLeaves, DuelHero, Reached, ScenePos>;
+                             FlagSet, WorldLeavesRequest, WorldLeaves, DuelHero, Reached, ScenePos, EnemyStates>;
 
 MsgType type_of(const Message& m);
 // Sérialise un message (type u16 + longueur u16 + charge utile).

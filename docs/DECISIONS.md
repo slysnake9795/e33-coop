@@ -1237,3 +1237,19 @@ the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits 
 **Limit**: Sky Break and Elemental Genesis don't say in the game's text whether they spend Stains. If they do so the way the other skills do, they pay too, but their text doesn't promise it.
 
 **To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
+
+## D73 — Enemies walking around are in the same place on both PCs (2027-01-01, Dan: "I also want to sync up enemies now")
+**Before**: since players walk freely (D42) each PC ran all enemies by itself, so a patrol stood elsewhere on each, and a chase was seen only by the player who was chased.
+**Why not simply the host's**: the game's enemies only know the hero who is played on that PC (`BP_jRPG_Character_World_C`; the other player's hero is a follower's body), and only the part of the level around that hero is loaded.
+**Decision**: each enemy is run by one game at a time, and that one tells the others where it is (`EnemyStates`, 10 times a second while it moves, once a second while it stands). There its walking is switched off and it is put in place frame by frame, 0.2 s late, as with heroes (D44).
+Its eyes and its mind stay awake, so it notices and can touch either player without anything being made up. The rules (`common/enemy_hold.hpp`, unit tests with a slow and lossy way):
+1. An enemy that is after somebody belongs to that player's game. Who was first keeps it until it gives up.
+2. Otherwise the closest hero's, with 8 m of margin and at least 2 s between two changes.
+3. Who takes one counts its number up by one; the higher number wins, then the lower player id. Nothing heard for 2.5 s: free.
+4. A game in a pause, a scene, a fight or a loading lets go of its enemies, and the others have them at once.
+A new holder's enemy goes on from where it stands. Taken over somewhere else, it walks there within 0.3 to 3 s; more than 15 m off it is put there.
+**Not synced**: enemies that the game makes while running (their names differ between PCs; `only_here` in `enemies_known` counts them), which point of its round a patrol goes to next (a patrol may turn around when it changes sides), growls.
+**Fights**: as before, the first touch on either PC starts the fight for both (D34). Beaten enemies and rests already counted for both (D67). `enemy_only_there` in the log: alive on one PC, beaten on the other.
+**Cost**: one search by class every 3 s (about 1 ms), none by path; `enemies` in the profile. Enemies further than 70 m are looked at once a second.
+**To find out**: what the numbers of `CurrentAiState` mean (`enemy_mind` writes down each change), and whether `IsChasingPlayer` and the vision fields cover every kind, Petanks too.
+**Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side. Not seen in the game yet, nor between two real PCs.
