@@ -17,6 +17,7 @@
 // "shock 1 3 50 1 3": stacks of a critical lightning hit, percent of health for one more, percent of a hit that jumps to each neighbor at most, turns, turns of Conductive Shock.
 // "overload 3 13 30 3 25": a Break bar's percent of health divided by this is what an enemy takes, heroes and enemies without such a bar, such bosses, turns, percent more elemental damage.
 // "shock off": none of that.
+// "landed 3 1 1 50 20": what the enemies of Spring Meadows and their variants gain when their attack lands (common/landed.hpp). "landed off": nothing.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
 
@@ -31,6 +32,7 @@
 #include "armor.hpp"
 #include "bleed.hpp"
 #include "frost.hpp"
+#include "landed.hpp"
 #include "lineups.hpp"
 #include "shock.hpp"
 
@@ -61,11 +63,13 @@ struct Rules {
     bleed::Special bleeds;                      // skills with another share than their own
     bool shock_on = false;                      // shock and Overloaded (sync/shock.cpp)
     shock::Numbers shock_numbers;
+    bool landed_on = false;                     // what an enemy gains when its attack lands (sync/landed.cpp)
+    landed::Numbers landed_numbers;
 };
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}, true, {}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}, true, {}, true, {}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -93,6 +97,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.size() == 2 && w[0] == "frost" && (w[1] == "on" || w[1] == "off")) { base.frost_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "bleed" && (w[1] == "on" || w[1] == "off")) { base.bleed_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "shock" && (w[1] == "on" || w[1] == "off")) { base.shock_on = w[1] == "on"; continue; }
+        if (w.size() == 2 && w[0] == "landed" && (w[1] == "on" || w[1] == "off")) { base.landed_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "hero_armor" && (w[1] == "on" || w[1] == "off")) { base.hero_armor = w[1] == "on"; continue; }
         if (w.size() == 3 && w[0] == "pierce" && w[1].size() <= 60 && (w[2] == "on" || w[2] == "off")) {
             if (w[2] == "on") base.piercing.insert(hero_skills::skill_name(w[1])); else base.piercing.erase(hero_skills::skill_name(w[1]));
@@ -132,6 +137,15 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             if (!ok) { if (bad) bad->push_back(line.substr(0, 100)); continue; }
             if (first) { n.per_hit = std::floor(v[0]); n.share = v[1]; n.mirror = v[2]; n.turns = std::floor(v[3]); n.long_turns = std::floor(v[4]); }
             else { n.bar = v[0]; n.usual = std::floor(v[1]); n.boss = std::floor(v[2]); n.over_turns = std::floor(v[3]); n.weak = v[4]; }
+            continue;
+        }
+        if (w[0] == "landed") {
+            double v[5]{};
+            const double most[5] = {20, 20, 20, 900, 100};
+            bool ok = w.size() == 6;
+            for (size_t i = 0; ok && i < 5; ++i) ok = number(i + 1, most[i], v[i]);
+            if (ok) base.landed_numbers = {std::floor(v[0]), std::floor(v[1]), std::floor(v[2]), v[3], v[4]};
+            else if (bad) bad->push_back(line.substr(0, 100));
             continue;
         }
         if (w[0] == "bleed" || w[0] == "bleeds" || w[0] == "harvest" || w[0] == "end_slice" || w[0] == "twilight_plates") {
@@ -211,6 +225,8 @@ inline std::string text(const Rules& r)
     const auto& s = r.shock_numbers;
     out += std::string(r.shock_on ? ";shock on" : ";shock off") + ";shock " + num(s.per_hit) + " " + num(s.share) + " " + num(s.mirror) + " " + num(s.turns) + " " + num(s.long_turns)
          + ";overload " + num(s.bar) + " " + num(s.usual) + " " + num(s.boss) + " " + num(s.over_turns) + " " + num(s.weak);
+    const auto& h = r.landed_numbers;
+    out += std::string(r.landed_on ? ";landed on" : ";landed off") + ";landed " + num(h.shell) + " " + num(h.shields) + " " + num(h.ap) + " " + num(h.leech) + " " + num(h.heal);
     for (const auto& [enc, e] : r.extra_by_encounter) out += ";extra " + enc + " " + e;
     return out;
 }

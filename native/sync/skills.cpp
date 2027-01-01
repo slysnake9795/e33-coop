@@ -7,6 +7,8 @@
 // Every change hangs on something that happens on both PCs in the same turn with the same result (a hit whose defense is already shared,
 // a shield gained), so nothing is sent. What the host has at the start of the next turn still wins, as for everything else.
 #include "skills.hpp"
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -64,6 +66,8 @@ void new_turn()
     g_jumped.clear();
 }
 
+} // namespace
+
 std::vector<std::string> callers(FFrame* f)
 {
     std::vector<std::string> out;
@@ -76,6 +80,8 @@ std::vector<std::string> callers(FFrame* f)
     }
     return out;
 }
+
+namespace {
 
 // Longer, never shorter, when the fighter already has it.
 void give(UObject* stats, const char* cls, const char* folder, int turns, bool permanent, UObject* source, const char* why)
@@ -97,14 +103,19 @@ void give(UObject* stats, const char* cls, const char* folder, int turns, bool p
     log().write("skill_status", o.add("turns", turns).add("ok", ok).add("err", err), coop::s.battle.turn);
 }
 
-void take_ap(UObject* stats)
+} // namespace
+
+bool take_ap(UObject* stats, int amount)
 {
     const double ap = ue::get_double(stats, STR("CurrentAP"));
-    if (ap < 1) return;
+    if (ap < 1 || amount <= 0) return false;
     ue::Call c(stats, STR("SetAP"));
-    if (c) c.set_int(STR("NewAP"), std::llround(ap) - 1).invoke();
+    if (c) c.set_int(STR("NewAP"), std::max<int64_t>(0, std::llround(ap) - amount)).invoke();
     log().write("skill_ap", JsonObj().add("unit", game::char_class(ue::component_owner(stats))).add("before", ap).add("after", ue::get_double(stats, STR("CurrentAP"))), coop::s.battle.turn);
+    return true;
 }
+
+namespace {
 
 std::string encounter()
 {
@@ -113,7 +124,11 @@ std::string encounter()
     return game::battle_params(name, id, engage) ? name : std::string();
 }
 
+} // namespace
+
 bool petank_helper(UObject* who) { return who && !game::is_player(who) && !petank_helper_effect(encounter(), game::char_class(who), false).empty(); }
+
+namespace {
 
 void weaken(UObject* stats, UObject* source)
 {

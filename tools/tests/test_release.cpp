@@ -224,6 +224,28 @@ static void test_balance()
         using e33::hero_skills::second_stain;
         CHECK(second_stain({2, 4}, {2}) == 4 && second_stain({2, 7}, {2}) == 7 && second_stain({7}, {7}) == 0 && second_stain({7, 7}, {7}) == 7 && second_stain({2, 5}, {2}) == 0 && second_stain({2, 7, 4}, {2}) == 4);
     }
+    {   // what an enemy of Spring Meadows gains when its attack lands (sync/landed.cpp)
+        using namespace e33::landed;
+        const Numbers n;
+        std::vector<std::string> bad;
+        const Rules o = from_host(text(parse("landed = 4, 2, 1, 75, 10\nlanded 1 2\nlanded maybe", defaults(), &bad)));
+        CHECK(defaults().landed_on && defaults().landed_numbers == n && bad.size() == 2 && o.landed_on && (o.landed_numbers == Numbers{4, 2, 1, 75, 10}));
+        CHECK(!from_host(text(parse("landed off", defaults()))).landed_on && !from_host("boss 1 1 1").landed_on && text(defaults()).size() < 3000);
+        const std::string p = "BP_EnemyBattle_Portier_C", l = "BP_EnemyBattle_Lancelier_C", a = "BP_EnemyBattle_SpringMeadowElementalGrunt_C", q = "BP_EnemyBattle_BossEveque_SM_Boss_C";
+        // The names as in the fight logs of 2026-12-30.
+        using E = std::vector<Effect>;
+        CHECK(effects(p, "SM_Portier", {"PerformStandardHit", "ExecuteUbergraph_BP_EnemyBattle_Portier", "Effect_AOE"}) == E{Effect::Shell} && effects(p, "SM_Portier", {"Effect_SingleJump"}) == E{Effect::AllyShields});
+        CHECK(effects(p, "SM_Portier", {"SEQ_Portier_Skill_MeleeCombo_DirectorBP_C"}) == E{Effect::AllyShields} && effects("BP_EnemyBattle_Portier_ALPHA_C", "X", {"SEQ_Portier_Skill_Alpha_DelayedAoe"}) == E{Effect::Shell});
+        CHECK(effects("BP_EnemyBattle_FirstPortier_C", "SM_First_Portier", {"Effect_AOE"}).empty() && effects("BP_EnemyBattle_FirstPortier_C", "SM_First_Portier_NoTuto", {"Effect_AOE"}) == E{Effect::Shell});
+        CHECK(effects(l, "SM_Lancelier", {"Effect_SlowHit"}) == E{Effect::TakeAP} && effects(l, "SM_Lancelier", {"Effect_FastHit"}).empty() && effects("BP_EnemyBattle_Lancelier_Unique_V2_C", "", {"SlowHitNoCounter"}) == E{Effect::TakeAP});
+        CHECK(effects("BP_EnemyBattle_Volester_C", "SM_Volester", {}) == E{Effect::Leech} && effects("X", "ML_Volester_Gold", {}) == E{Effect::Leech} && effects("BP_EnemyBattle_Luster_C", "FW_Luster", {"Effect_AOE"}).empty());
+        CHECK(effects(a, "", {"Effect_Close"}) == E{Effect::HealAlly} && effects(a, "SM_Abbest", {"Effect_RangeHit"}) == E{Effect::WardAlly} && effects("BP_EnemyBattle_SM_Abbest_Alpha_C", "", {"Effect_Close"}) == E{Effect::HealAlly});
+        CHECK(effects(q, "SM_Boss_Eveque", {"Effect_SkillAOE_Everyone"}) == E{Effect::WardSelf} && effects(q, "SM_Boss_Eveque", {"Effect_Spear"}).empty());
+        CHECK(shell_turns(n, 0, 4) == 0 && shell_turns(n, 1, 1) == 1 && shell_turns(n, 1, 4) == 1 && shell_turns(n, 2, 4) == 2 && shell_turns(n, 3, 4) == 2 && shell_turns(n, 4, 4) == 3);
+        CHECK(shell_turns(n, 2, 2) == 3 && shell_turns(n, 2, 3) == 2 && shell_turns(n, 3, 3) == 3 && shell_turns(Numbers{0}, 4, 4) == 0);
+        const Attack one{{0, {1, 1, 80}}}, parried{{0, {3, 2, 50}}}, group{{0, {1, 1, 10}}, {1, {1, 0, 0}}};
+        CHECK(whole(one) && !whole(parried) && !whole({}) && heroes_hit(group) == 1 && !whole(group) && health_taken(parried) == 50);
+    }
     using e33::skills::Skill; using e33::skills::goblu_skill;
     CHECK(goblu_skill({"ReceiveDamage", "PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "JumpAttackActionEvent"}) == Skill::Jumps);
     CHECK(goblu_skill({"ExecuteUbergraph_SEQ_Goblu_2hitCombo_DirectorBP", "BP_jRPG_Enemy_Battle_Goblu_Event_1"}) == Skill::Punches && goblu_skill({"SEQ_Goblu_4HitCombo_DirectorBP_C"}) == Skill::Punches);

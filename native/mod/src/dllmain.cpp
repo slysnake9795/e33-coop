@@ -32,6 +32,7 @@
 #include "../../sync/bleed.hpp"
 #include "../../sync/fixed_hit.hpp"
 #include "../../sync/shock.hpp"
+#include "../../sync/landed.hpp"
 #include "../../sync/four.hpp"
 #include "../../sync/camera_watch.hpp"
 #include "../../testrunner/runner.hpp"
@@ -121,6 +122,7 @@ public:
         e33::bleed::init(e33::HookBus::get());   // counts what they left of a hit
         e33::fixed_hit::init(e33::HookBus::get());   // overrules all of them for damage that is no hit
         e33::shock::init(e33::HookBus::get());   // reads a hit last of all
+        e33::landed::init(e33::HookBus::get());   // only looks at what came of a hit
         e33::fight_stats::init(e33::HookBus::get());
         e33::coop::init();          // avant le test runner : ses hooks de début de tour fixent les propriétaires
         e33::testrunner::init();

@@ -1086,3 +1086,21 @@ Heroes and enemies follow the same rules. The numbers are first guesses and stan
 **Critical Burn** (picto): 25 % more critical damage on a burning enemy instead of 25 % more critical chance, as a nerf, since many skills play off critical hits now. Immolation's own +25 % chance stays.
 **Shared with bleed**: damage that is a fixed number and no hit is now in `sync/fixed_hit.cpp`.
 **Test**: `tools/dev/shock-test.ps1`, one short fight. Not seen in the game yet: all of it, above all how the second Stain is spent (`hs_second_stain`) and whether the picto's chance is really taken off (`pi_burn_chance`).
+
+## D63 — Spring Meadows enemies gain something when their attack lands (2027-01-01, Dan: "so you get punished for sucking", "that is the bare basics they get now")
+Longer fights only for those who miss their parries. A hit that is parried, dodged, jumped over or taken by a shield doesn't land. The numbers stand in `balance.txt` (`landed = 3, 1, 1, 50, 20`, `landed off`).
+| Enemy | Attack | Effect |
+|---|---|---|
+| Portier | slam on everybody | Shell: 1 turn for one hero hit, 2 for some, 3 for all it was aimed at |
+| Portier | attack on one hero, all of it | 1 shield for each of its allies |
+| Lancelier | slow attack | takes 1 AP |
+| Volester | any | heals itself by half of the health it took |
+| Abbest | strike from close by, all of it | heals the ally that is worst off by 20 % |
+| Abbest | shot | a Ward for an ally, **once Wards exist** |
+| Évêque | ground attack | a Ward for itself, **once Wards exist** |
+**Whole families**: all variants, Chromatic, gold, alternative and Monolith, in every area, by the name in their class. An extra for a variant is one more row in `rules()` (`native/common/landed.hpp`).
+**Left out**: `SM_First_Portier`, the story's teaching fight, as with its plates (D53). Helpers beside a Petank keep their own effect (Slow or Powerless).
+**Real attacks** (`coop_enemy_hit` in the logs up to 2026-12-31, about 350 attacks): the Portier has only the slam and a single jump attack, no melee combo; the Abbest strikes once, not twice. The files of both exist,
+so the effects sit on the attack on one hero, whatever its number of hits. Of the variants only the Chromatic Lancelier was seen attacking (`SlowHitNoCounter`, then `Effect_FastHit`).
+**When**: AP at the hit, all else as the next turn begins (`StartCharacterTurn`): the Lampmaster's and the Sakapatates' hits come 2 to 4 s after their own `OnTurnEnded`, and by then the game has taken a turn off the attacker's statuses.
+**Test**: `tools/dev/landed-test.ps1`, one short fight. Not seen in the game yet.

@@ -22,6 +22,8 @@ int parry_stance_ap(RC::Unreal::UObject* hero);   // what the game adds to a par
 void gift_ap(RC::Unreal::UObject* hero, const char* event);
 void gift_shell(RC::Unreal::UObject* hero);
 void gift_powerful(RC::Unreal::UObject* hero);
+void gift_shell(RC::Unreal::UObject* stats, int turns, const char* event);  // heroes and enemies
+bool add_shield(RC::Unreal::UObject* stats, int amount);
 void gift_rush(RC::Unreal::UObject* stats, int turns, const char* event);   // heroes and enemies
 void gift_heal(RC::Unreal::UObject* hero, RC::Unreal::UObject* by, double share, const char* event);
 void gift_raise(RC::Unreal::UObject* hero, RC::Unreal::UObject* by, double share, const char* event);   // a fallen one rises with this share of its health

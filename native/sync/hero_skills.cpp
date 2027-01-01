@@ -245,12 +245,16 @@ bool gain_ap(UObject* stats, int amount)   // stops at the hero's maximum
     return static_cast<bool>(c);
 }
 
+} // namespace
+
 bool add_shield(UObject* stats, int amount)
 {
     ue::Call c(stats, STR("AddShieldPoints"));
     if (c) c.set_int(STR("Amount"), amount).set_string(STR("DebugReason"), STR("E33Coop")).invoke();
     return static_cast<bool>(c);
 }
+
+namespace {
 
 bool recover(UObject* stats, double amount, UObject* source)   // stops at the hero's maximum; source: the healer's stats
 {
@@ -1407,6 +1411,7 @@ int parry_stance_ap(UObject* hero) { return hero && is(hero, "Maelle") && stance
 void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
 void gift_shell(UObject* hero) { give_shell(hero); }
 void gift_powerful(UObject* hero) { give_status(game::stats(hero), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful"); }
+void gift_shell(UObject* stats, int turns, const char* event) { give_status(stats, kShell, kGreaterShell, turns, event); }
 void gift_rush(UObject* stats, int turns, const char* event) { give_status(stats, kRush, kGreaterRush, turns, event); }
 void gift_heal(UObject* hero, UObject* by, double share, const char* event) { ally_heal(hero, by, share, event); }
 
