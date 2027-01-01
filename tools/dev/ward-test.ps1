@@ -22,6 +22,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot "start-game.ps1")
 $proc = "SandFall-Win64-Shipping"
 $rel = "ue4ss\Mods\E33Coop\dlls\main.dll"
 $dll = Join-Path $Win64 $rel
@@ -174,11 +175,8 @@ try {
         Save-Json $scenario $(if ($Stage -eq "act1") { New-Act1Scenario $fight } else { New-Scenario })
         $limit = 600
         if ($Stage -eq "act1") { Write-Host "Fight '$fight', $([array]::IndexOf($fights, $fight) + 1) of $($fights.Count): by itself, hands off." } else { Write-Host "One fight by itself, hands off. About 4 minutes, three beeps when it is over." }
-        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
-        $t0 = Get-Date
-        $game = $null
-        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-        if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
+        $t0 = Start-Game $SteamExe $scenario $dir $Win64 $Saves
+        if (-not $t0) { Write-Host "   BAD the game never came up in this fight"; continue }
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
