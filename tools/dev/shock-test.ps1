@@ -9,6 +9,7 @@
 #            Overloaded). Then two Lumiere Assaults whose damage jumps, and another full Overcharge.
 #   -Stage look: to watch. All four heroes against a Portier. On Lune's first turn the test shocks the Portier and three heroes, then the lightning looks of the list below ($looks) come
 #            one after the other, 4 seconds each, with a number on the screen (ui/frozen_look.cpp). The heroes wait meanwhile.
+#            Before and after it: the looks that were chosen. Lune's Electrify then overloads the Portier.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -122,7 +123,7 @@ function New-Scenario {
     if ($Stage -eq "look") {
         $sc.party = @("Frey", "Lune", "Maelle", "Sciel"); $sc.encounter = "SM_Portier*1"; $sc.Remove("pictos"); $sc.Remove("lune_stains"); $sc.action_delay_s = 6
         foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
-        $sc.prep = @{ Lune = @(, @{ shock = @("E0", "H0", "H1", "H2") }) }; $sc.actions = @(, (& $elec 0)); $sc.done = @{ Lune = 1 }; $sc.max_turns = 14
+        $sc.prep = @{ Lune = @(, @{ shock = @("E0", "H0", "H1", "H2") }) }; $sc.actions = @((& $elec 0), (& $elec 0)); $sc.done = @{ Lune = 2 }; $sc.max_turns = 20
         $sc.launch_args += "-e33shocklooks=$(Join-Path $dir "looks.txt")", "-e33lookfirst=$First"
     }
     $sc
@@ -132,6 +133,11 @@ function Show-Look($ev) {
     $shown = @(& $ev '"ev":"look_show"' | Where-Object { -not $_.data.over }); $seen = @($shown | Where-Object { $_.data.bodies })
     Say ($seen.Count) "lightning looks shown: $($seen.Count) of $($shown.Count)"
     Say (@(& $ev '"ev":"look_show"' | Where-Object { $_.data.over }).Count) "the whole list was gone through"
+    $own = @(& $ev '"ev":"shock_look"' | Where-Object { $_.data.on -and $_.data.dressed })
+    Say (@($own | Where-Object { -not $_.data.overloaded }).Count) "the look of shock: on $(@($own | Where-Object { -not $_.data.overloaded }).Count)"
+    Say (@($own | Where-Object { $_.data.overloaded }).Count) "the look of Overloaded: on $(@($own | Where-Object { $_.data.overloaded }).Count)"
+    $blue = @($shown | Where-Object { $_.data.words -match 'in blue' }); $colors = @(& $ev '"ev":"frozen_dress"' | Where-Object { $_.data.colors -and $_.data.made })
+    Say (-not $blue -or $colors.Count) "effects recolored: $($colors.Count)"
     foreach ($x in $shown) { Write-Host "      $($x.data.number) at $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')) $($x.data.words): $(if ($x.data.bodies) { "on $($x.data.bodies)" } else { 'NOT shown' }) $($x.data.bad)" }
     foreach ($x in @(& $ev '"ev":"look_effect"')) { Write-Host "      can be changed in $("$($x.data.name)" -replace '.*\.'): $($x.data.knobs)" }
     foreach ($h in @(& $ev '"ev":"frame_hitch"' | Where-Object { $_.data.steps.frozen_look -gt 15 })) { Write-Host "      stutter of $($h.data.dt_ms) ms, $($h.data.steps.frozen_look) of them by the looks" }

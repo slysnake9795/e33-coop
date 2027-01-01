@@ -44,8 +44,11 @@ namespace {
 // The looks, in the same words as a line of the trial's list (see parse). Empty: none chosen yet.
 constexpr const char* kFrozen = "skin|/Game/FX/FX_Leo/Materials/MI_Ice_Eveque_Alpha.MI_Ice_Eveque_Alpha";   // Dan's pick from the trial (2026-12-31)
 constexpr const char* kFrost = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Ice/FX_PermeateIce.FX_PermeateIce||||0.6";   // while there is frost but no ice yet: cold wisps, slower than the game has them ("it went a little fast")
-constexpr const char* kShock = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||more";   // Dan's pick from the trial (2027-01-01)
-constexpr const char* kOverloaded = "";   // not chosen yet
+constexpr const char* kShock = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||more\n";   // Dan's pick from the trial (2027-01-01)
+constexpr const char* kOverloaded =        // recommended to Dan after the trial: one burst as it happens, then the surface of the lightning Eveque with the sparks of shock
+    "skin|/Game/Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Wood_Lightning_Alpha.MI_Eveque_Wood_Lightning_Alpha\n"
+    "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||more\n"
+    "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_ExplosionLightning.FX_ExplosionLightning|||0.6||once";
 constexpr int kSpread = 5;                 // how many of a "spread" effect
 constexpr double kEach = 4, kWait = 3;     // the trial: seconds per look, and before the first
 
@@ -58,12 +61,13 @@ struct Part {
     bool feet = false;           // effect: at the feet, not at the middle
     bool spread = false;         // effect: several of them all over the body, each one somewhere else whenever it starts again
     bool more = false;           // effect: several of them on a large body, where one looks thin
+    bool once = false;           // effect: only as the look begins
 };
 struct Look { std::string words; std::vector<Part> parts; };
 enum Kind { Ice, Lightning, Kinds };   // a layer's state: 0 nothing, Ice 1 frost 2 frozen, Lightning 1 shock 2 Overloaded
 
 struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; double rate = 1; bool skeletal = false, hair = false; std::vector<UObject*> skins; };   // skins: its own, while others are on
-struct Effect { UObject* what = nullptr; bool spread = false; };
+struct Effect { UObject* what = nullptr; bool spread = false, once = false; };
 struct Layer { int state = 0; const Look* look = nullptr; std::vector<UObject*> made; std::vector<Effect> effects; };
 struct Body { std::vector<Mesh> meshes; std::array<Layer, Kinds> layers; UObject* keeper = nullptr; bool still = false; bool frozen() const { return layers[Ice].state == 2; } };
 std::map<UObject*, Body> g_bodies;
@@ -100,6 +104,7 @@ std::vector<Look> parse(std::istream& in)
         p.feet = f[6] == "feet";
         p.spread = f[6] == "spread";
         p.more = f[6] == "more";
+        p.once = f[6] == "once";
         if (!more || out.empty()) out.push_back({f[2], {}});
         out.back().parts.push_back(p);
     }
@@ -195,9 +200,18 @@ void keep_skins(UObject* who, Body& b)
     }
 }
 
-// Middle and half size of a character, from its own bounds.
+double capsule(UObject* who, const wchar_t* fn)
+{
+    ue::Call c(ue::get_object(who, L"CapsuleComponent"), fn);
+    const double v = c && c.invoke() ? c.out_double(L"ReturnValue", 0) : 0;
+    return v > 1 && v < 5000 ? v : 0;
+}
+
+// Middle and half size of a character, from its capsule. The bounds of the whole actor count its weapon and every effect on it, so that what was put at their middle stood beside the body (build 221).
 bool bounds(UObject* who, double mid[3], double half[3])
 {
+    const double r = capsule(who, L"GetScaledCapsuleRadius"), h = capsule(who, L"GetScaledCapsuleHalfHeight");
+    if (r && h && game::location(who, mid)) { half[0] = half[1] = r; half[2] = h; return true; }
     ue::Call c(who, L"GetActorBounds");
     if (!c || c.param_size(L"Origin") != 24 || c.param_size(L"BoxExtent") != 24) return false;
     c.set_bool(L"bOnlyCollidingComponents", false).set_bool(L"bIncludeFromChildActors", false);
@@ -230,8 +244,8 @@ void put_anywhere(UObject* who, UObject* effect)
 int fill(UObject* who)
 {
     double mid[3], half[3];
-    if (!bounds(who, mid, half)) return 1;
-    return std::clamp(static_cast<int>(std::lround(std::max(half[0], half[1]) * half[2] / (60.0 * 95.0))), 1, 4);   // a hero's, in cm
+    if (game::is_player(who) || !bounds(who, mid, half)) return 1;
+    return std::clamp(static_cast<int>(std::lround(half[0] * half[2] / (40.0 * 90.0))), 1, 4);   // about a hero's, in cm
 }
 
 // What an effect lets the mod change, by name ("User.Color"). Only its list of names is read, the rest of that structure is the engine's own business.
@@ -265,7 +279,7 @@ int show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
     UObject* made = c.invoke() ? c.out_object(L"ReturnValue") : nullptr;
     if (!made) return 0;
     l.made.push_back(made);
-    l.effects.push_back({made, p.spread});
+    l.effects.push_back({made, p.spread, p.once});
     double mid[3], half[3];
     if (p.spread) put_anywhere(who, made);
     else if (bounds(who, mid, half)) set_vec(made, L"K2_SetWorldLocation", L"NewLocation", mid[0], mid[1], p.feet ? mid[2] - half[2] : mid[2]);
@@ -414,7 +428,9 @@ std::string dress(UObject* who, Body& b, Kind kind, const Look* look)
         else if (p.kind == "piece" && ue::is_a(o, L"StaticMesh")) show_piece(who, l, o, semi == std::string::npos ? nullptr : game::load_asset(ue::from_utf8(p.path.substr(semi + 1)).c_str()), p);
         else bad += "wrong kind " + p.kind + " " + p.path + "; ";
     }
-    log().write("frozen_dress", JsonObj().add("who", game::char_class(who)).add("kind", kind == Ice ? "ice" : "lightning").add("parts", static_cast<int64_t>(look->parts.size()))
+    double mid[3], half[3] = {0, 0, 0};
+    bounds(who, mid, half);
+    log().write("frozen_dress", JsonObj().add("wide", half[0]).add("high", half[2]).add("who", game::char_class(who)).add("kind", kind == Ice ? "ice" : "lightning").add("parts", static_cast<int64_t>(look->parts.size()))
                                          .add("made", static_cast<int64_t>(l.made.size())).add("colors", colors).add("bad", bad));
     return bad;
 }
@@ -540,7 +556,7 @@ void tick_trial()
     int good = 0;
     for (auto& [who, b] : g_bodies) {
         if (!ue::is_object(who) || !in_trial(b)) continue;
-        const std::string x = dress(who, b, kind, look);
+        const std::string x = dress(who, b, kind, over ? chosen(kind, b.layers[kind].state) : look);
         if (x.empty() || (look && look->parts.size() > 1)) ++good;
         if (!x.empty()) bad = x;
     }
@@ -591,7 +607,7 @@ void tick(double dt)
     if (again || spread) for (auto& [who, b] : g_bodies) for (Layer& l : b.layers) {
         bool one = false;
         for (const Effect& e : l.effects) {
-            if (!(e.spread ? spread && !one : again) || !ue::is_object(e.what)) continue;
+            if (e.once || !(e.spread ? spread && !one : again) || !ue::is_object(e.what)) continue;
             ue::Call c(e.what, L"IsActive");
             if (!c || !c.invoke() || c.out_bool(L"ReturnValue")) continue;
             if (e.spread) { put_anywhere(who, e.what); one = true; }
