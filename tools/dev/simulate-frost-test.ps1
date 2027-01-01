@@ -19,12 +19,14 @@ $client = $sc.name -like "*client"; $spoil = $env:SPOIL -and $client
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
 Add "balance_rules" 0 '{"rules":"boss 25 15 15;frost on;frost 5 1 3 40;freeze 50 1 75 50;after_freeze 3 25 25;thaw any on;extra x y","unreadable":""}'
-Add "tr_status" 1 '{"buff":"BP_BattleBuff_Frozen_C","ok":true}'
-foreach ($t in 1..3) { Add "tr_buffs" $t '{"enemy":"SM_Portier","spot":0,"buffs":"BP_BattleBuff_Frozen_C:1:3","skips":1}' }
+Add "frozen_look" 1 '{"who":"SM_Portier","on":true,"meshes":2,"still":true}'; Add "frozen_look" 1 '{"who":"Gustave","on":true,"meshes":5,"still":true}'
+Add "frozen_still" 1 '{"who":"SM_Portier","still":true}'; Add "frost_portrait" 1 '{"spot":2,"text":"FROZEN"}'
+Add "ice_surfaces" 1 '{"when":"frozen","loaded":100,"see_through":20,"for_bodies":5,"names":"x"}'
+$l += '{"ts":1798765522.5,"ev":"ice_surface","turn":1,"data":{"number":1,"of":5,"over":false,"name":"x"}}'
 Add "frost_unit" 1 '{"who":"SM_Portier","spot":0,"enemy":true,"base":177,"now":177,"level":4,"step":11.5,"needs":8}'
 foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A"}' }
 $u = '"who":"SM_Portier","spot":0,"enemy":true,"frost":3,"frozen":0,"after":0,"game":133'
-Add "frost_ui" 2 "{`"spot`":0,`"text`":`"FROST 3/9`",`"own_bar`":true}"
+Add "frost_ui" 2 "{`"spot`":0,`"text`":`"FROST 3/9`",`"icon`":true,`"own_bar`":true}"
 foreach ($t in 2, 4) { Add "frost_gain" $t ("{$u,`"speed`":" + $(if ($spoil) { 133 } else { 98 }) + ',"got":3,"lost":60,"max_hp":696}') }
 foreach ($t in 4, 6) { Add "frost_frozen" $t "{$u,`"speed`":87}" }
 Add "frost_test" 6 "{$u,`"speed`":87}"

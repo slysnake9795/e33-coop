@@ -1,6 +1,7 @@
 # Frost and freezing, see docs/DECISIONS.md D55. Four fights in Spring Meadows at level 4 against a Portier, a Lancelier and a Volester.
 #   first    by itself, a handful of turns, one launch: only Lune against a Portier, Ice Lance every turn. Does it give frost, and is that to be seen at the health bar?
-#   look     by itself, short, after the other two since it may crash: the second enemy gets the game's own status Freeze, later the first one its Frozen. The pictures and the log show what each looks like and what ends it.
+#   look     by itself, 16 turns at most, one launch: the icons and the frozen bodies. Lune's Ice Lance gives a Portier frost, then the test freezes it and Gustave. Both stand still, and
+#            the surfaces that could be the ice are laid over them one after the other, 4 seconds each (ice_surface in the log). Last, the Portier gets the game's own Freeze, to compare.
 #   host     by itself, 32 turns at most: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Two Lanceliers: Lune freezes the first one with Ice Lance,
 #            later it is frozen again and Immolation thaws it. The second one is frozen by the test, comes out by itself and is brittle. Maelle's Spark thaws Sciel, Gustave misses a turn.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same frost at every moment.
@@ -100,10 +101,10 @@ function New-Scenario($stage) {
         return $sc
     }
     if ($stage -eq "look") {
-        $sc.actions = @(@{ hero = "Frey"; type = "attack"; target = "enemy:0"; combo = @("success") }, @{ hero = "Frey"; type = "attack"; target = "enemy:1"; combo = @("success") }, @{ type = "attack"; target = "enemy:2"; combo = @("success") })
-        # One at a time, so that a crash says which one it was.
-        $sc.prep = @{ Lune = @(@{}, @{ statuses = @(, @{ unit = "E1"; buff = "Freeze"; stacks = 1; turns = 3 }) }, @{}, @{ statuses = @(, @{ unit = "E0"; buff = "Frozen"; stacks = 1; turns = 3 }) }) }
-        $sc.done = @{ Lune = 6 }; $sc.max_turns = 45; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off;frost=off", "-e33platescard=6")
+        $sc.encounter = "SM_Portier*1"; $sc.action_delay_s = 6
+        $sc.actions = @((Skill "Lune" "IceGust")) * 6
+        $sc.prep = @{ Lune = @(@{}, @{ freeze = @("E0", "H2") }, @{}, @{ statuses = @(, @{ unit = "E0"; buff = "Freeze"; stacks = 1; turns = 3 }) }) }
+        $sc.done = @{ Lune = 5 }; $sc.max_turns = 16; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3", "-e33icelook=1")
         return $sc
     }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.actions = $acts
@@ -170,10 +171,15 @@ function Show-First($ev) {
     Say ($gain.Count) "Ice Lance gives frost: $($gain.Count) times"
     Say ($seen.Count) "frost shown at the health bar: $($seen.Count) times"
 }
-# The game's own two statuses: how long each stayed.
+# The look: icons, portrait, bodies, and which surface was shown when (the pictures are named after the PC's clock).
 function Show-Look($ev) {
-    $given = @(& $ev '"ev":"tr_status"' | Where-Object { "$($_.data.buff)" -match "Fr(ozen|eeze)" }); Say ($given.Count -and -not @($given | Where-Object { -not $_.data.ok }).Count) "the game's own Frozen and Freeze given: $($given.Count) times"
-    foreach ($b in @(& $ev '"ev":"tr_buffs"' | Where-Object { $_.data.spot -lt 2 })) { if ($b.data.buffs -match "Fr(ozen|eeze)" -or $b.data.skips -gt 0) { Write-Host "      turn $($b.turn) enemy $($b.data.spot): $($b.data.buffs), turns to miss $($b.data.skips)" } }
+    $mark = @(& $ev '"ev":"frost_ui"'); Say ($mark.Count -and -not @($mark | Where-Object { -not $_.data.icon }).Count) "icons at the health bar: $($mark.Count) ($(@($mark | Select-Object -First 5 | ForEach-Object { $_.data.text }) -join ', '))"
+    $head = @(& $ev '"ev":"frost_portrait"'); Say ($head.Count) "icons at a portrait: $($head.Count) ($(@($head | Select-Object -First 3 | ForEach-Object { $_.data.text }) -join ', '))"
+    $on = @(& $ev '"ev":"frozen_look"' | Where-Object { $_.data.on }); Say ($on.Count -ge 2 -and -not @($on | Where-Object { -not $_.data.still }).Count) "frozen bodies: $($on.Count) ($(@($on | ForEach-Object { "$($_.data.who), $($_.data.meshes) parts" }) -join '; '))"
+    $still = @(& $ev '"ev":"frozen_still"'); Say (@($still | Where-Object { $_.data.still }).Count) "stood still: $(@($still | Where-Object { $_.data.still }).Count) times, moved for a hit or a parry: $(@($still | Where-Object { -not $_.data.still }).Count) times"
+    $all = @(& $ev '"ev":"ice_surfaces"'); foreach ($a in $all) { Write-Host "      surfaces: $($a.data.loaded) loaded, $($a.data.see_through) see-through, $($a.data.for_bodies) of them for bodies" }
+    $shown = @(& $ev '"ev":"ice_surface"' | Where-Object { -not $_.data.over }); Say ($shown.Count) "surfaces tried on the bodies: $($shown.Count)"
+    foreach ($x in $shown) { Write-Host "      $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')) $($x.data.name)" }
 }
 
 Stop-Peer
@@ -224,7 +230,7 @@ try {
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
-            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } elseif ($stage -eq "first") { 2 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
+            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } elseif ($stage -in "first", "look") { 2 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
         Start-Sleep $SettleSec

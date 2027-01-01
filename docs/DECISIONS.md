@@ -993,3 +993,12 @@ Build 183: hosting, watching and playing both ran to the end by themselves (9 an
 Joining and watching went the same way (17 turns as the leader had them, 27 cards, 2.9 s at most, no correction), and so did Maelle's other answer (8 turns, without the tutorial).
 **Open**: a joining player who leads, which only two games can show; talks with merchants and in arenas use
 the same code but aren't in the test; two real PCs.
+
+## D58 — The look of frost, frozen, brittle and bleed (2026-12-31, Dan approved the picture)
+
+**Icons** (`assets/plates/icon_*.png`, drawn by `draw.js`): our own, with the number on them, in front of the enemy's health bar instead of the words; bleed's stands beside frost's. A hero's is at the
+portrait. Without the pictures the words come back.
+**Frozen body** (`ui/frozen_look.cpp`), heroes and enemies: it stands still, and an icy see-through surface lies over it (`SetOverlayMaterial`). Frost has no effect on the body for now (Dan).
+Animations that run once (being hit, parrying, dying) still play, so that no turn waits for one that is stopped.
+**Limits**: the mod alone can't bring surfaces, 3D ice or particles of its own, that takes a file made with Unreal's editor. So the ice has to be a surface that the game has loaded and that is made for bodies.
+**Open**: nothing of it has run in the game. `frost-test.ps1 -Stages look` shows which surface looks like ice; until then `kSurface` is empty and frozen ones only stand still. Not in the two-PC install (build 183).
