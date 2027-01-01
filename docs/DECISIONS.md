@@ -1145,5 +1145,6 @@ last given away with F5 stays where it was put, unless there is no other. The lo
 ## D67 — A rest at an expedition flag counts for both (2027-01-01, in work)
 **Seen**: in the session on build 226 a rest healed the heroes and gave the healing item back on the PC of the player who rested. Only the item went to the other PC by itself; the health came along up to 39 s later with a hero's build.
 The mod knows nothing about a rest, and doesn't compare `TransientBattledEnemies`, so enemies that came back on one PC only would go unnoticed.
-**Decision**: a rest by either player heals all heroes and refills the healing items on both PCs, and beaten enemies come back on both alike.
+**Decision**: a rest by either player heals all heroes and refills the healing items on both PCs, and the area is reset on both: beaten enemies come back as in the game alone,
+those that never come back (bosses, one-time fights) stay gone. A player who is in a fight, a scene or a menu at that moment gets it right afterwards.
 **Open**: the names of the game's functions behind it. `tools/dev/rest-test.ps1` finds them: one fight by itself, then a rest by hand. Runner steps `rest` (`native/testrunner/rest_watch.cpp`), only for this question: they go once it is answered.
