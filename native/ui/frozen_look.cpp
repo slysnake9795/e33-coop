@@ -52,7 +52,7 @@ constexpr double kEach = 4, kWait = 3;     // the trial: seconds per look, and b
 // One thing of a look.
 struct Part {
     std::string kind, path;      // surface: a second surface over the body, skin: in place of the body's own, own: the body's own surfaces in another color, effect, piece: 5 of them around the feet
-    bool colored = false;        // surfaces only, otherwise they stay as the game has them (own: icy blue)
+    bool colored = false;        // otherwise it stays as the game has it (own: icy blue). An effect can be colored only as far as its maker lets it (see knobs)
     float color[4] = {0.16f, 0.5f, 1.0f, 1.0f};
     double size = 1, speed = 1;
     bool feet = false;           // effect: at the feet, not at the middle
@@ -234,18 +234,36 @@ int fill(UObject* who)
     return std::clamp(static_cast<int>(std::lround(std::max(half[0], half[1]) * half[2] / (60.0 * 95.0))), 1, 4);   // a hero's, in cm
 }
 
-void show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
+// What an effect lets the mod change, by name ("User.Color"). Only its list of names is read, the rest of that structure is the engine's own business.
+const std::vector<std::string>& knobs(UObject* system)
+{
+    static std::map<std::string, std::vector<std::string>> known;
+    const std::string name = ue::full_name(system);
+    if (const auto it = known.find(name); it != known.end()) return it->second;
+    std::vector<std::string>& out = known[name];
+    auto* store = CastField<FStructProperty>(system->GetPropertyByNameInChain(L"ExposedParameters"));
+    FProperty* list = store ? ue::struct_member(store->GetStruct(), L"SortedParameterOffsets") : nullptr;
+    if (!list) return out;
+    reflect::Leaves all;
+    reflect::flatten(list, list->ContainerPtrToValuePtr<void>(store->ContainerPtrToValuePtr<void>(system)), "", all);
+    std::string line;
+    for (const auto& [path, value] : all) if (path.ends_with(".Name")) { out.push_back(value); line += value + "; "; }
+    log().write("look_effect", JsonObj().add("name", name).add("knobs", line));
+    return out;
+}
+
+int show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
 {
     ue::Call root(who, L"K2_GetRootComponent");
     UObject* at = root && root.invoke() ? root.out_object(L"ReturnValue") : nullptr;
     const bool old = ue::is_a(system, L"ParticleSystem");   // Unreal's older sort of effect
     ue::Call c(ue::find_object(old ? L"/Script/Engine.Default__GameplayStatics" : L"/Script/Niagara.Default__NiagaraFunctionLibrary"), old ? L"SpawnEmitterAttached" : L"SpawnSystemAttached");
-    if (!at || !c) return;
+    if (!at || !c) return 0;
     const double one[3] = {1, 1, 1};
     if (old && c.param_size(L"Scale") == sizeof one) c.set_raw(L"Scale", one);
     c.set_object(old ? L"EmitterTemplate" : L"SystemTemplate", system).set_object(L"AttachToComponent", at).set_int(L"LocationType", 2).set_bool(L"bAutoDestroy", false).set_bool(L"bAutoActivate", true);   // 2: at the same place
     UObject* made = c.invoke() ? c.out_object(L"ReturnValue") : nullptr;
-    if (!made) return;
+    if (!made) return 0;
     l.made.push_back(made);
     l.effects.push_back({made, p.spread});
     double mid[3], half[3];
@@ -253,6 +271,13 @@ void show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
     else if (bounds(who, mid, half)) set_vec(made, L"K2_SetWorldLocation", L"NewLocation", mid[0], mid[1], p.feet ? mid[2] - half[2] : mid[2]);
     if (p.size != 1) set_vec(made, L"SetWorldScale3D", L"NewScale", p.size, p.size, p.size);
     if (ue::Call fast(made, L"SetCustomTimeDilation"); p.speed != 1 && fast) fast.set_real(L"Dilation", p.speed).invoke();
+    int colors = 0;
+    if (!old && p.colored) for (const std::string& name : knobs(system)) {
+        if (!is_color(name)) continue;
+        ue::Call v(made, L"SetVariableLinearColor");
+        if (v && v.param_size(L"InValue") == sizeof p.color) { v.set_fname(L"InVariableName", ue::from_utf8(name).c_str()).set_raw(L"InValue", p.color).invoke(); ++colors; }
+    }
+    return colors;
 }
 
 // Five of them around the feet, as high as the knee or so at size 1, each turned another way and leaning out a little.
@@ -318,6 +343,8 @@ void clear(Layer& l)
 bool on_skin(const Part& p) { return p.kind == "own" || p.kind == "surface" || p.kind == "skin"; }
 bool on_skin(const Look* look) { return look && std::any_of(look->parts.begin(), look->parts.end(), [](const Part& p) { return on_skin(p); }); }
 
+bool trial_on() { return cmdline::test_mode() && (!cmdline::arg(L"e33icelooks").empty() || !cmdline::arg(L"e33shocklooks").empty()); }
+
 UObject* load(const std::string& path, std::string& bad)
 {
     UObject* o = game::load_asset(ue::from_utf8(path).c_str());
@@ -382,7 +409,8 @@ std::string dress(UObject* who, Body& b, Kind kind, const Look* look)
         const auto semi = p.path.find(';');
         UObject* o = load(p.path.substr(0, semi), bad);
         if (!o) continue;
-        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0, n = p.spread ? kSpread : p.more ? fill(who) : 1; i < n; ++i) show_effect(who, l, o, p);
+        if (trial_on() && ue::is_a(o, L"NiagaraSystem")) knobs(o);   // into the log, for the next time that one is to be changed
+        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0, n = p.spread ? kSpread : p.more ? fill(who) : 1; i < n; ++i) colors += show_effect(who, l, o, p);
         else if (p.kind == "piece" && ue::is_a(o, L"StaticMesh")) show_piece(who, l, o, semi == std::string::npos ? nullptr : game::load_asset(ue::from_utf8(p.path.substr(semi + 1)).c_str()), p);
         else bad += "wrong kind " + p.kind + " " + p.path + "; ";
     }
@@ -524,7 +552,6 @@ void tick_trial()
     if (over) { t.done = true; t.kept.clear(); }
 }
 
-bool trial_on() { return cmdline::test_mode() && (!cmdline::arg(L"e33icelooks").empty() || !cmdline::arg(L"e33shocklooks").empty()); }
 
 } // namespace
 

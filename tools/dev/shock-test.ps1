@@ -86,6 +86,8 @@ effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_BallLightning|Small ball lightning 
 +effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||more
 skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Thunder Eveque and lightning sparks
 +effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||more
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|Lightning sparks in blue|0.1,0.35,1|||more
+effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_BallLightning|Ball lightning in blue|0.1,0.35,1|0.45
 '@
 function Write-Looks($path) {
     $lines = $looks -split "\r?\n" | Where-Object { $_ } | ForEach-Object { $f = $_ -split "\|"; $f[1] = "/Game/$($f[1]).$(($f[1] -split '/')[-1])"; $f -join "|" }
@@ -131,6 +133,7 @@ function Show-Look($ev) {
     Say ($seen.Count) "lightning looks shown: $($seen.Count) of $($shown.Count)"
     Say (@(& $ev '"ev":"look_show"' | Where-Object { $_.data.over }).Count) "the whole list was gone through"
     foreach ($x in $shown) { Write-Host "      $($x.data.number) at $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')) $($x.data.words): $(if ($x.data.bodies) { "on $($x.data.bodies)" } else { 'NOT shown' }) $($x.data.bad)" }
+    foreach ($x in @(& $ev '"ev":"look_effect"')) { Write-Host "      can be changed in $("$($x.data.name)" -replace '.*\.'): $($x.data.knobs)" }
     foreach ($h in @(& $ev '"ev":"frame_hitch"' | Where-Object { $_.data.steps.frozen_look -gt 15 })) { Write-Host "      stutter of $($h.data.dt_ms) ms, $($h.data.steps.frozen_look) of them by the looks" }
 }
 # Each turn in a line, then the answers.

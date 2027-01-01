@@ -91,7 +91,8 @@ void flatten(FProperty* p, const void* v, const std::string& path, Leaves& out, 
         out.emplace_back(path, c ? ue::to_utf8(c) : std::string());
         return;
     }
-    if (CastField<FObjectPropertyBase>(p)) {
+    // Only what really holds an address. Weak, soft and lazy references are FObjectPropertyBase too, but begin with an index and a serial number (crash of build 220, D64).
+    if (CastField<FObjectProperty>(p)) {
         UObject* o = *static_cast<UObject* const*>(v);
         out.emplace_back(path, o ? ue::to_utf8(o->GetName()) : "null");
         return;
