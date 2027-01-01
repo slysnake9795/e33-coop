@@ -1,4 +1,4 @@
-# Marks are for the others, see docs/DECISIONS.md D73. One fight by itself, one launch, about 2 minutes: Gustave, Lune and Maelle against one Portier, two turns each.
+# Marks are for the others, see docs/DECISIONS.md D74. One fight by itself, one launch, about 2 minutes: Gustave, Lune and Maelle against one Portier, two turns each.
 #   Gustave  Marking Shot, then a basic attack on a Mark of his own
 #   Lune     Immolation on a Mark of her own (3 Burn, the Mark stays), then on Gustave's (5 Burn, 1.5 times the damage, the Mark goes)
 #   Maelle   Percee on a Mark of her own (the Mark stays), then on Gustave's (3 times the damage: twice by the skill, 1.5 times by the Mark)

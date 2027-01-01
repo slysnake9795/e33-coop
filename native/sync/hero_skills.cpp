@@ -15,7 +15,7 @@
 //  - Spark: if the target burns already, another enemy gets 3 Burn too;
 //  - Swift Stride: always 2 AP back if an ally gave the target its Burn;
 //  - Guard Up: reaches every hero, and enemies that attack one hero attack Maelle until Maelle's next turn;
-//  - a Mark counts for every hero but the one who placed it, here as in the game's own skills (marks.cpp, D73);
+//  - a Mark counts for every hero but the one who placed it, here as in the game's own skills (marks.cpp, D74);
 //  - Mezzo Forte, in Defensive with every enemy both burning and Marked: Maelle goes to Virtuose and plays again;
 //  - Égide: each parry for an ally heals that ally by 10 %;
 //  - Sciel's last skill decides what the other heroes' skill hits do. Sun: each applies 1 Foretell and heals its hero by 3 % for it; 2 on Focused Foretell's

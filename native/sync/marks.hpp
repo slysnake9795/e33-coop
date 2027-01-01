@@ -1,4 +1,4 @@
-// A Mark that a hero puts on an enemy is for the others (Dan, 2027-01-01: "coop baby", docs/DECISIONS.md D73). Whoever placed it hits as if it weren't there and
+// A Mark that a hero puts on an enemy is for the others (Dan, 2027-01-01: "coop baby", docs/DECISIONS.md D74). Whoever placed it hits as if it weren't there and
 // leaves it on. With every other hero down it is free for its own hero too.
 #pragma once
 
