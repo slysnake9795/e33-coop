@@ -56,15 +56,17 @@ struct Still {
         }
         log().write("coop_scene_still", JsonObj().add("why", reason).add("moved_s", moved).add("stopped", static_cast<int64_t>(stopped.size())));
     }
-    void go()
+    // over: the scene is skipped or through. Then its film stays as it is, like in the game's own pause before a skip. Started again in the moment in which the
+    // game throws it away for the next area, it most likely brought the joining PC down (build 199, 2026-12-31: a crash in the graphics thread 2 s later).
+    void go(bool over = false)
     {
         if (!on()) return;
         hold_pause(reason, false);
         double moved = 0;
         if (!films.empty())
             for (UObject* p : game::actor_instances(STR("MediaPlayer")))
-                if (const auto it = films.find(p); it != films.end()) { moved = std::max(moved, game::film_time(p) - it->second); call(p, STR("Play")); }
-        if (!films.empty()) log().write("coop_scene_film", JsonObj().add("on", false).add("why", reason).add("films", static_cast<int64_t>(films.size())).add("moved_s", moved).add("held_s", s.now - at));
+                if (const auto it = films.find(p); it != films.end()) { moved = std::max(moved, game::film_time(p) - it->second); if (!over) call(p, STR("Play")); }
+        if (!films.empty()) log().write("coop_scene_film", JsonObj().add("on", false).add("why", reason).add("over", over).add("films", static_cast<int64_t>(films.size())).add("moved_s", moved).add("held_s", s.now - at));
         films.clear();
         if (!stopped.empty())
             for (UObject* p : game::actor_instances(STR("LevelSequencePlayer")))   // only those that still exist
@@ -169,7 +171,7 @@ void place_tick()
 {
     static double next = 0, held_since = 0, quiet_since = 0;
     if (!s.sequence_playing || sc.cine_key.empty() || sc.skip_at >= 0 || (s.net.battle_engaged && s.net.battle_engaged()) || players_here().empty()) {
-        if (g_ahead.on()) { g_ahead.go(); ui::clear_status("ahead"); log().write("coop_scene_ahead", JsonObj().add("on", false).add("why", "over")); }
+        if (g_ahead.on()) { g_ahead.go(true); ui::clear_status("ahead"); log().write("coop_scene_ahead", JsonObj().add("on", false).add("why", "over")); }
         return;
     }
     if (s.now < next && s.now > next - 1) return;
@@ -273,8 +275,8 @@ void skip_tick()
             sc.skip_at = sc.next_skip_try = s.now;   // carried out in scene_tick
             sc.skip_tries = 0;
             sc.skip_seen_playing = false;
-            g_start.go();   // the game has to run for it
-            g_ahead.go();
+            g_start.go(true);   // the game has to run for it
+            g_ahead.go(true);
             log().write("coop_scene_skip", JsonObj().add("scene", sc.cine_key));
         } else {
             std::string names;
@@ -360,8 +362,8 @@ void sequence_over()
         sc.skip_at = -1;
     }
     s.gate_scene.clear();
-    if (g_start.on()) { g_start.go(); ui::clear_status("wait_scene"); }
-    if (g_ahead.on()) { g_ahead.go(); ui::clear_status("ahead"); }
+    if (g_start.on()) { g_start.go(true); ui::clear_status("wait_scene"); }
+    if (g_ahead.on()) { g_ahead.go(true); ui::clear_status("ahead"); }
 }
 
 // The game is about to skip the cutscene that is on. false: somebody still watches it, so this player only wants to.
@@ -603,6 +605,7 @@ void together_tick()
 
 namespace e33::explore {
 
+void wish_to_skip() { if (detail::s.sequence_playing && !detail::sc.cine_key.empty()) detail::want_skip(); }
 std::string scene_key_here() { return detail::sc.cine_key; }
 std::string run_game_action(const std::string& path) { return detail::call_game_action(path); }
 bool between_two_scenes() { return detail::between_scenes(); }
@@ -621,6 +624,6 @@ std::string needs_me(double since, int& who)
     return "";
 }
 
-SceneLook scene_look() { return {detail::g_main ? detail::g_main_t : -1, detail::g_start.on() || detail::g_ahead.on()}; }
+SceneLook scene_look() { return {detail::g_main ? detail::g_main_t : -1, detail::g_start.on() || detail::g_ahead.on(), detail::g_ahead.on()}; }
 
 } // namespace e33::explore

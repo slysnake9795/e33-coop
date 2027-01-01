@@ -345,6 +345,21 @@ void heartbeat_targets()
     for (auto& p : s.peers) if (p.link && p.drop.empty()) hb.targets.emplace_back(p.link->peer(), p.link->epoch());
 }
 
+// A message of Windows that belongs to this game ("Fatal error").
+static bool message_box_open()
+{
+    bool found = false;
+    EnumWindows([](HWND h, LPARAM out) -> BOOL {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        wchar_t cls[16]{};
+        if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || !GetClassNameW(h, cls, 15) || std::wstring_view(cls) != L"#32770") return TRUE;
+        *reinterpret_cast<bool*>(out) = true;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&found));
+    return found;
+}
+
 void heartbeat_start()
 {
     if (hb.started.exchange(true)) return;
@@ -359,6 +374,13 @@ void heartbeat_start()
                 hb.stall_of = last;
                 log().write("game_thread_stall", JsonObj().add("ms", age));
             }
+            // A crashed game still has this thread, for as long as its message is on the screen: the other player waited 2 minutes for it (2026-12-31).
+            static bool told = false;
+            if (const bool box = steady_ms() - last > 2000 && message_box_open(); box) {
+                if (!told) { told = true; log().write("game_message_box", JsonObj().add("stalled_ms", steady_ms() - last)); }
+                continue;
+            }
+            told = false;
             std::vector<std::pair<std::string, uint32_t>> t;
             { std::lock_guard lk(hb.mu); t = hb.targets; }
             for (auto& [peer, epoch] : t) {

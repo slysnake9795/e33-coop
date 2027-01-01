@@ -290,7 +290,8 @@ struct SceneAlong {
         if (next_at >= 0 && now >= next_at) go(next_key, me, now, log, send);
         if (cur.empty() || now < told_at) return false;
         if (told_at >= 0) { told_at = -1; send(proto::Reached{me, proto::ReachedWhat::Scene, 0, cur}, true); }
-        if (now >= next_pos) { next_pos = now + 0.25; send(proto::ScenePos{me, false, static_cast<uint32_t>((theirs == cur ? their_s : 0) * 1000), cur}, false); }
+        const double stop = cfg["stop"][cur].as_number(-1);   // they pause it there (Esc) and go on only by skipping
+        if (now >= next_pos) { next_pos = now + 0.25; send(proto::ScenePos{me, stop >= 0 && theirs == cur && their_s >= stop, static_cast<uint32_t>((theirs == cur ? stop >= 0 ? std::min(stop, their_s) : their_s : 0) * 1000), cur}, false); }
         const double skip = cfg["skip_s"].as_number(-1);
         if (skip >= 0 && !asked && theirs == cur && now - at >= skip) { asked = true; send(proto::SceneSkip{me, ++seq, cur}, true); }
         if (asked && game_asked) {

@@ -14,15 +14,16 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 $stage = $sc.name -replace "talkfight_", ""
-if ($stage -in "chain", "lost", "whole") {
+if ($stage -in "chain", "film", "lost", "whole") {
     $paths = @($sc.explore | Where-Object { $_.do -eq "game_action" }); $plays = @($sc.explore | Where-Object { $_.do -eq "scenes" })
-    if ($paths.Count -ne $(if ($stage -eq "lost") { 0 } else { 3 }) -or $plays.Count -lt 1 -or [bool]$plays[0].skip_s -eq ($stage -eq "whole") -or ($sc.explore | ForEach-Object { $_.do })[-1] -ne "end") { throw "scenario $stage" }
+    if ($paths.Count -ne $(switch ($stage) { "lost" { 0 } "film" { 1 } default { 3 } }) -or $plays.Count -lt 1 -or [bool]$plays[0].skip_s -eq ($stage -eq "whole") -or ($sc.explore | ForEach-Object { $_.do })[-1] -ne "end") { throw "scenario $stage" }
     $l = New-Object Collections.ArrayList
     function S($ts, $ev, $data) { [void]$l.Add((@{ ts = $ts; ev = $ev; turn = -1; data = $data } | ConvertTo-Json -Compress -Depth 5)) }
     S 1 "tr_step" @{ do = "wait_join" }
     $list = "MCS_MyFlower_P2", "MCS_TheGommage_P1", "MCS_TheGommageP2_PreRender", "MCS_TheExpeditionFestival", "MCS_TheDeparture_V2_Prerender", "MCS_TheEndOfExpedition33"
     $folder = @{ MCS_TheGommage_P1 = "Lumiere/Act01/TheGommage"; MCS_TheGommageP2_PreRender = "Lumiere/Act01/TheGommage"; MCS_TheExpeditionFestival = "Lumiere/Act01/ExpeditionFestival" }
     if ($stage -eq "lost") { $list = $list[1..3]; S 9 "coop_scene_action" @{ how = "ran" } }
+    if ($stage -eq "film") { $list = $list[4..5]; S 9 "coop_scene_film" @{ on = $false; why = "scene_ahead"; over = $true; moved_s = 0; held_s = 4 }; S 9.5 "coop_map_load_end" @{} }
     $t = 10
     foreach ($n in $list) {
         if ($env:SIM_BAD -eq "1" -and $n -eq "MCS_TheGommageP2_PreRender") { 1..280 | ForEach-Object { S ($t + $_) "tr_scenes" @{ stands_still = $true; on = $false } }; S ($t + 281) "coop_barrier_release" @{ waited_s = 280 }; break }   # that evening
@@ -112,9 +113,9 @@ try {
     $out = Run-It "join,play2"
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "with the recording of \d+" -and $out -match "the same turns as the leader") "the last two alone, with the recording of the run before"
-    $out = Run-It "chain,lost,whole"
+    $out = Run-It "chain,film,lost,whole"
     Write-Host $out
-    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "about 36 minutes" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 43) "the cutscenes: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count) looks"
+    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "about 39 minutes" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 54) "the cutscenes: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count) looks"
     $env:SIM_BAD = "1"
     $out = Run-It "chain"
     Write-Host $out

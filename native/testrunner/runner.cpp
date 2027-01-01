@@ -2402,6 +2402,7 @@ void run_explore_step(float dt)
         }
         const double skip = st["skip_s"].as_number(-1);
         if (on && skip >= 0 && g.step_t - began >= skip && !explore::scene_look().waits && (asked < 0 || g.step_t - asked > 10.0)) { asked = g.step_t; log().write("tr_scene_skip", JsonObj().add("scene", key)); game::skip_cinematic(); }
+        if (on && skip >= 0 && g.step_t - began >= skip && explore::scene_look().ahead && asked < 0) { asked = g.step_t; log().write("tr_scene_skip", JsonObj().add("scene", key).add("held", true)); explore::wish_to_skip(); }
         if (talk && !stands && g.step_t >= turn) { turn = g.step_t + 1.5; if (explore::choice_pending()) game::choose_dialogue(0); else game::next_dialogue_line(); }
         if (on || cine || talk || moving || stands || game::map_change_in_progress() || !game::explore_pawn()) calm = -1; else if (calm < 0) calm = g.step_t;
         if (seen >= static_cast<int>(st["least"].as_int(1)) && calm >= 0 && g.step_t - calm >= st["calm_s"].as_number(12)) { next_step("done"); return; }
