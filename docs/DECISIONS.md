@@ -1141,3 +1141,9 @@ right before the fight, which began 0.2 s after it, so `host_heroes_tick`, which
 last given away with F5 stays where it was put, unless there is no other. The look outside fights chooses the same way now. Nothing changes while both have a hero, and F5 during a fight still does what it says.
 **Limit**: a player who gives all heroes away on purpose gets one back at the next fight.
 **Test**: `tools/dev/hero-fight-test.ps1 -Stages late`, one launch, six turns, this very case. Log: `coop_hero_shared`. Not seen in the game yet.
+
+## D67 — A rest at an expedition flag counts for both (2027-01-01, in work)
+**Seen**: in the session on build 226 a rest healed the heroes and gave the healing item back on the PC of the player who rested. Only the item went to the other PC by itself; the health came along up to 39 s later with a hero's build.
+The mod knows nothing about a rest, and doesn't compare `TransientBattledEnemies`, so enemies that came back on one PC only would go unnoticed.
+**Decision**: a rest by either player heals all heroes and refills the healing items on both PCs, and beaten enemies come back on both alike.
+**Open**: the names of the game's functions behind it. `tools/dev/rest-test.ps1` finds them: one fight by itself, then a rest by hand. Runner steps `rest` (`native/testrunner/rest_watch.cpp`), only for this question: they go once it is answered.

@@ -1,6 +1,7 @@
 #include "runner.hpp"
 #include "hero_walk.hpp"
 #include "measure.hpp"
+#include "rest_watch.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -2608,6 +2609,8 @@ void run_explore_step(float dt)
         if (over) next_step("done");
     } else if (what == "measure") {   // the game's own numbers, see measure.hpp
         if (measure::step(st, first)) next_step("done");
+    } else if (what == "rest") {   // what a rest at an expedition flag does, see rest_watch.hpp
+        if (rest_watch::step(HookBus::get(), st, first, g.step_t)) next_step("done");
     } else if (what == "request_pilot") {
         explore::request_pilot();
         next_step("requested");
