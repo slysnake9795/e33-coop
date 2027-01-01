@@ -28,7 +28,7 @@ inline std::map<std::string, int> default_wards()
             {"chromatic", 2}, {"SM_Lancelier_Alpha", 1}, {"SM_Abbest_Alpha", 1}, {"SM_Portier_ALPHA", 1}, {"SM_Volester_ALPHA", 1},
             {"SM_Boss_Eveque_Earth_ALPHA", 1}, {"SM_Boss_Eveque_Fire_ALPHA", 1}, {"SM_Boss_Eveque_Ice_ALPHA", 1}, {"SM_Boss_Eveque_Lightning_ALPHA", 1},
             {"GO_Bruler_ALPHA", 1}, {"GO_Cruler_ALPHA", 1}, {"GO_Bourgeon_ALPHA", 1}, {"SC_CultistMage_ALPHA", 1}, {"YF_Glaise_ALPHA", 1}, {"YF_Jar_ALPHA", 1},
-            {"FB_Troubadour_Alpha", 2}, {"RE_OrphelinHammer_Alpha", 1}, {"RE_OrphelinSpoon_Alpha", 1}, {"RE_OrphelinNail_Alpha", 1},
+            {"FB_Troubadour_Alpha", 2}, {"MM_Pelerin_ALPHA", 2}, {"FB_Benisseur_Alpha", 2}, {"RE_OrphelinHammer_Alpha", 1}, {"RE_OrphelinSpoon_Alpha", 1}, {"RE_OrphelinNail_Alpha", 1},
             {"GO_Bourgeon", 1}, {"GO_Bourgeon_Quest", 1}, {"AS_PotatoBag_Boss_Quest", 1}, {"SC_Hexga", 2}, {"YF_Boss_Scavenger", 2}, {"YF_Glaise_Boss", 2},
             {"merchant", 1}};
 }
