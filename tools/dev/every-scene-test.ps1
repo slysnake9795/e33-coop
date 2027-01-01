@@ -2,6 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File every-scene-test.ps1 -Build "...\build-NN" -Tools "...\tools" [-Quick] [-Hours 9]
 # The game hosts, a stand-in (fakepeer.exe) is the other player. Each cutscene is started by its own game action, in its area (every-scene.json), not where the story
 # would start it. One that crashes or gets stuck is noted, the game is started again, and the next one follows. Parts:
+#   first   three of them, from early and late in the game. If none of the three comes through, it stops there
 #   skip    every cutscene, skipped by both after 8 s
 #   film    the finished films: the stand-in pauses them, and both skip out of that pause (a joining PC crashed there on 2026-12-31; here the game hosts). Build 201 or later
 #   story   the steps of the story that play cutscenes: they lead into other cutscenes, talks, fights and areas
@@ -15,7 +16,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [switch]$Quick,                                 # three cutscenes from early and late in the game: does it work at all?
     [double]$Hours = 9,
-    [string]$Parts = "skip,film,story,chain,whole",
+    [string]$Parts = "first,skip,film,story,chain,whole",
     [string]$Win64 = "",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -307,11 +308,18 @@ try {
     $all = Get-Content $List -Raw | ConvertFrom-Json
     $scenes = @($all.scenes); $story = @($all.story)
     foreach ($c in $story) { if (@($scenes | Where-Object { $_.name -eq $c.name }).Count) { $c.name = "story-" + $c.name } }   # the same name in both lists
-    if ($Quick) { $scenes = @($scenes | Where-Object { $_.name -in "MyFlower_P2", "EvequeIntro", "MeetingThePaintress" }); $story = @(); $Parts = "skip"
+    $three = @($scenes | Where-Object { $_.name -in "MyFlower_P2", "EvequeIntro", "MeetingThePaintress" })
+    if ($Quick) { $Parts = "first"
         Write-Host "Three cutscenes, about 5 minutes, hands off." }
     else { Write-Host "$($scenes.Count) cutscenes and $($story.Count) steps of the story, at most $Hours hours, hands off. Results so far are always in $batch\results.txt" }
     $do = $Parts.Split(",")
-    if ($do -contains "skip") { Write-Host "Every cutscene, skipped by both:"; Start-Part $scenes "skip"; if (-not $Quick) { Start-Triage $scenes "skip" }; Write-Verdict $scenes "skip" "Cutscenes, skipped" }
+    if ($do -contains "first" -and $three.Count) {
+        Write-Host "Three first, to see that it works at all:"; Start-Part $three "first"
+        $came = @($three | Where-Object { $r = Get-Result $_ "first"; $r -and $r.scenes.Count })
+        Note "The first three: $($came.Count) of $($three.Count) cutscenes started"
+        if (-not $came.Count) { $do = @(); Bad "none of the first three cutscenes started, so the test stops here" }
+    }
+    if ($do -contains "skip" -and -not $over) { Write-Host "Every cutscene, skipped by both:"; Start-Part $scenes "skip"; Start-Triage $scenes "skip"; Write-Verdict $scenes "skip" "Cutscenes, skipped" }
     if ($do -contains "film" -and -not $over) {
         $movies = @($scenes + $story | Where-Object { $_.name -in $filmCases })
         if ($movies.Count) { Write-Host "Finished films, paused by the other player and skipped by both:"; Start-Part $movies "film"; Start-Triage $movies "film"; Write-Verdict $movies "film" "Films, paused and then skipped" }
@@ -328,7 +336,7 @@ try {
         $long = @($scenes | Where-Object { $r = Get-Result $_ "skip"; $a = Get-Result $_ "skip-again"; (($r -and $r.result -eq "ok") -or ($a -and $a.result -eq "ok")) -and $_.name -notlike "*CREDIT*" })
         Write-Host "Watched to the end, for as long as there is time:"; Start-Part $long "whole"; if (-not $over) { Start-Triage $long "whole" }; Write-Verdict $long "whole" "Cutscenes, watched to the end (without the credits)"
     }
-    if ($Quick -and @($scenes | Where-Object { Test-Wrong $_ "skip" }).Count) { $good = $false }
+    if ($Quick -and @($three | Where-Object { Test-Wrong $_ "first" }).Count) { $good = $false }
 } catch {
     $good = $false
     Write-Host "BAD the script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"

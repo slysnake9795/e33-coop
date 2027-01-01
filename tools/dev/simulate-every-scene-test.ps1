@@ -31,6 +31,7 @@ for ($i = 0; $i -lt $sc.explore.Count -and -not $ended; $i++) {
     if ($st.do -ne "scenes") { E "tr_step_done" @{ step = $i; do = $st.do }; continue }
     switch -Wildcard ($n) {
         "Nothing" { }
+        "EvequeIntro" { if (-not $env:SIM_NONE) { Scene $n } }
         "Crashes" { E "tr_scene_on" @{ scene = $n }; $live = 3; $ended = $true }
         "Flaky" { if ($first) { E "tr_scene_on" @{ scene = $n }; $live = 3; $ended = $true } else { Scene $n } }
         "OnlyAlone" { Scene $n; if (-not $alone) { 1..70 | ForEach-Object { E "tr_scenes" @{ on = $false; stands_still = $true; waits = $false; level = "L" } }; $ended = $true } }
@@ -72,6 +73,12 @@ try {
     Check ($out -match "BAD only on the second try: Flaky: crash") "the one that came on the second try"
     Check ($out -match "needs its place in the story: Crashes" -and $out -match "needs its place in the story: Nothing") "those that don't work alone either"
     Check ($out -match "not tried: Lost3" -and $out -match "Last: ok") "an area that doesn't load is left out, and the last one still comes"
+    Test-Back
+    Save-List @((C "EvequeIntro"), (C "Good1")) @()
+    $out = Run-It @("-List", $list, "-Parts", "first,skip"); Write-Host $out
+    Check ($out.TrimEnd().EndsWith("True") -and $out -match "1 of 1 cutscenes started" -and $out -match "Cutscenes, skipped: 2 of 2") "goes on by itself after the first ones"
+    $env:SIM_NONE = "1"; $out = Run-It @("-List", $list); $env:SIM_NONE = ""; Write-Host $out
+    Check ($out.TrimEnd().EndsWith("False") -and $out -match "the test stops here" -and $out -notmatch "Every cutscene") "stops when none of the first ones starts"
     Test-Back
     # the PC goes off in the middle
     Save-List @(C "OnlyAlone") @()
