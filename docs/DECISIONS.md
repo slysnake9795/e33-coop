@@ -1198,5 +1198,7 @@ so that they still see the Ward that breaks. Shock that is there already goes on
 **Look** (approved by Dan): blue gems right of the plates, `ward_*.png` from `assets/plates/draw.js`; the light drains out as one wears down, it shatters, a dashed outline stays.
 **Normal enemies of Act 1** (2027-01-01, Dan: "we need plates and stuff for the rest of act one normal enemies. Wards as well"), one each and never back: Luster, Catapult and Ranger Sakapatate (`AS_PotatoBag_Mage`, `_Ranger`), the Cultists with two swords, with the greatsword, the flying one and the mage, Rocher,
 and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cruler, Robust Sakapatate, Mimes.
+**Seen in the game** (one PC, host's side): Évêque on build 237; Luster, both Cultists and the Lampmaster on build 245, with the plates of Cruler, the Cultists and the Lampmaster. A hit that the game's own shields swallow does no damage, so it neither wears a Ward
+nor gives frost or Shock. Small health bars, with their plates and Wards, show only while an enemy is aimed at or hit. At level 19 a Ward (1172) took about two skills of a level 20 Lune without pictos, at levels 3 and 8 one Electrify.
 **Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
 **Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.
