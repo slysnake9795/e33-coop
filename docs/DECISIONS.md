@@ -960,4 +960,7 @@ the damage that was left. Both at the end of Sciel's turn. The numbers are a sta
 **The card** from Overcharge and Shatter: the kind Sciel holds more of; as many of each, or none: Sun. In Twilight none, since the game seemed not to count cards given then (logs of 2026-12-30).
 **How** (`common/bleed.hpp`, `sync/bleed.cpp`): own counters like frost. Burn keeps every application as its own status; bleed does the same with its own list, because the game has no status of its own for it.
 The damage goes through the game's `ReceiveDamage` with multiplier 0 and a fixed number, as Burn's does, at the end of the enemy's turn, before the game looks who has died. Numbers in balance.txt (`bleed`, `bleeds`, `harvest`, `end_slice`, `twilight_plates`, `bleed off`).
-**Open**: never run in the game. Whether Twilight lasts long enough for a slash and then Harvest, which `DamageReason` the game has for Burn (in the log: `info`), and no icon at the health bar yet.
+**Shown**: `BLEED 4` in front of the enemy's health bar (`plates_ui.cpp`), below the frost mark when there are both.
+**Twilight's length** (logs of 2026-12-30): two of Sciel's own turns, so a slash and then Harvest fit. Cards given at the start of the second one ended it at once; another reason for no card in Twilight.
+What counts for bleed is the Twilight that the skill began in.
+**Open**: never run in the game. Which `DamageReason` the game has for Burn (in the log: `info`), and no icon at the health bar yet.

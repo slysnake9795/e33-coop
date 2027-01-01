@@ -25,6 +25,7 @@
 #include "../sync/armor.hpp"
 #include "../sync/coop.hpp"
 #include "../sync/explore.hpp"
+#include "../sync/bleed.hpp"
 #include "../sync/frost.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
@@ -71,8 +72,8 @@ struct Shown {
     bool seen = false;        // its place can be seen now
     Bar bar;
 };
-struct Frosty { UObject* enemy = nullptr; UObject* host = nullptr; std::string built; Vec at; Bar bar; };   // the mark of frost in front of a health bar
-struct Scene { uint64_t fight = 0; bool hud = false; std::map<int, Shown> by_spot; std::map<int, Frosty> frost; };   // hud: the game shows its displays
+struct Tag { UObject* enemy = nullptr; UObject* host = nullptr; std::string built; Vec at; Bar bar; };   // a mark (frost, bleed) in front of a health bar
+struct Scene { uint64_t fight = 0; bool hud = false; std::map<int, Shown> by_spot; std::map<int, Tag> frost, bleed; };   // hud: the game shows its displays
 Scene g;
 
 struct Card { bool open = false, closing = false, keys_up = false; double since = 0, ready_at = -1; uint64_t done_for = 0; };
@@ -373,30 +374,32 @@ void tick_enemy(const armor::Plated& v, UObject* screen, UObject* canvas, const 
     if (e.falling) fall(host, v.spot, e, unit);
 }
 
-// --- Frost --------------------------------------------------------------------------------------------
-// In front of the health bar: how much frost of how much, frozen, or how long it stays brittle. Needs plates to be on (the fight is known through them).
+// --- Frost and bleed --------------------------------------------------------------------------------------------
+// In front of the health bar: how much frost of how much, frozen, or how long it stays brittle; and the stacks of bleed, below that when there are both. Needs plates to be on (the fight is known through them).
 
 constexpr double kMarkW = 176, kMarkH = 38, kMarkGap = 12;
 
-std::string frost_prefix(int spot) { return "E33Coop_Frost" + std::to_string(spot) + "_"; }
+// What one enemy's mark says now. row: 1 goes below another one.
+struct Sign { UObject* enemy = nullptr; int spot = 0; bool boss = false; std::string words; Rgba line, back, ink; int row = 0; };
 
-void drop_mark(int spot, Frosty& m)
+std::string mark_prefix(const std::string& kind, int spot) { return "E33Coop_" + kind + std::to_string(spot) + "_"; }
+
+void drop_mark(const std::string& kind, int spot, Tag& m)
 {
-    if (ue::is_object(m.host)) remove_ours(m.host, frost_prefix(spot));
+    if (ue::is_object(m.host)) remove_ours(m.host, mark_prefix(kind, spot));
     m.host = nullptr;
     m.built.clear();
 }
 
-void tick_frost(UObject* screen, UObject* canvas, const Vec& size)
+void tick_marks(const std::string& kind, std::map<int, Tag>& tags, const std::vector<Sign>& signs, UObject* screen, UObject* canvas, const Vec& size)
 {
-    const auto marks = frost::marks();
-    for (auto it = g.frost.begin(); it != g.frost.end();) {
-        if (std::any_of(marks.begin(), marks.end(), [&](const frost::Mark& k) { return k.spot == it->first && k.enemy == it->second.enemy; })) { ++it; continue; }
-        drop_mark(it->first, it->second);
-        it = g.frost.erase(it);
+    for (auto it = tags.begin(); it != tags.end();) {
+        if (std::any_of(signs.begin(), signs.end(), [&](const Sign& k) { return k.spot == it->first && k.enemy == it->second.enemy; })) { ++it; continue; }
+        drop_mark(kind, it->first, it->second);
+        it = tags.erase(it);
     }
-    for (const frost::Mark& k : marks) {
-        Frosty& m = g.frost[k.spot];
+    for (const Sign& k : signs) {
+        Tag& m = tags[k.spot];
         m.enemy = k.enemy;
         const auto plates = g.by_spot.find(k.spot);   // the same bar as the plates', when it has any
         Bar& b = plates != g.by_spot.end() && plates->second.enemy == k.enemy ? plates->second.bar : m.bar;
@@ -408,24 +411,23 @@ void tick_frost(UObject* screen, UObject* canvas, const Vec& size)
         Vec at;
         double unit = 1;
         if (!place_of(v, screen, canvas, size, b, host, at, unit) || (host == canvas && !g.hud)) {
-            if (m.host == canvas) drop_mark(k.spot, m);   // in its own bar it hides along with that
+            if (m.host == canvas) drop_mark(kind, k.spot, m);   // in its own bar it hides along with that
             continue;
         }
-        const std::string want = k.frozen ? ui::text("frozen_mark") : k.after ? ui::text("brittle_mark", {std::to_string(k.after)}) : ui::text("frost_mark", {std::to_string(k.frost), std::to_string(k.needs)});
-        const double x = b.left.x - (kMarkGap + kMarkW) * unit, y = b.left.y - kMarkH / 2 * unit;
-        if (m.host && m.host != host) drop_mark(k.spot, m);
-        const auto there = ours(host, frost_prefix(k.spot));
+        const std::string& want = k.words;
+        const double x = b.left.x - (kMarkGap + kMarkW) * unit, y = b.left.y + (k.row * (kMarkH + 4) - kMarkH / 2) * unit;
+        if (m.host && m.host != host) drop_mark(kind, k.spot, m);
+        const auto there = ours(host, mark_prefix(kind, k.spot));
         if (want == m.built && !there.empty()) {
             if (std::abs(x - m.at.x) > 0.5 || std::abs(y - m.at.y) > 0.5) call_vec2(ue::get_object(there.front(), L"Slot"), L"SetPosition", L"InPosition", x, y);
             m.at = {x, y};
             continue;
         }
-        remove_ours(host, frost_prefix(k.spot));
+        remove_ours(host, mark_prefix(kind, k.spot));
         UObject* outer = tree_of(screen);
-        const Rgba ice = k.after ? col(0xe8b27a) : col(0x9fdcff);
-        UObject* rim = border(outer, ice, 2, HFill, VFill, (L"Frost" + std::to_wstring(k.spot)).c_str());
-        UObject* fill = border(outer, k.frozen ? col(0x1d5f86, 0.95f) : col(0x0c141a, 0.9f), 0, HCenter, VCenter);
-        UObject* words = text(outer, want, k.frozen ? kInk : ice, static_cast<float>(21 * unit), ue::get_object(ue::get_object(screen, L"WBP_HUD_BattleActionTooltip"), L"TitleText"));
+        UObject* rim = border(outer, k.line, 2, HFill, VFill, ue::from_utf8(kind + std::to_string(k.spot)).c_str());
+        UObject* fill = border(outer, k.back, 0, HCenter, VCenter);
+        UObject* words = text(outer, want, k.ink, static_cast<float>(21 * unit), ue::get_object(ue::get_object(screen, L"WBP_HUD_BattleActionTooltip"), L"TitleText"));
         if (!rim || !fill || !words) continue;
         add_child(fill, L"SetContent", words);
         add_child(rim, L"SetContent", fill);
@@ -434,8 +436,23 @@ void tick_frost(UObject* screen, UObject* canvas, const Vec& size)
         m.host = host;
         m.built = want;
         m.at = {x, y};
-        log().write("frost_ui", JsonObj().add("spot", k.spot).add("text", want).add("own_bar", host != canvas).add("x", x).add("y", y).add("unit", unit));
+        log().write(kind == "Frost" ? "frost_ui" : "bleed_ui", JsonObj().add("spot", k.spot).add("text", want).add("own_bar", host != canvas).add("x", x).add("y", y).add("unit", unit));
     }
+}
+
+void tick_signs(UObject* screen, UObject* canvas, const Vec& size)
+{
+    std::vector<Sign> signs;
+    for (const frost::Mark& k : frost::marks()) {
+        const Rgba ice = k.after ? col(0xe8b27a) : col(0x9fdcff);
+        signs.push_back({k.enemy, k.spot, k.boss, k.frozen ? ui::text("frozen_mark") : k.after ? ui::text("brittle_mark", {std::to_string(k.after)}) : ui::text("frost_mark", {std::to_string(k.frost), std::to_string(k.needs)}),
+                         ice, k.frozen ? col(0x1d5f86, 0.95f) : col(0x0c141a, 0.9f), k.frozen ? kInk : ice});
+    }
+    tick_marks("Frost", g.frost, signs, screen, canvas, size);
+    signs.clear();
+    for (const bleed::Mark& k : bleed::marks())
+        signs.push_back({k.enemy, k.spot, k.boss, ui::text("bleed_mark", {std::to_string(k.stacks)}), col(0xe0483e), col(0x1c0808, 0.9f), col(0xff8d80), g.frost.count(k.spot) ? 1 : 0});
+    tick_marks("Bleed", g.bleed, signs, screen, canvas, size);
 }
 
 // Something moves: a plate that falls, or plates that go along with an enemy in the battle screen's canvas.
@@ -577,7 +594,7 @@ void tick(double dt)
     if (g_card.open) tick_card(canvas);   // before anything that may be missing: the fight waits for it
     if (!canvas || !size_of(canvas, size)) return;
     g.hud = visible(ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits"));
-    tick_frost(screen, canvas, size);
+    tick_signs(screen, canvas, size);
     if (v.enemies.empty() && g.by_spot.empty()) return;
 
     for (auto it = g.by_spot.begin(); it != g.by_spot.end();) {   // dead: its own bar goes with it

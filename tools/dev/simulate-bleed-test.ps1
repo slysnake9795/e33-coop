@@ -1,5 +1,5 @@
 # Runs bleed-test.ps1 from start to end without the game, in GitHub Actions: a stand-in for Steam writes the files that the game would.
-# Checks: three launches with valid scenarios, a good run has no BAD line, four planted faults on the joining side are reported, and the turn that differs, the installed build comes back.
+# Checks: four launches with valid scenarios, a good run has no BAD line, four planted faults on the joining side are reported, and the turn that differs, the installed build comes back.
 $ErrorActionPreference = "Stop"
 $root = Join-Path $env:RUNNER_TEMP "sim"
 $win64 = Join-Path $root "game"; $build = Join-Path $root "build"; $saves = Join-Path $root "saves"; $tools = Join-Path $root "tools"
@@ -25,6 +25,7 @@ Add "hs_twilight" 3 '{"on":true,"bonus":1,"cards":4}'
 Add "armor_hit" 3 ('{"enemy":true,"by":"Sciel","plates":2,"broken":false,"pierced":false,"half":true,"mult":1,"times":' + $(if ($spoil) { "0.81" } else { "0.905" }) + '}')
 Add "armor_hit" 3 '{"enemy":true,"by":"Lune","plates":2,"broken":false,"pierced":false,"half":false,"mult":1,"times":0.81}'
 Add "bleed_hit" 3 '{"enemy":"SM_Portier","spot":0,"skill":"GrimPrediction","cards":4,"all":150,"lost":150,"new_stacks":4,"each":5,"stacks":4,"left":60}'
+Add "bleed_ui" 3 '{"spot":0,"text":"BLEED 4","own_bar":true}'
 Add "bleed_tick" 4 ('{"spot":0,"wanted":20,"lost":' + $(if ($spoil) { '10,"ok":false' } else { '20,"ok":true' }) + ',"stacks":4,"info":"reasons: x"}')
 Add "bleed_harvest" 5 '{"stacks":4,"heal":0.2,"fallen":1,"raised":1}'
 Add "bleed_heal" 5 '{"spot":0,"ok":true}'
@@ -41,10 +42,10 @@ function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) 
 try {
     foreach ($spoil in "", "1") {
         $env:SPOIL = $spoil; $work = Join-Path $root "work$spoil"
-        & (Join-Path $PSScriptRoot "bleed-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -NoWait -Work $work
+        & (Join-Path $PSScriptRoot "bleed-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -NoWait -Stages "first,host,client,play" -Work $work
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
-        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 3) "three fights"
+        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 4) "four fights"
         Check ($(if ($spoil) { $said.Count -eq 5 } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"

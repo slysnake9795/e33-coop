@@ -198,6 +198,7 @@ constexpr Entry kTexts[] = {
     {"skill_harvest_one", ", {0} : 1 allié relevé", ", {0}: revives 1"},
     {"skill_harvest_all", ", {0} : tous", ", {0}: all"},
     {"bleed_start", "{0} saigne ({1})", "{0} is bleeding ({1})"},
+    {"bleed_mark", "SAIGNE {0}", "BLEED {0}"},
     {"bleed_line", "{0} : {1} saignements, {2} par tour", "{0}: {1} bleed, {2} per turn"},
     {"bleed_burst", "Saignement libéré d'un coup, {0}", "End Slice rips it open: {0}"},
     {"bleed_drink", "Moisson : {0} saignements, équipe soignée de {1} %", "Harvest: {0} bleed used, team healed {1}%"},

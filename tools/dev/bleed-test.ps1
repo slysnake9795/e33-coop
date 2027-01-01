@@ -1,4 +1,5 @@
 # Sciel in Twilight: bleed stacks, Harvest and End Slice, half of the plates, and the card from Overcharge, see docs/DECISIONS.md D56. Spring Meadows at level 4 against a Portier (2 plates), a Lancelier and a Volester.
+#   first    by itself, one launch of about a dozen turns: does bleed land, show at the health bar and tick? One Portier, Sciel starts in Twilight and plays Twilight Slash twice. The other three only after this one:
 #   host     by itself: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. The test gives Sciel the cards. Twilight Slash leaves stacks, Harvest drinks them and
 #            raises Maelle, whom the test takes down before; later End Slice rips them open. Gustave breaks the Lancelier with Overcharge twice.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same bleed at every moment.
@@ -7,9 +8,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
-    [string]$Stages = "host,client,play",
+    [string]$Stages = "first",
     [int]$Seed = 1234,
-    [int]$MaxTurns = 60,
+    [int]$MaxTurns = 32,
     [int]$SettleSec = 8,
     [int]$PlaySec = 3000,
     [switch]$NoWait,           # don't wait for Enter before the fight by hand (simulate-bleed-test.ps1)
@@ -92,10 +93,17 @@ function New-Scenario($stage) {
     $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = 1140; $sc.hero_ap = 9
     $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.heal_enemies = $true; $sc.enemy_hp_x = 1; $sc.break_after = 99
     $sc.target_hero = "Frey"; $sc.defense_turns = $defPlan
-    $sc.actions = $acts; $sc.full_charge = @(1, 4)
-    # Cards given at the start of one of Sciel's turns: Twilight begins with the next one.
+    # Cards given at the start of one of Sciel's turns bring Twilight at once, for that turn and the next one. Cards given in the next one would end it.
     $four = @("Sun", "Sun", "Moon", "Moon")
-    $sc.prep = @{ Frey = @(@{ break = 1 }, @{}, @{}, @{ break = 1 }); Sciel = @(@{ cards = $four }, @{}, @{ down = "Maelle" }, @{ raise = $true; cards = $four }, @{}, @{}, @{ cards = $four }, @{}, @{}) }
+    if ($stage -eq "first") {
+        $sc.encounter = "SM_Portier*1"; $sc.heal_enemies = $false; $sc.enemy_hp_x = 5; $sc.action_delay_s = 2.5; $sc.max_turns = 20; $sc.done = @{ Sciel = 2 }
+        $sc.actions = @((Skill "Frey" "Combo1_Gustave"), (Skill "Lune" "Immolation"), (Skill "Maelle" "Percee"), (Skill "Sciel" "GrimPrediction"))
+        $sc.prep = @{ Sciel = @(, @{ cards = $four }) }
+        $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=6")
+        return $sc
+    }
+    $sc.encounter = "SM_Portier*1Lancelier*1"; $sc.actions = $acts; $sc.full_charge = @(1, 3); $sc.done = @{ Sciel = 4 }; $sc.done_extra = $(if ($stage -eq "host") { 3 } else { 0 })
+    $sc.prep = @{ Frey = @(@{ break = 1 }, @{}, @{ break = 1 }); Sciel = @(@{ cards = $four }, @{ down = "Maelle" }, @{ raise = $true; cards = $four }, @{}) }
     $sc.max_turns = $MaxTurns + $(if ($stage -eq "host") { 3 } else { 0 })   # the host goes further, so that the recording never ends first
     if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=6") }
     else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off", "-e33platescard=6") }
@@ -103,34 +111,35 @@ function New-Scenario($stage) {
 }
 $defPlan = @(@("fail"), @("parry"), @("fail", "dodge"))
 $over = Skill "Frey" "UnleashCharge"; $over.target = "enemy:1"
-$acts = @($over, (Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "Combo1_Gustave"), $over, (Skill "Frey" "Combo1_Gustave"), (Skill "Lune" "Immolation"), (Skill "Maelle" "Percee")) +
-        @("Foretelling2", "GrimPrediction", "Harvest", "Foretelling2", "GrimPrediction", "EndSlice", "Foretelling2", "GrimPrediction", "GrimPrediction" | ForEach-Object { Skill "Sciel" $_ })
+$acts = @($over, (Skill "Frey" "Combo1_Gustave"), $over, (Skill "Frey" "Combo1_Gustave"), (Skill "Lune" "Immolation"), (Skill "Maelle" "Percee")) +
+        @("GrimPrediction", "Harvest", "GrimPrediction", "EndSlice" | ForEach-Object { Skill "Sciel" $_ })
 
 # What the log says about bleed.
 function Show-Bleed($ev, $stage) {
-    $auto = $stage -ne "play"
+    $auto = $stage -ne "play"; $all = $stage -in "host", "client"   # all: everything must have happened
     $rules = @(& $ev '"ev":"balance_rules"'); Say ($rules.Count -and -not $rules[0].data.unreadable -and "$($rules[0].data.rules)" -match "bleed on") "bleed rules: $([regex]::Match("$($rules[0].data.rules)", 'bleed o.*?twilight_plates \S+?(?=;|$)').Value)"
     $tw = @(& $ev '"ev":"hs_twilight"'); $in = @($tw | Where-Object { $_.data.on })
     Say ($in.Count -or -not $auto) "Twilight: $(@($tw | ForEach-Object { "turn $($_.turn) $(if ($_.data.on) { "on, $($_.data.cards) cards" } else { 'off' })" }) -join ', ')"
     $hit = @(& $ev '"ev":"bleed_hit"')
     Say ($hit.Count -or -not $auto) "hits that left bleed: $($hit.Count)"
     foreach ($h in $hit) { Write-Host "      turn $($h.turn) $($h.data.skill) on $($h.data.enemy): $($h.data.cards) cards, took $([math]::Round($h.data.all)), $($h.data.new_stacks) new stacks of $($h.data.each) a turn, now $($h.data.stacks) with $([math]::Round($h.data.left)) left" }
+    $seen = @(& $ev '"ev":"bleed_ui"'); Say ($seen.Count -or -not $auto) "stacks shown at a health bar: $($seen.Count) times ($(@($seen | Select-Object -First 6 | ForEach-Object { $_.data.text }) -join ', '))"
     foreach ($k in @(@("bleed_tick", "bleed at the end of the enemy's turn"), @("bleed_burst", "End Slice ripped it open"))) {
         $x = @(& $ev "`"ev`":`"$($k[0])`""); $wrong = @($x | Where-Object { -not $_.data.ok })
-        Say (($x.Count -or -not $auto) -and -not $wrong) "$($k[1]): $($x.Count) times, $($wrong.Count) times not the wanted damage ($(@($x | Select-Object -First 8 | ForEach-Object { "turn $($_.turn) $([math]::Round($_.data.lost))/$($_.data.wanted)" }) -join ', '))"
+        Say (($x.Count -or -not $auto -or ($k[0] -eq "bleed_burst" -and -not $all)) -and -not $wrong) "$($k[1]): $($x.Count) times, $($wrong.Count) times not the wanted damage ($(@($x | Select-Object -First 8 | ForEach-Object { "turn $($_.turn) $([math]::Round($_.data.lost))/$($_.data.wanted)" }) -join ', '))"
         if ($x.Count) { Write-Host "      $($x[0].data.info)" }
     }
     $odd = @(& $ev '"ev":"bleed_(error|changed)"'); Say (-not $odd) "bleed damage that the game changed, or parts not found: $($odd.Count)"
     $har = @(& $ev '"ev":"bleed_harvest"'); $heal = @(& $ev '"ev":"bleed_heal"'); $up = @(& $ev '"ev":"bleed_raise"'); $rose = @(& $ev '"ev":"hs_mayhem_raised"')
-    Say (($har.Count -and $heal.Count -and -not @($heal | Where-Object { -not $_.data.ok }).Count) -or -not $auto) "Harvest used up bleed: $(@($har | ForEach-Object { "turn $($_.turn) $($_.data.stacks) stacks, healed $([math]::Round(100 * $_.data.heal))%, $($_.data.raised) of $($_.data.fallen) fallen raised" }) -join ', ')"
-    Say (($up.Count -or -not $auto) -and -not @($rose | Where-Object { -not $_.data.ok }).Count -and $rose.Count -ge $up.Count) "raised by Harvest: $($up.Count), standing a turn later: $(@($rose | Where-Object { $_.data.ok }).Count)"
+    Say (($har.Count -and $heal.Count -and -not @($heal | Where-Object { -not $_.data.ok }).Count) -or -not $all) "Harvest used up bleed: $(@($har | ForEach-Object { "turn $($_.turn) $($_.data.stacks) stacks, healed $([math]::Round(100 * $_.data.heal))%, $($_.data.raised) of $($_.data.fallen) fallen raised" }) -join ', ')"
+    Say (($up.Count -or -not $all) -and -not @($rose | Where-Object { -not $_.data.ok }).Count -and $rose.Count -ge $up.Count) "raised by Harvest: $($up.Count), standing a turn later: $(@($rose | Where-Object { $_.data.ok }).Count)"
     $own = @(& $ev '"ev":"armor_hit"' | Where-Object { $_.data.enemy -and $_.data.plates -gt 0 -and -not $_.data.broken -and -not $_.data.pierced }); $half = @($own | Where-Object { $_.data.half })
     # 9.5% for each plate, half of that for Sciel.
     $wrong = @($own | Where-Object { $_.data.mult -gt 0 -and [math]::Abs($_.data.times - (1 - 0.095 * $_.data.plates * $(if ($_.data.half) { 0.5 } else { 1 }))) -gt 0.001 })
     Say (($half.Count -or -not $auto) -and -not $wrong -and -not @($half | Where-Object { $_.data.by -ne "Sciel" }).Count) "hits on plates: $($own.Count), $($half.Count) of them Sciel's in Twilight with half of the plates, $($wrong.Count) with a wrong share"
     $gift = @(& $ev '"ev":"hs_break_gift"' | Where-Object { $_.data.hero -eq "Sciel" }); $none = @(& $ev '"ev":"hs_break_no_card"')
     $wrong = @($gift | Where-Object { -not $_.data.ok -or $_.data.want -ne $(if ($_.data.moon -gt $_.data.sun) { "Moon" } else { "Sun" }) })
-    Say ((($gift.Count + $none.Count) -or -not $auto) -and -not $wrong) "card from Overcharge: $(@($gift | ForEach-Object { "had $($_.data.sun) Sun $($_.data.moon) Moon, got $($_.data.want)" }) -join ', '), none because of Twilight: $($none.Count)"
+    Say ((($gift.Count + $none.Count) -or -not $all) -and -not $wrong) "card from Overcharge: $(@($gift | ForEach-Object { "had $($_.data.sun) Sun $($_.data.moon) Moon, got $($_.data.want)" }) -join ', '), none because of Twilight: $($none.Count)"
 }
 
 Stop-Peer

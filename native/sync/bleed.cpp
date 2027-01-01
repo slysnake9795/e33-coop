@@ -38,6 +38,7 @@ struct Fight {
     std::map<UObject*, Unit> units;   // by stats
     int actor = -1;                   // spot of Sciel while a skill of hers runs
     std::string skill;
+    int cards = 0;                    // of the Twilight that the skill began in: the card that a skill brings can end Twilight between two of its hits (logs of 2026-12-30)
 };
 Fight g;
 struct Hit { UObject* target = nullptr; double hp = 0; int cards = 0; };
@@ -70,6 +71,7 @@ std::string label(UObject* who)
 void forget_skill()
 {
     g.actor = -1;
+    g.cards = 0;
     g.skill.clear();
     g_hits.clear();
     for (auto& [stats, u] : g.units) { u.before = {}; u.lost = 0; u.hit = u.cash = false; }
@@ -166,6 +168,15 @@ int stacks_on(UObject* stats)
     return it == g.units.end() ? 0 : it->second.s.stacks();
 }
 
+std::vector<Mark> marks()
+{
+    std::vector<Mark> out;
+    if (!ready() || g.units.empty()) return out;
+    for (UObject* e : game::enemies())
+        if (e && !game::is_dead_fast(e)) if (const int n = stacks_on(game::stats(e)); n > 0) out.push_back({e, game::spot(e), ue::get_bool(game::stats(e), STR("IsBoss")), n});
+    return out;
+}
+
 std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
 {
     std::vector<std::pair<std::string, int64_t>> out;
@@ -201,7 +212,7 @@ void tick()
             if (it == g.units.end() || it->second.s.stacks() <= 0 || game::is_dead_fast(e)) continue;
             line += (line.empty() ? "" : "   ·   ") + ui::text("bleed_line", {label(e), std::to_string(it->second.s.stacks()), std::to_string(std::lround(it->second.s.next()))});
         }
-    ui::set_status_text("bleed", "bleed_line", line);
+    ui::set_status_text("_bleed", "bleed_line", line);
 }
 
 void init(HookBus& bus)
@@ -221,6 +232,7 @@ void init(HookBus& bus)
         UObject* cur = game::current_character();
         if (!cur || !game::is_player(cur) || game::hardcoded_name(cur) != "Sciel" || ue::get_int(game::battle_manager(), STR("SelectedAction")) != game::ActSkill) return;
         g.actor = game::spot(cur);
+        g.cards = hero_skills::own_twilight(cur);
         g.skill = ue::get_name_string(game::battle_manager(), STR("SelectedSecondaryAction"));
     });
     // The other places that listen to a turn's end (frost, plates) come first.
@@ -249,7 +261,7 @@ void init(HookBus& bus)
         UObject* who = ue::component_owner(ctx.Context);
         UObject* by = ue::component_owner(game::damage_source_character(builder));
         if (!who || game::is_player(who) || !by || !game::is_player(by) || game::spot(by) != g.actor || hero_skills::from_burn(ctx)) return;
-        const int cards = hero_skills::own_twilight(by);
+        const int cards = g.cards;
         if (cards > 0 && (drinks(g.skill) || rips(g.skill) || weight(balance::now().bleeds, g.skill) > 0)) g_hits.push_back({ctx.Context, ue::get_double(ctx.Context, STR("CurrentHP")), cards});
     });
     // Whatever the game makes of the number on the way, a bleed never takes more than it says.
