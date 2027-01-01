@@ -272,6 +272,7 @@ UObject* tutorial_card();
 bool press_space();
 std::string close_card_key(int attempt);   // presses a key that may close the open tutorial card, another one with each attempt; the key's name
 // Level sequences that are playing now, and where each one is, in seconds. Goes through all objects: only for a single look.
+constexpr double kNoTime = -1e9;   // a sequence can count from below 0 (the Expedition Festival: from about -9.5 s)
 std::map<UObject*, double> playing_sequences();
 std::string sequence_of(UObject* player);   // the file that a sequence player plays (full name)
 double sequence_start(UObject* player);      // the time that it counts from, in s

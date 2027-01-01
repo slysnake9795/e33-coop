@@ -177,7 +177,7 @@ void place_tick()
     const auto playing = game::playing_sequences();   // without those that are paused: they stay where they were
     if (!g_main) for (auto& [p, t] : playing) if (t >= 0 && t < 3.0 && (!g_main || t < g_main_t)) { g_main = p; g_main_t = t; }   // just begun
     // Not every cutscene counts from 0: Sophie's and the festival never had a place, so nobody waited for anybody in them (build 194, 198). By its file, then.
-    if (!g_main) for (auto& [p, t] : playing) if (t >= 0 && game::sequence_of(p).ends_with(sc.cine_key)) { g_main = p; g_main_from = std::max(0.0, game::sequence_start(p)); g_main_t = t - g_main_from; break; }
+    if (!g_main) for (auto& [p, t] : playing) if (t > game::kNoTime && game::sequence_of(p).ends_with(sc.cine_key)) { g_main = p; g_main_from = game::sequence_start(p); if (g_main_from <= game::kNoTime) g_main_from = t; g_main_t = t - g_main_from; break; }
     static double told = 0;
     if (told != s.began_at && !g_start.on() && (g_main || s.now - s.began_at > 3.0)) {
         told = s.began_at;
@@ -190,7 +190,7 @@ void place_tick()
         if (s.now - quiet_since < 15.0) tell(proto::ScenePos{s.me, false, 0, sc.cine_key});
         return;
     }
-    if (const auto it = playing.find(g_main); it != playing.end() && it->second >= 0) g_main_t = it->second - g_main_from;
+    if (const auto it = playing.find(g_main); it != playing.end() && it->second > game::kNoTime) g_main_t = it->second - g_main_from;
     const bool paused = ue::get_bool(ue::get_object(game::controller(), STR("BP_CinematicSystem")), STR("CinematicPaused"));
     static bool was_paused = false;
     if (paused != was_paused) { was_paused = paused; log().write("coop_scene_paused", JsonObj().add("on", paused).add("scene", sc.cine_key).add("at_s", g_main_t)); }

@@ -1848,9 +1848,9 @@ bool is_game_paused()
 static double frame_time(UObject* player, const wchar_t* fn)
 {
     ue::Call at(player, fn);
-    if (!at || at.param_size(STR("ReturnValue")) != 16 || !at.invoke()) return -1;
+    if (!at || at.param_size(STR("ReturnValue")) != 16 || !at.invoke()) return kNoTime;
     const auto* v = static_cast<const int32_t*>(at.param_ptr(STR("ReturnValue")));
-    return v && v[2] > 0 ? static_cast<double>(v[0]) * v[3] / v[2] : -1;
+    return v && v[2] > 0 ? static_cast<double>(v[0]) * v[3] / v[2] : kNoTime;
 }
 
 double sequence_start(UObject* player) { return frame_time(player, STR("GetStartTime")); }
