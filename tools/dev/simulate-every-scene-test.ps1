@@ -18,6 +18,7 @@ $peer = Get-Content (Join-Path $dir "stand-in.json") -Raw | ConvertFrom-Json
 if ($alone -eq [bool]$sc.wait_players) { throw "wait_players in $($sc.name)" }
 if ($chain -ne [bool]$peer.scene_along.ahead) { throw "ahead in $($sc.name)" }
 if ($chain -and -not $alone -and (@($peer.scene_along.list).Count -ne 3 -or $peer.scene_along.list[2] -ne "")) { throw "list in $($sc.name)" }
+if (($sc.name -like "everyscene_film*") -ne ($peer.scene_along.stop."/Game/Cinematics/Lumiere/Act01/TheGommage/MCS_TheGommageP2_PreRender.MCS_TheGommageP2_PreRender" -eq 2.9)) { throw "stop in $($sc.name)" }
 $l = New-Object Collections.ArrayList; $script:t = 1000.0
 function E($ev, $data, $turn = -1) { $script:t += 1; [void]$l.Add((@{ ts = $script:t; ev = $ev; turn = $turn; data = $data } | ConvertTo-Json -Compress -Depth 5)) }
 function Scene($n) { E "tr_scene_on" @{ scene = $n }; 1..3 | ForEach-Object { E "tr_scenes" @{ on = $true; stands_still = $false; waits = $false; level = "L" } }; E "tr_scene_off" @{ scene = $n } }
@@ -58,10 +59,10 @@ function Test-Back {
     Check (-not (Get-ItemProperty $later).E33TestPutBack) "nothing is left for the next sign-in"
 }
 try {
-    Save-List @((C "Good1"), (C "Good2"), (C "Two" "B"), (C "Good3" "B")) @((C "Fight" "B" "story"), (C "Nothing" "B" "story"))
+    Save-List @((C "Good1"), (C "TheGommage_P2"), (C "Two" "B"), (C "Good3" "B")) @((C "Fight" "B" "story"), (C "Nothing" "B" "story"))
     $out = Run-It @("-List", $list); Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD") "a good night ends with True"
-    Check ($out -match "Cutscenes, skipped: 4 of 4" -and $out -match "Steps of the story: 1 of 2" -and $out -match "the next one, she is there first: 1 of 1" -and $out -match "watched to the end \(without the credits\): 4 of 4") "all four parts ran"
+    Check ($out -match "Cutscenes, skipped: 4 of 4" -and $out -match "Films, paused and then skipped: 1 of 1" -and $out -match "Steps of the story: 1 of 2" -and $out -match "the next one, she is there first: 1 of 1" -and $out -match "watched to the end \(without the credits\): 4 of 4") "all five parts ran"
     Test-Back
     Save-List @((C "Good1"), (C "Crashes"), (C "Flaky"), (C "OnlyAlone"), (C "Waits" "B"), (C "Nothing" "B"), (C "Lost1" "NoSuchArea"), (C "Lost2" "NoSuchArea"), (C "Lost3" "NoSuchArea"), (C "Last" "B")) @()
     $out = Run-It @("-List", $list, "-Parts", "skip"); Write-Host $out

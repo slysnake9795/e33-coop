@@ -3,6 +3,7 @@
 # The game hosts, a stand-in (fakepeer.exe) is the other player. Each cutscene is started by its own game action, in its area (every-scene.json), not where the story
 # would start it. One that crashes or gets stuck is noted, the game is started again, and the next one follows. Parts:
 #   skip    every cutscene, skipped by both after 8 s
+#   film    the finished films: the stand-in pauses them, and both skip out of that pause (a joining PC crashed there on 2026-12-31; here the game hosts). Build 201 or later
 #   story   the steps of the story that play cutscenes: they lead into other cutscenes, talks, fights and areas
 #   chain   those that led from one cutscene to the next, with the stand-in in the next one first (the black picture of 2026-12-31, D60)
 #   whole   every cutscene that worked, watched to its end, for as long as there is time
@@ -14,7 +15,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [switch]$Quick,                                 # three cutscenes from early and late in the game: does it work at all?
     [double]$Hours = 9,
-    [string]$Parts = "skip,story,chain,whole",
+    [string]$Parts = "skip,film,story,chain,whole",
     [string]$Win64 = "",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -97,6 +98,8 @@ function Get-End($x) {
 }
 $events = 'tr_step|tr_step_done|tr_soft_timeout|tr_game_action|tr_scene_on|tr_scene_off|tr_scenes|tr_result|coop_barrier_release|coop_cinematic_trigger|coop_scene_wait'
 $crashes = 0
+$films = "Act01/TheGommage/MCS_TheGommageP2_PreRender", "Act01/TheDeparture/MCS_TheDeparture_V2_Prerender", "Act03/EndingIfMaelleWins/MCS_EndingIfMaelleWins_P2_PreRender", "Act03/EndingIfVersoWins/MCS_EndingIfVersoWins_P2_PreRender"
+$filmCases = "TheGommage_P2", "TheDeparture", "story-TheDeparture", "EndingIfMaelleWins_P2", "EndingIfVersoWins_P2"
 # One launch of the game for these cases, one after the other. Each gets its result; $went is how many have one, since a crash or a stuck one ends the launch.
 function Start-Launch($cases, $mode, $list) {
     $script:launches++
@@ -119,6 +122,7 @@ function Start-Launch($cases, $mode, $list) {
     if (-not $alone) { $sc.wait_players = 1 }
     $scenario = Join-Path $dir "scenario.json"; Save-Json $scenario $sc
     $along = [ordered]@{ list = @($list | Where-Object { $null -ne $_ }); ahead = [bool]$list }; if ($skips) { $along.skip_s = 6 }
+    if ($mode -like "film*") { $along.skip_s = 5; $along.stop = @{}; foreach ($f in $films) { $along.stop["/Game/Cinematics/Lumiere/$f.$(($f -split '/')[-1])"] = 2.9 } }
     $standIn = Join-Path $dir "stand-in.json"
     Save-Json $standIn ([ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true; actions = @(@{ type = "attack" })
         talk_along = @{ line_s = 0.3; question_s = 1 }; scene_along = $along })
@@ -302,6 +306,10 @@ try {
     else { Write-Host "$($scenes.Count) cutscenes and $($story.Count) steps of the story, at most $Hours hours, hands off. Results so far are always in $batch\results.txt" }
     $do = $Parts.Split(",")
     if ($do -contains "skip") { Write-Host "Every cutscene, skipped by both:"; Start-Part $scenes "skip"; if (-not $Quick) { Start-Triage $scenes "skip" }; Write-Verdict $scenes "skip" "Cutscenes, skipped" }
+    if ($do -contains "film" -and -not $over) {
+        $movies = @($scenes + $story | Where-Object { $_.name -in $filmCases })
+        if ($movies.Count) { Write-Host "Finished films, paused by the other player and skipped by both:"; Start-Part $movies "film"; Start-Triage $movies "film"; Write-Verdict $movies "film" "Films, paused and then skipped" }
+    }
     if ($do -contains "story" -and -not $over) { Write-Host "The story's own steps:"; Start-Part $story "story"; Start-Triage $story "story"; Write-Verdict $story "story" "Steps of the story" }
     if ($do -contains "chain" -and -not $over) {
         $chained = @($scenes + $story | Where-Object { $c = $_; $r = Get-Result $c $(if ($c.kind -eq "story") { "story" } else { "skip" }); $r -and $r.result -eq "ok" -and @($r.scenes).Count -gt 1 })
