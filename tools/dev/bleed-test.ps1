@@ -1,5 +1,7 @@
 # Sciel in Twilight: bleed stacks, Harvest and End Slice, half of the plates, and the card from Overcharge, see docs/DECISIONS.md D56. Spring Meadows at level 4 against a Portier (2 plates), a Lancelier and a Volester.
 #   first    by itself, a handful of turns, one launch: only Sciel against a Portier, in Twilight from the start, Twilight Slash every turn. Does bleed land, show at the health bar and tick? The other three only after this one:
+#   card     by itself, one launch: Gustave and Sciel against a Portier. Twilight ends with Harvest, then Overcharge breaks the Portier before Sciel's next skill: the card must wait for that
+#            skill, which still gives its own card, and then Twilight must come again.
 #   host     by itself, against one Portier: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Gustave breaks the Portier with Overcharge, which gives Sciel a card.
 #            Sciel's turns: Twilight Slash without Twilight; with cards from the test, Twilight Slash leaves stacks; End Slice rips them open. Gustave breaks the Portier again, right after
 #            Twilight: that card has to wait for Sciel's next skill. Then a Sun card from the test brings a second Twilight and new stacks. (Harvest: proven in build 184.)
@@ -85,6 +87,7 @@ function New-Scenario($stage) {
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{}
     }
     if ($stage -eq "first") { $sc.party = @("Sciel"); $sc.encounter = "SM_Portier*1" }
+    if ($stage -eq "card") { $sc.party = @("Frey", "Sciel"); $sc.encounter = "SM_Portier*1" }
     foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Sciel" "Harvest"), (Asset "Sciel" "EndSlice"))
     if ($stage -eq "play") {
@@ -101,6 +104,14 @@ function New-Scenario($stage) {
         $sc.target_hero = "Sciel"; $sc.heal_enemies = $false; $sc.enemy_hp_x = 5; $sc.action_delay_s = 3; $sc.done = @{ Sciel = 4 }; $sc.max_turns = 14
         $sc.actions = @(1..4 | ForEach-Object { Skill "Sciel" "GrimPrediction" })
         $sc.prep = @{ Sciel = @(, @{ cards = $four }) }
+        $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
+        return $sc
+    }
+    if ($stage -eq "card") {
+        # Gustave breaks it on every turn of his (without Charges that costs no plate), so that one of them falls between Twilight's end and Sciel's next skill, whoever is faster.
+        $sc.target_hero = "Sciel"; $sc.enemy_hp_x = 5; $sc.done = @{ Sciel = 6 }; $sc.max_turns = 24
+        $sc.actions = @(1..8 | ForEach-Object { Skill "Frey" "UnleashCharge" }) + @("GrimPrediction", "GrimPrediction", "Harvest", "GrimPrediction", "GrimPrediction", "GrimPrediction" | ForEach-Object { Skill "Sciel" $_ })
+        $sc.prep = @{ Frey = @(1..8 | ForEach-Object { @{ break = 0 } }); Sciel = @(@{}, @{ cards = $four }, @{}, @{}, @{ cards = @("Sun") }, @{}) }
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
         return $sc
     }
@@ -142,10 +153,36 @@ function Show-Bleed($ev, $stage) {
     $wrong = @($gift | Where-Object { -not $_.data.ok -or $_.data.want -ne $(if ($_.data.moon -gt $_.data.sun) { "Moon" } else { "Sun" }) })
     Say ((($gift.Count + $none.Count) -or -not $all) -and -not $wrong) "card from Overcharge: $(@($gift | ForEach-Object { "had $($_.data.sun) Sun $($_.data.moon) Moon, got $($_.data.want)" }) -join ', '), none because of Twilight: $($none.Count)"
     $owed = @(& $ev '"ev":"hs_card_owed"'); $later = @($gift | Where-Object { $owed.Count -and $_.turn -gt $owed[0].turn })
-    Say (($owed.Count -and $later.Count) -or -not $all) "card that waited for Sciel's next skill after Twilight: kept back on turn $(@($owed | ForEach-Object { $_.turn }) -join ', '), given on turn $(@($later | ForEach-Object { $_.turn }) -join ', ')"
+    Say (-not $owed.Count -or $later.Count) "card that waited for Sciel's next skill after Twilight: kept back on turn $(@($owed | ForEach-Object { $_.turn }) -join ', '), given on turn $(@($later | ForEach-Object { $_.turn }) -join ', ')"
     Say ($in.Count -ge 2 -or -not $all) "Twilight came back after that: $($in.Count) times in all"
-    $ways = @(& $ev '"ev":"bleed_(tick|burst)"' | ForEach-Object { "turn $($_.turn) way $($_.data.way)" }); $miss = @(& $ev '"ev":"bleed_changed"' | ForEach-Object { "way $($_.data.way) made $($_.data.game) of $($_.data.wanted)" })
-    Write-Host "      number in the air: $($ways -join ', '); $($miss -join ', ')"
+}
+
+# The card that waits: each turn in a line, then the answers.
+function Show-Card($ev) {
+    $all = @(& $ev '"ev":"(tr_turn|hs_twilight|hs_card_owed|hs_break_no_card|hs_break_gift|hs_omen|bleed_[a-z_]+)"')
+    foreach ($e in $all) {
+        $d = $e.data
+        $line = switch ($e.ev) {
+            "tr_turn" { "turn $($e.turn): $($d.actor)" }
+            "hs_twilight" { "   Twilight $(if ($d.on) { "with $($d.cards) cards" } else { 'over' })" }
+            "hs_omen" { "   $($d.skill): Sun $(if ($d.sun_given) { 'given' } else { 'no' }), Moon $(if ($d.moon_given) { 'given' } else { 'no' })" }
+            "hs_break_no_card" { "   Overcharge: no card, Twilight" }
+            "hs_card_owed" { "   Overcharge: the card waits" }
+            "hs_break_gift" { if ($d.hero -eq "Sciel") { "   Sciel got a $($d.want): $($d.sun_after) Sun, $($d.moon_after) Moon" } }
+            "bleed_hit" { "   $($d.new_stacks) new stacks" }
+            "bleed_tick" { "   bleed took $([math]::Round($d.lost)) of $($d.wanted)" }
+        }
+        if ($line) { Write-Host "      $line" }
+    }
+    $owed = @($all | Where-Object { $_.ev -eq "hs_card_owed" })
+    Say ($owed.Count) "a card had to wait: $($owed.Count) times"
+    if (-not $owed.Count) { return }
+    $t = $owed[0].turn
+    $skill = @($all | Where-Object { $_.ev -eq "hs_omen" -and $_.turn -gt $t })
+    Say ($skill.Count -and ($skill[0].data.sun_given -or $skill[0].data.moon_given)) "Sciel's next skill gave its own card"
+    Say (@($all | Where-Object { $_.ev -eq "hs_break_gift" -and $_.data.hero -eq "Sciel" -and $_.data.ok -and $skill.Count -and $_.turn -eq $skill[0].turn }).Count) "the waiting card came after that skill"
+    Say (@($all | Where-Object { $_.ev -eq "hs_twilight" -and $_.data.on -and $_.turn -gt $t }).Count) "Twilight came again"
+    $odd = @($all | Where-Object { $_.ev -in "bleed_error", "bleed_changed" -or ($_.ev -eq "bleed_tick" -and -not $_.data.ok) }); Say (-not $odd) "bleed with a wrong number: $($odd.Count)"
 }
 
 # The short first fight: each turn in a line, then the answers.
@@ -219,7 +256,7 @@ try {
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
-            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } elseif ($stage -eq "first") { 2 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
+            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } elseif ($stage -in "first", "card") { 2 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
         Start-Sleep $SettleSec
@@ -234,6 +271,7 @@ try {
         if (-not $log) { Write-Host "   BAD no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
         if ($stage -eq "first") { Show-First $ev; continue }
+        if ($stage -eq "card") { Show-Card $ev; continue }
         Show-Bleed $ev $stage
         if ($stage -eq "play") { continue }
         $fight[$stage] = @{}

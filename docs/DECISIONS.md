@@ -970,8 +970,10 @@ What counts for bleed is the Twilight that the skill began in.
 **Seen** (build 177, one PC, host's side, Portier): Twilight Slash took 195, left 4 stacks of 6.5 a turn, `BLEED 4` stood at the health bar, the enemy lost 26 at the end of each of its three turns, half plates counted. The number that the game
 showed in the air was wrong, 129: 26 and Sciel's attack of 103, most likely since `BypassModifiers` also skips the multiplier 0. 
 Build 184 (both sides, 23 turns alike, no correction): Overcharge's card, Harvest (6 stacks: 30% healed, Maelle raised), Twilight over two turns. Without `BypassModifiers` and with both multipliers at 0 the game made 0 of
-the whole bleed, and the enemy lost nothing. Now the health is set to the bleed itself in `ReduceHP`, whatever the game makes of it, and the number in the air is tried in three ways, one after the other (`bleed_changed`); once a test shows the right one, the others go.
-**Open**: that number, End Slice, the waiting card, and no icon at the health bar yet.
+the whole bleed, and the enemy lost nothing. Now the health is set to the bleed itself in `ReduceHP`, whatever the game makes of it (`bleed_changed` tells when that differs).
+Build 186 (both sides, 19 turns alike, no correction): with `BypassModifiers`, the attack at 0 and the multiplier at 1 the game's own number is the bleed (47 of 47); End Slice dealt 187, double the 93.6 that were left, at once; a second Twilight came.
+End Slice was followed by another turn of Sciel's both times, so the card didn't have to wait there.
+**Open**: the waiting card (`bleed-test.ps1 -Stages card`), and no icon at the health bar yet.
 
 ## D57 — Talks that go into a fight: one player turns the pages (2026-12-31, Dan: "there are plenty of fights that start from talking")
 

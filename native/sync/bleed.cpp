@@ -45,11 +45,6 @@ struct Hit { UObject* target = nullptr; double hp = 0; int cards = 0; };
 std::vector<Hit> g_hits;
 UObject* g_paying = nullptr;          // stats of the enemy that bleeds right now
 double g_pays = 0;
-// How the game is told that only the fixed number counts. The health is right either way (ReduceHP below); this is about the number that the game shows in the air.
-// Seen: BypassModifiers with the multiplier at 0 added one plain hit of Sciel's (build 177); the multiplier and the attack at 0 without it made 0 of everything (build 184).
-// When the game makes another number of it, the next bleed takes the next way. Once a test has shown the right one, the others go.
-enum Way { BypassNoAttack, NullifyBase, NoAttack, Ways };
-int g_way = BypassNoAttack;
 
 uint32_t turn() { return coop::s.battle.turn; }
 
@@ -95,12 +90,11 @@ void take(UObject* stats, UObject* enemy, int amount, const char* event, int sta
     std::string info;
     g_paying = stats;
     g_pays = amount;
-    const int way = g_way;
     const bool called = game::fixed_damage(stats, sciel(), amount, info);
     g_paying = nullptr;
     const double lost = before - ue::get_double(stats, STR("CurrentHP"));
     log().write(event, JsonObj().add("enemy", game::hardcoded_name(enemy)).add("spot", game::spot(enemy)).add("wanted", amount).add("lost", lost).add("hp_before", before).add("stacks", stacks)
-                           .add("way", way).add("dead", game::is_dead_fast(enemy)).add("ok", called && std::abs(lost - std::min<double>(amount, before)) <= 1).add("info", info), turn());
+                           .add("dead", game::is_dead_fast(enemy)).add("ok", called && std::abs(lost - std::min<double>(amount, before)) <= 1).add("info", info), turn());
 }
 
 void harvest(int stacks)
@@ -261,12 +255,10 @@ void init(HookBus& bus)
             for (const wchar_t* name : {STR("IgnoreMarkedRemoval"), STR("IgnoreShields")})
                 if (!ue::set_bool(builder, name, true)) log().write("bleed_error", JsonObj().add("what", "no " + ue::to_utf8(name)), turn());
             if (!ue::set_double(builder, STR("INPUT_BreakBarMultiplier"), 0)) log().write("bleed_error", JsonObj().add("what", "no INPUT_BreakBarMultiplier"), turn());
+            // These three together make the game's own number, also the one in the air, the bleed alone (build 186). With the multiplier at 0 it was a hit of Sciel's more (177), or nothing at all (184).
             if (!ue::set_double(builder, STR("FinalDamageMultiplier"), 1)) log().write("bleed_error", JsonObj().add("what", "no FinalDamageMultiplier"), turn());
-            if (g_way == NullifyBase) {
-                ue::Call none(builder, STR("NullifyBaseDamage"));
-                if (!none || !none.invoke()) log().write("bleed_error", JsonObj().add("what", "no NullifyBaseDamage"), turn());
-            } else if (!ue::set_double(builder, STR("AttackPowerMultiplier"), 0)) log().write("bleed_error", JsonObj().add("what", "no AttackPowerMultiplier"), turn());
-            if (g_way == BypassNoAttack && !ue::set_bool(builder, STR("BypassModifiers"), true)) log().write("bleed_error", JsonObj().add("what", "no BypassModifiers"), turn());
+            if (!ue::set_double(builder, STR("AttackPowerMultiplier"), 0)) log().write("bleed_error", JsonObj().add("what", "no AttackPowerMultiplier"), turn());
+            if (!ue::set_bool(builder, STR("BypassModifiers"), true)) log().write("bleed_error", JsonObj().add("what", "no BypassModifiers"), turn());
             return;
         }
         if (g.skill.empty() || !on() || g.skill.empty() || countering()) return;
@@ -283,8 +275,7 @@ void init(HookBus& bus)
         auto* amount = static_cast<double*>(ue::param_address(ctx, f, STR("Amount"), &size));
         if (!amount || size != sizeof(double) || !std::isfinite(*amount)) return;
         if (std::abs(*amount - g_pays) > 0.5) {
-            log().write("bleed_changed", JsonObj().add("wanted", g_pays).add("game", *amount).add("way", g_way), turn());
-            g_way = (g_way + 1) % Ways;
+            log().write("bleed_changed", JsonObj().add("wanted", g_pays).add("game", *amount), turn());
         }
         *amount = g_pays;
     });
