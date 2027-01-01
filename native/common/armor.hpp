@@ -101,6 +101,10 @@ inline Breaks breaks(const Breakers& all, const std::string& what)
 inline std::map<std::string, int> default_plates()
 {
     return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3},
+            // Act 1's other normal enemies (Dan, 2027-01-01: "the rest of act one normal enemies"): the heavy ones, at least 1.5 times an ordinary enemy's health and at most 1.1 times its
+            // speed, and from Stone Wave Cliffs on one plate for two light ones. All others have none and get Wards (ward.hpp). Other colors (_Alternative...) go by usual_name.
+            {"GO_Bruler", 1}, {"GO_Cruler", 2}, {"AS_PotatoBag_Tank", 2}, {"SC_CultistDualSword", 1}, {"SC_CultistHeavy", 3}, {"SC_CultistMage", 2},
+            {"YF_Chevaliere_B", 1}, {"YF_Chevaliere_C", 3}, {"YF_Jar", 2}, {"YF_Glaise", 3},
             {"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4},
             // Act 1's Chromatics by kind (see below), the slow Bruler one more, and those from later areas that stand in Act 1: the Troubadour in Flying Waters, the Orphelins in Yellow
             // Harvest (three in one fight), and two on the continent by Gestral Village and Stone Wave Cliffs, the Pelerin and the Benisseur (the guides don't say from which act on).
