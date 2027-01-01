@@ -19,10 +19,18 @@ struct Numbers {
     bool operator==(const Numbers&) const = default;
 };
 
-// Act 1's story bosses (Dan, 2027-01-01). Found like plates (armor::plates_for): also under a boss's other names in the story, and by "boss" and "normal".
+// Act 1's story bosses (Dan, 2027-01-01). Found like plates (armor::plates_for): also under a boss's other names in the story, by kind ("chromatic", "merchant"), and by "boss" and "normal".
+// The Curator, the Chromatics, the merchants and the optional bosses are Claude's numbers: by speed, two at most, one for slow ones and in the meadows. A merchant is no boss for the game: its Ward doesn't come back.
 inline std::map<std::string, int> default_wards()
 {
-    return {{"SM_Boss_Eveque", 1}, {"GO_Goblu", 2}, {"AS_PotatoBag_Boss", 2}, {"EN_Francois", 1}, {"SC_LampMaster", 3}};
+    return {{"SM_Boss_Eveque", 1}, {"GO_Goblu", 2}, {"AS_PotatoBag_Boss", 2}, {"EN_Francois", 1}, {"SC_LampMaster", 3},
+            {"GO_Curator_JumpTutorial", 1}, {"GO_Curator_JumpTutorial_NoTuto", 1},
+            {"chromatic", 2}, {"SM_Lancelier_Alpha", 1}, {"SM_Abbest_Alpha", 1}, {"SM_Portier_ALPHA", 1}, {"SM_Volester_ALPHA", 1},
+            {"SM_Boss_Eveque_Earth_ALPHA", 1}, {"SM_Boss_Eveque_Fire_ALPHA", 1}, {"SM_Boss_Eveque_Ice_ALPHA", 1}, {"SM_Boss_Eveque_Lightning_ALPHA", 1},
+            {"GO_Bruler_ALPHA", 1}, {"GO_Cruler_ALPHA", 1}, {"GO_Bourgeon_ALPHA", 1}, {"SC_CultistMage_ALPHA", 1}, {"YF_Glaise_ALPHA", 1}, {"YF_Jar_ALPHA", 1},
+            {"FB_Troubadour_Alpha", 2}, {"RE_OrphelinHammer_Alpha", 1}, {"RE_OrphelinSpoon_Alpha", 1}, {"RE_OrphelinNail_Alpha", 1},
+            {"GO_Bourgeon", 1}, {"GO_Bourgeon_Quest", 1}, {"AS_PotatoBag_Boss_Quest", 1}, {"SC_Hexga", 2}, {"YF_Boss_Scavenger", 2}, {"YF_Glaise_Boss", 2},
+            {"merchant", 1}};
 }
 
 // Health of an ordinary enemy by level, from the game's own table (DT_EnemyArchetype_Regular_Hard), at most 3 percent off up to level 99.

@@ -241,7 +241,9 @@ static void test_balance()
         CHECK(!from_host(text(parse("wards off", defaults()))).wards_on && !from_host("boss 1 1 1").wards_on);
         auto count = [](const char* who) { return e33::armor::plates_for(default_wards(), who, true); };
         CHECK(count("SM_Boss_Eveque") == 1 && count("SM_Boss_Eveque_ShieldTutorial") == 1 && count("GO_Goblu") == 2 && count("AS_PotatoBag_Boss") == 2 && count("EN_Francois") == 1 && count("SM_Portier") == 0);
-        for (const auto& [who, c] : default_wards()) CHECK(c > 0 && defaults().plates.count(who));   // the same names as the plates', so that a wrong one shows
+        CHECK(count("GO_Luster_Alpha") == 2 && count("GO_Goblu_ALPHA") == 2 && count("GO_Bruler_ALPHA") == 1 && count("SM_Lancelier_Alpha") == 1 && count("SC_Hexga") == 2 && count("GO_Curator_JumpTutorial") == 1);
+        CHECK(count("Merchant_GoblusLair") == 1 && count("Merchant_YellowForest") == 1 && count("Merchant_GestralVillage3_Minions") == 0 && count("YF_Chevaliere_A_Alpha") == 0 && count("SM_Lancelier") == 0);
+        for (const auto& [who, c] : default_wards()) CHECK(c > 0 && e33::armor::plates_for(defaults().plates, who, true) > 0);   // all of them have plates too: a wrong name shows
         CHECK(strength(n, 3) == 81 && strength(n, 8) == 273 && strength(n, 12) == 507 && strength(n, 16) == 845 && strength(n, 0) == 0 && strength(n, 19) > 1140 && strength(n, 19) < 1215);
         State s{3, 3, 0};
         CHECK(wear(s, 100, 60) == 0 && s.left == 3 && s.worn == 60 && look(s, 100) == 2);
