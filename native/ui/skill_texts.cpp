@@ -180,6 +180,7 @@ std::string skill_ours(const Entry& e, std::string game)
     if (balance::skills_planned() && !only_bleed(e)) game = coop_ours(e, std::move(game));
     const std::string_view key = e.key;
     if (balance::shock_planned() && balance::skills_planned() && (key == "skill_thunderfall" || key == "skill_electrify")) {
+        if (key == "skill_electrify") skill_text::replace(game, ui::text("skill_electrify_from"), ui::text("skill_electrify_to"));   // or the new line falls out of the box
         while (!game.empty() && (game.back() == '\n' || game.back() == '\r' || game.back() == ' ')) game.pop_back();
         game += "\n" + ui::text("skill_conductive", {std::to_string(static_cast<int>(balance::planned().shock_numbers.long_turns))});
     }

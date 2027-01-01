@@ -165,8 +165,6 @@ Fight g;
 std::vector<int> g_before;          // stains before the game takes the ones a skill spends
 std::vector<std::string> g_sure_crits;   // test only: hero skills whose hits are all critical
 std::wstring g_damages_class;       // path of BP_BattleDamages_C
-std::wstring g_take_param;          // the game's name for the skill, in the function that spends Stains
-bool g_spending = false;            // the mod itself has the game spend a Stain
 
 bool on()
 {
@@ -411,6 +409,7 @@ void more_crit(UObject* damages, UObject* attacker, double points, const char* e
 
 void before_crit_roll(UObject* damages)
 {
+    if (fixed_hit::paying()) return;   // what jumps from a shocked one can't be critical and uses nothing up
     pictos::before_crit_roll(damages);
     if (!on()) return;
     const bool sure = std::find(g_sure_crits.begin(), g_sure_crits.end(), g.skill) != g_sure_crits.end() && g.sure < 3 && g.adding < 2;   // a critical hit of these skills brings one more hit: never without end
@@ -1319,50 +1318,29 @@ void sciel_turn_end()
 
 // ---- Conductive Shock
 
-// The game has no function known to us that spends one Stain of a kind. So it is asked for what Earth Rising costs: one Lightning Stain, a Light one if there is none. Only at the end of
-// the turn, since it may remember what the last skill spent. If that didn't do it, the Stain is taken out of the queue by hand.
+// The game has no function known to us that spends one Stain of a kind: TryConsumeOverchargeStainsFromSkill wants the running skill itself. So it is taken out of the queue, and the
+// screen follows by itself (first fight, build 210). At the end of the turn, so that the skill's own effect never sees it.
 void spend_second_stain(UObject* hero)
 {
     if (!g.second_stain) return;
     const int want = std::exchange(g.second_stain, 0);
     UObject* c = component(hero, "StainHolder");
+    auto* ap = c ? CastField<FArrayProperty>(ue::prop(c, STR("StainQueue"))) : nullptr;
+    if (!ap || ap->GetInner()->GetSize() != 1) return;
     const auto before = stains(hero);
-    if (!c) return;
-    std::string how = "nothing to take";
-    auto taken = [&] { return spent(before, stains(hero)); };
-    UObject* skill = nullptr;
-    std::vector<UObject*> all;
-    ue::find_all_of(STR("BP_DataAsset_Skill_C"), all);
-    for (UObject* s : all) if (s && ue::to_utf8(s->GetName()) == "DA_Skill_Lune_EarthQuake") skill = s;
-    if (skill && !g_take_param.empty()) {
-        g_spending = true;
-        {
-            game::ModCall mod;
-            ue::Call take(c, STR("TryConsumeOverchargeStainsFromSkill"));
-            if (take) take.set_object(g_take_param.c_str(), skill).invoke();
-        }
-        g_spending = false;
-        how = "by the game";
-    }
-    if (taken().empty() && (std::count(before.begin(), before.end(), want) || std::count(before.begin(), before.end(), static_cast<int>(Light)))) {
-        const int kind = std::count(before.begin(), before.end(), want) ? want : static_cast<int>(Light);
-        auto* ap = CastField<FArrayProperty>(ue::prop(c, STR("StainQueue")));
-        if (ap && ap->GetInner()->GetSize() == 1) {
-            auto* arr = ap->ContainerPtrToValuePtr<FScriptArray>(c);
-            auto* data = static_cast<uint8_t*>(arr->GetData());
-            const int n = arr->Num();
-            int at = 0;
-            while (at < n && data[at] != kind) ++at;
-            if (at < n) {
-                std::memmove(data + at, data + at + 1, static_cast<size_t>(n - at - 1));
-                reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(arr) + sizeof(void*))[0] = n - 1;   // the number of entries comes right after the pointer
-                how = "by hand";
-            }
-        }
+    auto* arr = ap->ContainerPtrToValuePtr<FScriptArray>(c);
+    auto* data = static_cast<uint8_t*>(arr->GetData());
+    const int n = arr->Num();
+    auto at = [&](int kind) { return static_cast<int>(std::find(data, data + n, static_cast<uint8_t>(kind)) - data); };
+    int i = at(want);
+    if (i == n) i = at(Light);
+    if (i < n) {
+        std::memmove(data + i, data + i + 1, static_cast<size_t>(n - i - 1));
+        *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(arr) + sizeof(void*)) = n - 1;   // the number of entries comes right after the pointer
     }
     const auto after = stains(hero), used = spent(before, after);
-    log().write("hs_second_stain", JsonObj().add("want", want).add("how", how).add("before", text(before)).add("after", text(after)).add("spent", text(used)).add("param", ue::to_utf8(g_take_param))
-                                       .add("ok", before.empty() || (used.size() == 1 && (used[0] == Lightning || used[0] == Light))), turn());
+    log().write("hs_second_stain", JsonObj().add("want", want).add("before", text(before)).add("after", text(after)).add("spent", text(used))
+                                       .add("ok", used.size() == 1 && (used[0] == Lightning || used[0] == Light)), turn());
 }
 
 // ----
@@ -1545,20 +1523,8 @@ void tick()
             const std::wstring path = class_path(c), take = path + L":TryConsumeOverchargeStainsFromSkill";
             if (path.empty()) continue;
             if (!hooked.insert(path).second) { bus.recheck(take); continue; }
-            bus.pre(take, [](HookCtx& ctx, UFunction* f) {
-                if (!on() || g_spending) return;
-                g_before = stains(ue::component_owner(ctx.Context));
-                if (!g_take_param.empty() || !f) return;
-                std::string params;
-                for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::IncludeDeprecated)) {
-                    if (!p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm)) continue;
-                    UObject* o = CastField<FObjectProperty>(p) ? ue::read_param_object(ctx, f, p->GetName().c_str()) : nullptr;
-                    params += ue::to_utf8(p->GetName()) + "=" + game::char_class(o) + " ";
-                    if (o && g_take_param.empty() && game::char_class(o) == "BP_DataAsset_Skill_C") g_take_param = p->GetName();
-                }
-                log().write("hs_take_params", JsonObj().add("params", params), turn());
-            });
-            bus.post(take, [](HookCtx& ctx, UFunction*) { if (on() && !g_spending) stains_spent(ue::component_owner(ctx.Context)); });
+            bus.pre(take, [](HookCtx& ctx, UFunction*) { if (on()) g_before = stains(ue::component_owner(ctx.Context)); });
+            bus.post(take, [](HookCtx& ctx, UFunction*) { if (on()) stains_spent(ue::component_owner(ctx.Context)); });
         } else if (UObject* k = component(h, "UniqueMechanic_Foretell")) {
             const std::wstring path = class_path(k);
             if (path.empty()) continue;
