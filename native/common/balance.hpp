@@ -8,6 +8,9 @@
 // "broken 20 25": while it is broken, percent more physical damage, and percent of its health that one attack can take (0: no limit).
 // "break_plates 1": plates that go when the enemy is broken. "breakers off": only that takes plates off, no skill of the list.
 // "hero_armor off": heroes without armor, Defense against every hit as in the game; plates stay.
+// "frost 5 1 3 70": percent of the usual speed that one frost takes, frost of an ice hit, percent of health for one more, most of what freezes that one hit can give in percent.
+// "freeze 50 1 75 50": frozen at this percent of its own speed, turns missed, percent less physical and more fire damage. "after_freeze 3 25 25": turns, slower, more physical and earth damage.
+// "thaw any on": an ally's fire skill thaws (any, next, off), and a fire skill of the other side that hits (on, off). "frost off": none of that.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
 
@@ -20,6 +23,7 @@
 #include <vector>
 
 #include "armor.hpp"
+#include "frost.hpp"
 #include "lineups.hpp"
 
 namespace e33::balance {
@@ -42,11 +46,13 @@ struct Rules {
     bool breaker_list = false;                  // off: only a Break takes plates off
     int break_plates = 0;                       // plates that go when the enemy is broken (its yellow bar), whoever does it
     std::set<std::string> piercing;             // skills that go past the plates and the limit per attack, but only with what they are built around (see armor::Breaks)
+    bool frost_on = false;                      // frost and freezing (sync/frost.cpp)
+    frost::Numbers frost_numbers;
 };
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -71,6 +77,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.size() == 2 && w[0] == "skills" && (w[1] == "on" || w[1] == "off")) { base.skills = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "duo" && (w[1] == "on" || w[1] == "off")) { base.duo = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "armor" && (w[1] == "on" || w[1] == "off")) { base.armor_on = w[1] == "on"; continue; }
+        if (w.size() == 2 && w[0] == "frost" && (w[1] == "on" || w[1] == "off")) { base.frost_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "hero_armor" && (w[1] == "on" || w[1] == "off")) { base.hero_armor = w[1] == "on"; continue; }
         if (w.size() == 3 && w[0] == "pierce" && w[1].size() <= 60 && (w[2] == "on" || w[2] == "off")) {
             if (w[2] == "on") base.piercing.insert(hero_skills::skill_name(w[1])); else base.piercing.erase(hero_skills::skill_name(w[1]));
@@ -84,6 +91,22 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             out = x;
             return true;
         };
+        if (w[0] == "frost" || w[0] == "freeze" || w[0] == "after_freeze" || w[0] == "thaw") {
+            double v[4]{};
+            auto& n = base.frost_numbers;
+            auto all = [&](std::initializer_list<double> most) {
+                if (w.size() != most.size() + 1) return false;
+                size_t i = 0;
+                for (double m : most) { if (!number(i + 1, m, v[i])) return false; ++i; }
+                return true;
+            };
+            if (w[0] == "frost" && all({100, 100, 100, 100})) { n.step = v[0]; n.per_hit = std::floor(v[1]); n.share = v[2]; n.most = v[3]; }
+            else if (w[0] == "freeze" && all({100, 10, 100, 900})) { n.at = v[0]; n.turns = std::floor(v[1]); n.physical = v[2]; n.fire = v[3]; }
+            else if (w[0] == "after_freeze" && all({20, 90, 900})) { n.after_turns = std::floor(v[0]); n.after_slow = v[1]; n.brittle = v[2]; }
+            else if (w[0] == "thaw" && w.size() == 3 && (w[1] == "any" || w[1] == "next" || w[1] == "off") && (w[2] == "on" || w[2] == "off")) { n.by_ally = w[1] != "off"; n.only_next = w[1] == "next"; n.by_hit = w[2] == "on"; }
+            else if (bad) bad->push_back(line.substr(0, 100));
+            continue;
+        }
         if (w[0] == "plates" || w[0] == "plate" || w[0] == "picto_armor" || w[0] == "breaker" || w[0] == "break_plates" || w[0] == "broken") {
             double a = 0, b = 0, c = 0;
             auto& n = base.armor_numbers;
@@ -139,6 +162,10 @@ inline std::string text(const Rules& r)
     out += std::string(r.breaker_list ? ";breakers on" : ";breakers off") + ";break_plates " + std::to_string(r.break_plates) + ";broken " + num(a.broken_bonus) + " " + num(a.broken_limit);
     for (const auto& [n, c] : r.breakers) out += ";breaker " + n + " " + std::to_string(c.plates) + " " + std::to_string(c.more);
     for (const auto& n : r.piercing) out += ";pierce " + n + " on";
+    const auto& f = r.frost_numbers;
+    out += r.frost_on ? ";frost on" : ";frost off";
+    out += ";frost " + num(f.step) + " " + num(f.per_hit) + " " + num(f.share) + " " + num(f.most) + ";freeze " + num(f.at) + " " + num(f.turns) + " " + num(f.physical) + " " + num(f.fire);
+    out += ";after_freeze " + num(f.after_turns) + " " + num(f.after_slow) + " " + num(f.brittle) + ";thaw " + (!f.by_ally ? "off" : f.only_next ? "next" : "any") + (f.by_hit ? " on" : " off");
     for (const auto& [enc, e] : r.extra_by_encounter) out += ";extra " + enc + " " + e;
     return out;
 }

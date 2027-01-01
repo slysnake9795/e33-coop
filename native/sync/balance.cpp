@@ -38,6 +38,7 @@ std::string g_table;
 std::vector<std::string> g_extra;   // still to be put in the arena in this fight
 bool g_four = false;     // four heroes: stronger enemies
 bool g_mixed = false;    // this fight has extra enemies
+int g_level = 0;         // level that this fight's first enemy got its stats for, 0: not known
 size_t g_left = 0;       // regular enemies still to come
 bool g_filling = false;  // the game is placing the fight's own enemies
 bool g_moved_summon = false;   // the enemy being called in got another place
@@ -216,6 +217,17 @@ constexpr const char* kTemplate =
     "# hero_armor off\r\n"
     "# No plates, no armor and nothing extra on a broken enemy, all as in the game:\r\n"
     "# armor off\r\n"
+    "# Frost: percent of an enemy's usual speed that each frost takes, frost of an ice hit, one more for this many percent of the health it takes, and the most\r\n"
+    "# that one hit can give, in percent of what freezes that target:\r\n"
+    "# frost = 5, 1, 3, 70\r\n"
+    "# Frozen at this many percent of its own speed, turns it misses, percent less physical damage, percent more fire damage from the skill that thaws it:\r\n"
+    "# freeze = 50, 1, 75, 50\r\n"
+    "# After a freeze that nobody thawed: turns, percent slower, percent more physical and earth damage. No frost during those turns:\r\n"
+    "# after_freeze = 3, 25, 25\r\n"
+    "# Whose fire skills thaw: an ally's (any, next = only from the place beside, off), and the other side's when they hit (on, off):\r\n"
+    "# thaw = any, on\r\n"
+    "# No frost, ice as in the game:\r\n"
+    "# frost off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 
@@ -251,6 +263,7 @@ void load()
 const std::string& mine() { return g_text; }
 bool duo_on() { return g_mine.on && g_mine.duo; }
 const Rules& now() { return g_now; }
+int fight_level() { return g_level; }
 bool skills_on() { return g_now.on && g_now.skills; }
 bool skills_planned() { return game::in_battle() ? skills_on() : g_mine.on && g_mine.skills; }
 
@@ -270,6 +283,7 @@ void init(HookBus& bus)
         }
         const std::string rules = text(g_now);
         g_four = heroes == 4;
+        g_level = 0;
         log().write("balance_fight", JsonObj().add("heroes", static_cast<int64_t>(heroes)).add("on", g_now.on && g_four).add("from", from).add("rules", rules));
         choose_extra(ctx.Context);
         g_filling = true;
@@ -300,7 +314,9 @@ void init(HookBus& bus)
         const std::string k = kind(g_table, g_enemy);
         const Change* c = g_four ? find(g_now, k, g_enemy, g_mixed) : nullptr;
         JsonObj o;
-        o.add("enemy", g_enemy).add("table", g_table).add("kind", k).add("changed", c != nullptr);
+        const int level = static_cast<int>(ue::read_param_int(ctx, f, STR("EncounterLevel")).value_or(0));
+        if (g_level == 0 && level > 0 && level < 1000) g_level = level;
+        o.add("enemy", g_enemy).add("level", level).add("table", g_table).add("kind", k).add("changed", c != nullptr);
         FProperty* p = nullptr;
         auto* map = static_cast<FScriptMap*>(ue::out_param_address(ctx, f, STR("Stats"), &p));
         auto* mp = CastField<FMapProperty>(p);

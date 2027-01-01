@@ -13,6 +13,7 @@ add_library(${TARGET} SHARED
     ../sync/coop.cpp
     ../sync/coop_draws.cpp
     ../sync/armor.cpp
+    ../sync/frost.cpp
     ../sync/duel.cpp
     ../sync/coop_turns.cpp
     ../sync/coop_defense.cpp

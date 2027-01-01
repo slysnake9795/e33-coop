@@ -30,6 +30,7 @@
 #include "../sync/coopsave.hpp"
 #include "../sync/explore.hpp"
 #include "../sync/four.hpp"
+#include "../sync/frost.hpp"
 #include "../sync/hero_skills.hpp"
 #include "../sync/mount.hpp"
 #include "../ui/options.hpp"
@@ -148,7 +149,7 @@ struct Scenario {
     // What each of a hero's own turns begins with, for skills that need something to be there first: {"Maelle": [{…}, {…}]}, one entry per turn, no
     // counterattacks. "clear": ["Foretell"] off all enemies; "statuses": [{"unit": "E0" | "E*" | "H1" | "H*", "buff": "Burn", "stacks": 3, "turns": 3,
     // "source": "H0"}]; "stance": 3 and "parries": 10 for Maelle; "cards": ["Sun", "Moon"] for Sciel; "hp": {"Lune": 30} % of the health;
-    // "down": "Sciel"; "raise": true: the fallen rise first; "break": 0: that enemy's bar is full, and it may break in spite of break_after;
+    // "freeze": ["E1", "H0"]: as much frost as it takes to freeze them; "down": "Sciel"; "raise": true: the fallen rise first; "break": 0: that enemy's bar is full, and it may break in spite of break_after;
     // "kill": 1: that enemy has 1 HP left and isn't healed. "then": what counts on every enemy turn until that hero's next turn: {"target": "Lune",
     // "defend": {"Maelle": ["parry", "fail"], "all": ["dodge"]} (one word per enemy turn), "stance": 1, "hp": {…}, "shields": {"Maelle": 0},
     // "ap": 5 for all heroes}. "ap": 9: only the hero whose turn it is. Beside the heroes, "start": the same for the enemy turns before any "then".
@@ -1144,6 +1145,11 @@ void apply_prep(UObject* actor, bool counter)
 {
     if (!g.sc.prep.is_object() || counter) return;
     game::ModCall mod;
+    for (UObject* u : game::enemies()) {   // which statuses stay, turn by turn
+        std::string all;
+        for (const auto& b : game::buffs(game::stats(u))) if (!game::is_helper_buff(b)) all += (all.empty() ? "" : " ") + b.cls + ":" + std::to_string(b.stacks) + ":" + std::to_string(b.turns);
+        log().write("tr_buffs", JsonObj().add("enemy", game::hardcoded_name(u)).add("spot", game::spot(u)).add("buffs", all).add("skips", ue::get_int(game::stats(u), STR("TurnSkipRefCount"), -1)), g.turn);
+    }
     if (!game::is_player(actor)) {
         if (!g.then.is_object() && g.sc.prep["start"].is_object()) g.then = g.sc.prep["start"];
         ++g.then_turns;
@@ -1184,6 +1190,7 @@ void apply_prep(UObject* actor, bool counter)
             }
     }
     for (size_t i = 0; i < e["statuses"].size(); ++i) prep_status(e["statuses"][i]);
+    for (size_t i = 0; i < e["freeze"].size(); ++i) frost::test_freeze(unit_by_key(e["freeze"][i].as_string("")));
     if (e["stance"].is_number()) prep_stance(static_cast<int>(e["stance"].as_int()));
     if (e["parries"].is_number()) hero_skills::test_set_parries(static_cast<int>(e["parries"].as_int()));
     for (size_t i = 0; i < e["cards"].size(); ++i) {
@@ -1550,7 +1557,8 @@ void subscribe()
         if (game::is_player(ch) && !counter && coop::controls_spot(game::spot(ch))) {
             ++g.player_turns;
             g.pending_actor = ch;
-            if (!g.sc.manual) g.pending_action_at = g.t + g.sc.action_delay_s;
+            if (frost::turn_missed()) ++g.action_index[game::hardcoded_name(ch)];   // the action goes with the turn, as in fakepeer
+            else if (!g.sc.manual) g.pending_action_at = g.t + g.sc.action_delay_s;
             g.planned_turn = g.turn;
         }
     });
@@ -2696,6 +2704,7 @@ void tick(float dt)
         if (g.pending_action_at >= 0 && g.t >= g.pending_action_at) {
             g.pending_action_at = -1;
             if (game::current_character() != g.pending_actor) { log().write("tr_action_skipped", JsonObj().add("why", "actor changed"), g.turn); break; }
+            if (frost::turn_missed()) { log().write("tr_action_skipped", JsonObj().add("why", "frozen"), g.turn); break; }
             if (coop::action_forced(game::spot(g.pending_actor))) { log().write("tr_action_skipped", JsonObj().add("why", "forced by the host (turn timer)"), g.turn); break; }
             play_turn(g.pending_actor);
         }

@@ -1,5 +1,6 @@
 // Combat côté client : lancement du combat de l'hôte, rejeu de la visée libre et des actions des autres joueurs.
 #include "coop_internal.hpp"
+#include "frost.hpp"
 #include "../common/duel.hpp"
 
 namespace e33::coop {
@@ -191,7 +192,7 @@ bool replay_free_aim(const std::pair<uint32_t, int>& key, UObject* hero)
 void run_remote_action()
 {
     auto& b = s.battle;
-    if (!b.active || b.ending) return;
+    if (!b.active || b.ending || frost::turn_missed()) return;
     UObject* cur = game::current_character();
     if (!cur || !game::is_player(cur)) return;
     const int spot = game::spot(cur);

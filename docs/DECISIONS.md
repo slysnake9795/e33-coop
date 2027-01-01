@@ -935,6 +935,21 @@ fight, real ones too, the log says when scenery stood between the camera and the
 **Seen** (build 165, one PC with a stand-in, both sides): 1 and 2 work, 15 turns alike, no correction. `SM_EvequeLuneScript*1` with Gustave alone ran 26 turns without Lune.
 **Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet. 3 has not run.
 
+## D55 — Frost and freezing (2026-12-31, Dan's design)
+
+**Frost**: an ice hit gives 1, and 1 more for every 3% of the target's maximum health it takes (after plates, armor and the limit per attack). Each frost takes the same
+amount of speed from everyone: 5% of an ordinary enemy's speed at the fight's level. At half of its own speed the target is frozen, so a faster one needs more (level 3:
+Portier 9, Lancelier 13, Évêque 18). Only the speed lost to frost counts, not the game's own Slow: with 70% one Ice Lance, which brings a Slow along, would freeze a Portier by itself (Claude's choice, Dan told). Frost stays until the freeze, the thaw or the end of the fight.
+**Frozen**: misses one own turn, 75% less physical damage. A fire skill thaws it: one of the other side that hits it (50% more fire damage for that whole skill), or an ally's,
+whoever that is meant for. Burn, counterattacks and basic attacks don't.
+**Not thawed**: it comes out by itself, then for three own turns 25% slower, no frost, and 25% more physical and earth damage. On a broken enemy that multiplies with the Break: 1.8 for physical.
+**Added to Dan's rules**: one hit gives at most 70% of the frost that freezes its target (Dan agreed, 2026-12-31; 40% before hid how much the damage counts), so that nobody freezes from a single hit.
+**How** (`common/frost.hpp`, `sync/frost.cpp`): own counters; the lowered speed is written where the game keeps it (it works it out anew when its own statuses change), the missed turn
+is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
+**Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
+Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
+**Open**: the 70% limit and Slow not counting haven't run in the game; two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
+
 ## D57 — Talks that go into a fight: one player turns the pages (2026-12-31, Dan: "there are plenty of fights that start from talking")
 
 **Seen** (build 165, two PCs, the duel with Maelle, both logs): the watching host's game froze in turn 1. The mod closed the third tutorial card with `DeactivateWidget`, which takes

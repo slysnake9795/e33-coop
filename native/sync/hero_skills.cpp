@@ -53,6 +53,7 @@
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
 #include "armor.hpp"
+#include "frost.hpp"
 #include "balance.hpp"
 #include "coop_internal.hpp"
 
@@ -1375,6 +1376,7 @@ std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
 {
     auto out = skill_fields(character);
     for (auto& f : armor::shared_fields(character)) out.push_back(std::move(f));
+    for (auto& f : frost::shared_fields(character)) out.push_back(std::move(f));
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -1383,6 +1385,7 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
 {
     if (!character) return;
     armor::set_shared(character, wanted);
+    frost::set_shared(character, wanted);
     if (g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) { g = {}; g.id = coop::s.battle.id; }
     auto value = [&](const char* name) { for (const auto& [n, v] : wanted) if (n == name) return static_cast<int>(v); return 0; };
     const int spot = game::spot(character);
