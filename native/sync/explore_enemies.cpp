@@ -165,6 +165,7 @@ void scan()
         auto [it, fresh] = known.try_emplace(id);
         Enemy& e = it->second;
         if (!fresh && e.kept.is(o)) continue;
+        if (!fresh && e.kept.get()) { ++passed_over; continue; }   // two of the same name in one place: the first one counts
         if (fresh) {
             e.name = name;
             e.claim = hold::Claim(s.now);

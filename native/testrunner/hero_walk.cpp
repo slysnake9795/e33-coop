@@ -126,7 +126,7 @@ void sample(const char* what)
                                .add("looks_like", looks_like(me)).raw("followers", list + "]"));
 }
 
-void aim(const P3& from, const P3& to)
+void look_at(const P3& from, const P3& to)
 {
     ue::Call c(game::controller(), STR("SetControlRotation"));
     if (!c || c.param_size(STR("NewRotation")) != 24) return;
@@ -318,13 +318,6 @@ bool fight(const json::Value& st, bool first, double t, std::string& err)
     return false;
 }
 
-void aim(const P3& from, const P3& to)
-{
-    ue::Call c(game::controller(), STR("SetControlRotation"));
-    const double r[3] = {-12, std::atan2(to[1] - from[1], to[0] - from[0]) * 180 / kPi, 0};   // pitch, yaw, roll
-    if (c && c.param_size(STR("NewRotation")) == sizeof r) c.set_raw(STR("NewRotation"), r).invoke();
-}
-
 // Enemies that another player's game runs (D73). The hero is put near the closest enemy and looks at it. The stand-in takes that enemy and walks it in circles; it is
 // written down where it is seen here. Once it is given back, the hero walks up to it: it has to be awake again and a fight has to come of it.
 bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& err)
@@ -366,7 +359,7 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
                 log().write("fl_enemy_after", JsonObj().add("s", t - back_at).add("x", std::round(at[0])).add("y", std::round(at[1])).add("off", std::round(flat(p, at))).add("chases", ue::get_bool(e, STR("IsChasingPlayer"))).add("ai", ue::get_int(e, STR("CurrentAiState"), -1)));
         }
     }
-    aim(p, at);
+    look_at(p, at);
     if (back_at >= 0 && t - back_at > 3) {
         const double d = std::max(1.0, flat(p, at));
         game::move_pawn(me, (at[0] - p[0]) / d, (at[1] - p[1]) / d, 1.0);
