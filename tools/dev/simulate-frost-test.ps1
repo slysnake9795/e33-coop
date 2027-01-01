@@ -24,6 +24,7 @@ foreach ($t in 1..3) { Add "tr_buffs" $t '{"enemy":"SM_Portier","spot":0,"buffs"
 Add "frost_unit" 1 '{"who":"SM_Portier","spot":0,"enemy":true,"base":177,"now":177,"level":4,"step":11.5,"needs":8}'
 foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A"}' }
 $u = '"who":"SM_Portier","spot":0,"enemy":true,"frost":3,"frozen":0,"after":0,"game":133'
+Add "frost_ui" 2 "{`"spot`":0,`"text`":`"FROST 3/9`",`"own_bar`":true}"
 foreach ($t in 2, 4) { Add "frost_gain" $t ("{$u,`"speed`":" + $(if ($spoil) { 133 } else { 98 }) + ',"got":3,"lost":60,"max_hp":696}') }
 foreach ($t in 4, 6) { Add "frost_frozen" $t "{$u,`"speed`":87}" }
 Add "frost_test" 6 "{$u,`"speed`":87}"

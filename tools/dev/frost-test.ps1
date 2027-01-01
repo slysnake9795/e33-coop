@@ -121,6 +121,7 @@ function Show-Frost($ev, $stage) {
     foreach ($u in @(& $ev '"ev":"frost_unit"')) { $d = $u.data; Say ($d.base -gt 0 -and $d.level -gt 0 -and $d.step -gt 0) "$($d.who): own speed $([math]::Round($d.base)), now $([math]::Round($d.now)), level $($d.level), $([math]::Round($d.step, 1)) per frost, freezes at $($d.needs)" }
     $gain = @(& $ev '"ev":"frost_gain"')
     Say ($gain.Count -or -not $auto) "ice hits that gave frost: $($gain.Count) ($(@($gain | Select-Object -First 8 | ForEach-Object { "$($_.data.who) +$($_.data.got) for $([math]::Round(100 * $_.data.lost / $_.data.max_hp, 1))% health" }) -join ', '))"
+    $seen = @(& $ev '"ev":"frost_ui"'); Say ($seen.Count -or -not $auto) "frost shown at a health bar: $($seen.Count) times ($(@($seen | Select-Object -First 4 | ForEach-Object { $_.data.text }) -join ', '))"
     $slow = @($gain | Where-Object { $_.data.speed -ge $_.data.game })
     Say (-not $slow) "frost that didn't lower the speed: $($slow.Count)"
     $ice = @(& $ev '"ev":"frost_frozen"'); $given = @(& $ev '"ev":"frost_test"')
