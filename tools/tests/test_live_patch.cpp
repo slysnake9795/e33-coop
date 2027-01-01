@@ -56,7 +56,7 @@ int main(int argc, char** argv)
     });
     while (calls < 100000) Sleep(1);
 
-    long long writes = 0, busy = 0;
+    long long writes = 0, busy = 0, waits = 0;
     {
         e33::OtherThreads others;
         const auto t0 = std::chrono::steady_clock::now();
@@ -64,11 +64,13 @@ int main(int argc, char** argv)
             const uint8_t* to = writes % 2 ? code : hooked;
             if (unsafe) std::memcpy(g_fn, to, kHead);
             else if (!others.copy(reinterpret_cast<uint64_t>(g_fn), to, kHead)) ++busy;
-            if (++writes % 1000 == 0 && unsafe) { std::printf("%lld writes\n", writes); std::fflush(stdout); }
+            if (++writes % 100000 == 0 && unsafe) { std::printf("%lld writes\n", writes); std::fflush(stdout); }
         }
+        waits = others.waits();
     }
     stop = true;
     for (auto& t : threads) t.join();
-    std::printf("%s: %lld writes, %lld calls, %lld wrong results, %lld written with a thread inside\n", unsafe ? "unsafe" : "paused", writes, calls.load(), wrong.load(), busy);
-    return wrong || busy || writes < 1000 ? 1 : 0;
+    std::printf("%s: %lld writes, %lld calls, %lld wrong results, waited %lld times for a thread inside, %lld written with one inside\n", unsafe ? "unsafe" : "paused", writes, calls.load(), wrong.load(), waits, busy);
+    // Without a single wait the test has shown nothing: each of them is a copy that would have hit a thread in the middle of the bytes.
+    return wrong || busy || writes < 1000 || (!unsafe && waits == 0) ? 1 : 0;
 }

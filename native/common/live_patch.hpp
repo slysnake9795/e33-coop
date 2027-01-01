@@ -49,11 +49,16 @@ public:
                 FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(dest), size);
                 return free;
             }
+            ++waits_;
             Sleep(1);
         }
     }
 
+    // How often a thread stood inside the bytes, and the copy had to wait for it.
+    long long waits() const { return waits_; }
+
 private:
+    long long waits_ = 0;
     struct Thread { HANDLE handle; bool paused; };
     std::vector<Thread> threads_;
 
