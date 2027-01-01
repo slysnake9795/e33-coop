@@ -948,7 +948,8 @@ whoever that is meant for. Burn, counterattacks and basic attacks don't.
 is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
 Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
-**Open**: the 70% limit and Slow not counting haven't run in the game; two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
+Build 189 (host's side): one Ice Lance, 171 of a Portier's 1125 health, gave 6 of its 9 frost (70%), and with its Slow on top the Portier didn't freeze.
+**Open**: two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
 
 ## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
 
@@ -1001,3 +1002,17 @@ Build 183: hosting, watching and playing both ran to the end by themselves (9 an
 Joining and watching went the same way (17 turns as the leader had them, 27 cards, 2.9 s at most, no correction), and so did Maelle's other answer (8 turns, without the tutorial).
 **Open**: a joining player who leads, which only two games can show; talks with merchants and in arenas use
 the same code but aren't in the test; two real PCs.
+
+## D58 — The look of frost, frozen, brittle and bleed (2026-12-31, Dan approved the picture)
+
+**Icons** (`assets/plates/icon_*.png`, drawn by `draw.js`): our own, with the number on them, in front of the enemy's health bar instead of the words; bleed's stands beside frost's. A hero's is at the
+portrait. Without the pictures the words come back.
+**Icons seen** (build 189, one PC, host's side): frost with its count, frozen and brittle at a Portier's own bar, readable. At the portraits they lay behind the portrait's dark background (they were put into the canvas without a draw order); now in front, not seen yet.
+**Frozen body** (`ui/frozen_look.cpp`), heroes and enemies: it stands still and wears a look made of the game's own assets (Dan: use and change those). A look has one or more parts: another
+surface in place of its own (`skin`), a see-through one over it (`surface`), its own in blue (`own`), effects, pieces of ice at the feet.
+Animations that run once (being hit, parrying, dying) still play, so that no turn waits for one that is stopped.
+**Limits**: the mod alone can't bring surfaces, 3D ice or particles of its own, that takes a file made with Unreal's editor. A surface must be marked for moving meshes, or a finished game shows its
+gray grid. Names of everything in the game: `tools/dev/list-game-files.ps1`. The icy enemies of Monoco's mountain (`MI_IceDanseuse`, `MI_IceStalact_*`) wear surfaces that should fit bodies.
+**Trial** (build 189, 2026-12-31): 17 of 24 looks fitted, no crash, the own surfaces came back. Dan picked `MI_Ice_Eveque_Alpha` in place of the body's surface for frozen (`kFrozen`), and wants the
+"ice sparks" (`FX_PermeateIce`) while there is only frost (`kFrost`), which replaces "no effect for frost". None of the game's see-through ices is marked for moving meshes.
+**Open**: the two looks in a normal fight (`frost-test.ps1 -Stages ice`), on two PCs. Not in the two-PC install (build 183).

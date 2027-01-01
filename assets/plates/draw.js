@@ -22,12 +22,26 @@ const defs = `<defs>${grad('bronze', 'linearGradient x1="0" y1="0" x2="1" y2="1"
   ${grad('grey', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#8d8a85'], [.5, '#4c4a47'], [1, '#6d6a65']])}
   ${grad('riv-bronze', 'radialGradient cx=".35" cy=".35"', [[0, '#ffe2b0'], [1, '#6b3d18']])}${grad('riv-grey', 'radialGradient cx=".35" cy=".35"', [[0, '#c9c6c0'], [1, '#3a3836']])}
   <filter id="sh" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="1" stdDeviation="1.1" flood-opacity=".75"/></filter></defs>`;
+// The icons of frost, frozen, brittle and bleed (Dan, 2026-12-31): tiles of 40 x 40 units. The number on them is written by the mod.
+const blot = 'M20 2 C27 1 33 4 36 10 C40 16 38 22 37 28 C34 35 27 38 20 38 C12 39 6 35 3 28 C1 21 2 15 5 10 C8 4 14 2 20 2Z';
+const icons = {
+  icon_frost: `<g fill="none" stroke="#bfe9ff" stroke-width="2.5" stroke-linecap="round">${[0, 60, 120].map(a => `<path transform="rotate(${a} 20 20)" d="M20 5.5V34.5M15.8 8.2L20 12.2L24.2 8.2M15.8 31.8L20 27.8L24.2 31.8"/>`).join('')}</g><circle cx="20" cy="20" r="3" fill="#fff"/>`,
+  icon_frozen: `<path d="M20 4 32 12 33 27 20 36 7 27 8 12Z" fill="url(#ice)" stroke="#f2fcff" stroke-width="1.3"/><path d="M20 4 17 17 8 12M17 17 27 20 32 12M27 20 33 27M27 20 20 36M17 17 7 27" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.1"/>`,
+  icon_brittle: `<path d="M19 4 31 11 33 26 21 36 8 28 7 12Z" fill="url(#stone)" stroke="#f4e9d6" stroke-width="1.2"/><path d="M22 4 17 13 23 18 16 26 20 36M17 13 8 15M23 18 33 20M16 26 9 28" fill="none" stroke="#1a1410" stroke-width="2"/>`,
+  icon_bleed: `<path d="M20 4 C25 13 31 18 31 25.5 A11 11 0 0 1 9 25.5 C9 18 15 13 20 4Z" fill="url(#blood)" stroke="#ffb3a8" stroke-width="1.1"/><path d="M14 25c0 4 2 6 5 7" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="1.6" stroke-linecap="round"/>`,
+};
+const icon_defs = `<defs>${grad('ice', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#e8f9ff'], [.5, '#6cbbe6'], [1, '#2a6c9f']])}${grad('stone', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#f1e6d2'], [1, '#9a7f58']])}${grad('blood', 'linearGradient x1="0" y1="0" x2="0" y2="1"', [[0, '#ff6a55'], [1, '#8d0f14']])}</defs>`;
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 36, height: 48 }, deviceScaleFactor: 2.5 });
   for (const [name, inner] of Object.entries(pictures)) {
     await page.setContent(`<style>body{margin:0;background:transparent}svg{display:block}</style><svg width="36" height="48" viewBox="-6 -5 36 48">${defs}${inner}</svg>`);
     await page.screenshot({ path: path.join(__dirname, name + '.png'), omitBackground: true });
+  }
+  const icon_page = await browser.newPage({ viewport: { width: 40, height: 40 }, deviceScaleFactor: 2.4 });
+  for (const [name, inner] of Object.entries(icons)) {
+    await icon_page.setContent(`<style>body{margin:0;background:transparent}svg{display:block}</style><svg width="40" height="40">${icon_defs}<path d="${blot}" fill="#0a0d11" fill-opacity=".82"/>${inner}</svg>`);
+    await icon_page.screenshot({ path: path.join(__dirname, name + '.png'), omitBackground: true });
   }
   await page.setViewportSize({ width: 36 * 6, height: 48 });
   if (process.argv[2]) {

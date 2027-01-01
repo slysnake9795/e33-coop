@@ -36,6 +36,7 @@
 #include "../../sync/update.hpp"
 #include "../../ui/options.hpp"
 #include "../../ui/owners_ui.hpp"
+#include "../../ui/frozen_look.hpp"
 #include "../../ui/plates_ui.hpp"
 #include "../../ui/hero_menu.hpp"
 #include "../../ui/menu_lock.hpp"
@@ -167,6 +168,7 @@ private:
             { e33::prof::Scope p("options"); e33::options::tick(dt); }
             { e33::prof::Scope p("owners_ui"); e33::owners_ui::tick(dt); }
             { e33::prof::Scope p("plates_ui"); e33::plates_ui::tick(dt); }
+            { e33::prof::Scope p("frozen_look"); e33::frozen_look::tick(dt); }
             { e33::prof::Scope p("hero_menu"); e33::hero_menu::tick(dt); }
             { e33::prof::Scope p("menu_lock"); e33::menu_lock::tick(dt); }
             { e33::prof::Scope p("skill_texts"); e33::ui::skill_texts::tick(dt); }

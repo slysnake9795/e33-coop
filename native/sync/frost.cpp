@@ -311,11 +311,11 @@ void test_freeze(UObject* character)
     changed(stats, character, u);
 }
 
-std::vector<Mark> marks()
+std::vector<Mark> marks(bool heroes)
 {
     std::vector<Mark> out;
     if (!ready() || g.units.empty()) return out;
-    for (UObject* e : game::enemies()) {
+    for (UObject* e : heroes ? game::players() : game::enemies()) {
         if (!e || game::is_dead_fast(e)) continue;
         UObject* stats = game::stats(e);
         const auto it = g.units.find(stats);
