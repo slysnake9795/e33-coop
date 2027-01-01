@@ -516,9 +516,9 @@ void tick_portraits(UObject* screen, UObject* canvas)
         const auto q = std::find_if(bars.begin(), bars.end(), [&](const Place& b) { return b.stats == game::stats(k.enemy); });
         if (q == bars.end()) { drop_mark("HeroFrost", k.spot, m); continue; }
         const double grown = std::clamp(q->size.x / usual, 1.0, 1.5);   // the one whose turn it is
-        const double side = 36 * grown, x = q->at.x + q->size.x * 0.72 - side / 2, y = q->at.y - 85 * grown - side / 2;
+        const double side = 40, x = q->at.x + q->size.x * 0.72 - side / 2, y = q->at.y - 85 * grown - side / 2;
         const Sign s = frost_sign(k);
-        const std::string want = s.words + (grown > 1.05 ? " large" : "");
+        const std::string& want = s.words;
         const auto there = ours(canvas, mark_prefix("HeroFrost", k.spot));
         if (want == m.built && !there.empty()) {
             if (std::abs(x - m.at.x) > 0.5 || std::abs(y - m.at.y) > 0.5) call_vec2(ue::get_object(there.front(), L"Slot"), L"SetPosition", L"InPosition", x, y);
@@ -527,7 +527,9 @@ void tick_portraits(UObject* screen, UObject* canvas)
         }
         remove_ours(canvas, mark_prefix("HeroFrost", k.spot));
         UObject* w = icon(screen, s, side, (L"HeroFrost" + std::to_wstring(k.spot)).c_str());
-        if (!w || !put(canvas, w, x, y, side, side)) continue;
+        UObject* slot = w ? put(canvas, w, x, y, side, side) : nullptr;
+        if (!slot) continue;
+        call_int(slot, L"SetZOrder", L"InZOrder", 500);   // or the portrait's dark background covers it; the card is above
         m.enemy = k.enemy;
         m.host = canvas;
         m.built = want;

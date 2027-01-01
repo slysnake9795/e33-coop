@@ -948,7 +948,8 @@ whoever that is meant for. Burn, counterattacks and basic attacks don't.
 is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
 Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
-**Open**: the 70% limit and Slow not counting haven't run in the game; two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
+Build 189 (host's side): one Ice Lance, 171 of a Portier's 1125 health, gave 6 of its 9 frost (70%), and with its Slow on top the Portier didn't freeze.
+**Open**: two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
 
 ## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
 
@@ -998,6 +999,7 @@ the same code but aren't in the test; two real PCs.
 
 **Icons** (`assets/plates/icon_*.png`, drawn by `draw.js`): our own, with the number on them, in front of the enemy's health bar instead of the words; bleed's stands beside frost's. A hero's is at the
 portrait. Without the pictures the words come back.
+**Icons seen** (build 189, one PC, host's side): frost with its count, frozen and brittle at a Portier's own bar, readable. At the portraits they lay behind the portrait's dark background (they were put into the canvas without a draw order); now in front, not seen yet.
 **Frozen body** (`ui/frozen_look.cpp`), heroes and enemies: it stands still, and an icy see-through surface lies over it (`SetOverlayMaterial`). Frost has no effect on the body for now (Dan).
 Animations that run once (being hit, parrying, dying) still play, so that no turn waits for one that is stopped.
 **Limits**: the mod alone can't bring surfaces, 3D ice or particles of its own, that takes a file made with Unreal's editor. So the ice has to be a surface that the game has loaded and that is made for bodies.
