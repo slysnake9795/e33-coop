@@ -1223,3 +1223,17 @@ are unchanged. The split is where the game starts the action (`RequestActionExec
 action's first hit. A plate can now come off for a Break by a shot and another for the skill after it, since those are two attacks.
 
 **To check**: `armor_hit` lines have `shot`. After a shot with `cut` true, the line of the skill must have `allowed` above 0. Not yet seen in the game.
+
+## D72 — A skill of Lune's that spends a Stain gives 1 AP back (2027-01-01, Dan: "small enough help but not large enough to compromise a larger data pool")
+
+**Why**: in the two-PC run on build 228 Lune parried once, Gustave 74 times, and parries are what pays AP. 17 of Lune's 39 skills spent a Stain there.
+
+**Rule**: 1 AP for Lune when the skill spends its first Stain, once however many it spends. Any kind counts, a Light Stain too. The second Stain for Conductive Shock, spent at the end of
+the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits stays as it was. A second turn (Thermal Transfer, Mayhem) is a new skill and pays again. Damage, frost, shock and dodges are unchanged.
+
+**How**: `stains_spent` in `sync/hero_skills.cpp`, on both PCs by itself, nothing is sent. In that run's logs the skill's cost is off 1.6 to 6.7 s before its Stain goes, so a full AP bar doesn't swallow the point.
+
+**Texts**: "(+1 AP)" right after the Stains in every text of Lune's that says "Consumes", and Mayhem's. Revitalization has a whole text of its own for that now. All still fit six lines by the measure of D65.
+**Limit**: Sky Break and Elemental Genesis don't say in the game's text whether they spend Stains. If they do so the way the other skills do, they pay too, but their text doesn't promise it.
+
+**To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
