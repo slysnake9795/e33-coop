@@ -63,7 +63,7 @@ class P {
 $env:SIM_SAVES = $saves
 $wrong = 0
 function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) $text"; if (-not $ok) { $script:wrong++ } }
-function Run-It($stages = "play,watch,join,play2") { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "talk-fight-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -Work $work -SteamExe $fake -Stages $stages *>&1 | Out-String }
+function Run-It($stages = "watch,play,join,play2") { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "talk-fight-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -Work $work -SteamExe $fake -Stages $stages *>&1 | Out-String }
 try {
     $out = Run-It
     Write-Host $out

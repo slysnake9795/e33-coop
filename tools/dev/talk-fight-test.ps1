@@ -10,7 +10,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
-    [string]$Stages = "play,watch,join,play2",
+    [string]$Stages = "watch,play,join,play2",
     [int]$TimeoutSec = 480,
     [string]$Win64 = "",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -226,11 +226,12 @@ try {
     $was = Get-Files (Join-Path $safe "saves")
     $good = $true
     New-Item -ItemType Directory -Force (Join-Path $Saves "e33coop-test") | Out-Null
-    $runs = @(@(
+    $all = @(
         @{ name = "play"; text = "You have Gustave, she watches" }
         @{ name = "watch"; text = "She has Gustave, you watch (the evening that broke)"; watches = $true }
         @{ name = "join"; text = "You join her game and watch"; watches = $true; client = $true }
-        @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" }) | Where-Object { $Stages.Split(",") -contains $_.name })
+        @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" })
+    $runs = @($Stages.Split(",") | ForEach-Object { $n = $_; $all | Where-Object { $_.name -eq $n } })   # in the order asked for; "join" compares with "play", so that comes before it
     Write-Host "The game starts $(@($runs).Count) time(s) and plays by itself. Hands off for about $(@($runs).Count * 5) minutes."
     foreach ($r in $runs) {
         Write-Host "$($r.text):"
