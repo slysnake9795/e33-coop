@@ -83,7 +83,7 @@ function Show-Landed($ev) {
         foreach ($h in $none) { if (@($all | Where-Object { $_.ev -eq $line -and $_.turn -eq $h.turn }).Count) { $wrong++ } }
         if (-not $with.Count) { Write-Host "   --  ${name}: not seen landing this time" } else { Say (-not $wrong) "${name}: landed $($with.Count), dodged $($none.Count), wrong: $wrong" }
     }
-    & $one "shell" "landed_shell" { param($h, $got) $got[0].data.after -ge $(if ($h.data.hit -eq 1) { 1 } elseif ($h.data.hit -ge $h.data.aimed) { 3 } else { 2 }) -and $got[0].data.ok }
+    & $one "shell" "landed_shell" { param($h, $got) $got[0].data.after -eq [math]::Max([int]$got[0].data.before, $(if ($h.data.hit -eq 1) { 1 } elseif ($h.data.hit -ge $h.data.aimed) { 3 } else { 2 })) -and $got[0].data.ok }
     & $one "ally_shields" "landed_shield" { param($h, $got) -not @($got | Where-Object { -not $_.data.ok }).Count }
     & $one "take_ap" "skill_ap" { param($h, $got) $got[0].data.before - $got[0].data.after -eq 1 }
     & $one "leech" "landed_leech" { param($h, $got) $got[0].data.ok }
@@ -126,7 +126,7 @@ try {
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
     Start-Sleep $SettleSec
     $res = Join-Path $dir "result.json"
-    if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail") "ended: $($r.reason)" }
+    if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.reason -eq "everything planned was played") "ended: $($r.reason)" }
     else {
         $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
         $dmp | ForEach-Object { Copy-Item $_.FullName $dir }

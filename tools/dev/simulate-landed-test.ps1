@@ -35,7 +35,7 @@ Attack 12 "ally_shields" 1 1
 foreach ($n in 1..3) { Add "landed_shield" 12 ('{"enemy":"E","spot":' + $n + ',"before":0,"after":1,"ok":' + $(if ($spoil) { "false" } else { "true" }) + '}') }
 Add "landed_ward_waits" 13 '{"effect":"ward_ally","spot":3}'
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
-Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"done"}'
+Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"everything planned was played"}'
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
 '@ | Set-Content $fake
 $env:LINEUPS = Join-Path $PSScriptRoot "..\..\native\common\lineups.hpp"

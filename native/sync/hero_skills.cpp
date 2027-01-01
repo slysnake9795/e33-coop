@@ -369,7 +369,8 @@ int status_turns(UObject* stats, const char* cls, const char* greater, int enoug
     return turns;
 }
 
-void give_status(UObject* st, const char* cls, const char* greater, int turns, const char* event)
+// "exact": not the one turn more that the game adds when it puts a status on, for what is given after the fighter's own turn has ended.
+void give_status(UObject* st, const char* cls, const char* greater, int turns, const char* event, bool exact = false)
 {
     game::ModCall mod;
     const int before = status_turns(st, cls, greater, turns);
@@ -378,7 +379,7 @@ void give_status(UObject* st, const char* cls, const char* greater, int turns, c
         for (const auto& b : game::buffs(st))
             if ((b.cls == cls || b.cls == greater) && !b.permanent) ue::set_int(b.instance, STR("TurnDuration"), turns);
         game::find_status_classes();
-        if (before == 0) game::add_buff(st, cls, 1, turns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, true);
+        if (before == 0) game::add_buff(st, cls, 1, turns, false, err, game::stats(game::find_unit(true, g.actor)), nullptr, !exact);
     }
     const int after = status_turns(st, cls, greater, turns);
     UObject* who = ue::component_owner(st);
@@ -1389,7 +1390,7 @@ int parry_stance_ap(UObject* hero) { return hero && is(hero, "Maelle") && stance
 void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
 void gift_shell(UObject* hero) { give_shell(hero); }
 void gift_powerful(UObject* hero) { give_status(game::stats(hero), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful"); }
-void gift_shell(UObject* stats, int turns, const char* event) { give_status(stats, kShell, kGreaterShell, turns, event); }
+void gift_shell(UObject* stats, int turns, const char* event) { give_status(stats, kShell, kGreaterShell, turns, event, true); }
 void gift_rush(UObject* stats, int turns, const char* event) { give_status(stats, kRush, kGreaterRush, turns, event); }
 void gift_heal(UObject* hero, UObject* by, double share, const char* event) { ally_heal(hero, by, share, event); }
 

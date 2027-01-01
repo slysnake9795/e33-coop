@@ -1106,4 +1106,6 @@ Longer fights only for those who miss their parries. A hit that is parried, dodg
 **Real attacks** (`coop_enemy_hit` in the logs up to 2026-12-31, about 350 attacks): the Portier has only the slam and a single jump attack, no melee combo; the Abbest strikes once, not twice. The files of both exist,
 so the effects sit on the attack on one hero, whatever its number of hits. Of the variants only the Chromatic Lancelier was seen attacking (`SlowHitNoCounter`, then `Effect_FastHit`).
 **When**: AP at the hit, all else as the next turn begins (`StartCharacterTurn`): the Lampmaster's and the Sakapatates' hits come 2 to 4 s after their own `OnTurnEnded`, and by then the game has taken a turn off the attacker's statuses.
-**Test**: `tools/dev/landed-test.ps1`, one short fight. Not seen in the game yet.
+**Test**: `tools/dev/landed-test.ps1`, one short fight, every hero takes every hit.
+**First run** (build 211, one PC, level 4, heroes still dodged part of the hits): all five effects came and matched their numbers: Shell 3 times, a shield for each ally once, 1 AP twice, the Volester's healing 7 times, the Abbest's once (20 %); none of the 15 dodged attacks gave anything. Two landed shots of the Abbest wait for Wards.
+**Found there**: Shell lasted one turn longer than meant (4 and 2 instead of 3 and 1), because the game adds a turn when it puts a status on; fixed, not seen yet. A Volester has only 96 health there and a landed hit does 146, so half of it heals it from half to full. **Open**: the Évêque, the variants, both sides of a co-op fight.
