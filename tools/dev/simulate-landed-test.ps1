@@ -16,7 +16,7 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry.
-if ($sc.hold_hp -isnot [array] -or $sc.actions -isnot [array] -or $sc.add_heroes -isnot [array] -or $sc.prep.start.defend.Frey.Count -ne 3 -or $sc.prep.start.defend.all.Count -ne 3) { exit 1 }
+if ($sc.enemy_hp -isnot [array] -or $sc.actions -isnot [array] -or $sc.add_heroes -isnot [array] -or $sc.prep.start.defend.Frey.Count -ne 3 -or $sc.prep.start.defend.all.Count -ne 3) { exit 1 }
 $spoil = $env:SPOIL
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }

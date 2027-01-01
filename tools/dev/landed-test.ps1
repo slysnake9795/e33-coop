@@ -50,7 +50,7 @@ function New-Scenario {
     [ordered]@{
         name = "landed"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = @("Frey", "Lune", "Maelle", "Sciel"); encounter = "SM_Portier*1Lancelier*1Volester*1"; enemy_level = 4
         expect = @{ battle_end = "any" }; close_pause = $true; action_delay_s = 0.5; timeout_s = 560; hero_ap = 5
-        immortal_heroes = $true; hero_hp = 99999; heal_enemies = $true; enemy_hp_x = 1; hold_hp = @(, @{ turn = 1; pct = 50; enemy = "" }); break_after = 99
+        immortal_heroes = $true; hero_hp = 99999; heal_enemies = $true; enemy_hp_x = 1; enemy_hp = @(, @{ turn = 1; pct = 50; enemy = "EnemyBattle" }); break_after = 99
         actions = @(, @{ type = "skip" })
         prep = @{ start = @{ defend = @{ Frey = @("fail", "fail", "dodge"); all = @("fail", "dodge", "dodge") } } }
         done = @{ Frey = 7 }; max_turns = 80; launch_args = @("-e33solo=1", "-e33updates=off", "-e33platescard=3")
