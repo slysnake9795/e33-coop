@@ -1,5 +1,5 @@
 # Shock, Conductive Shock and Overloaded, and the picto Critical Burn, see docs/DECISIONS.md D62. One fight by itself, one launch, four turns of Lune's, 26 turns at most.
-# Only Lune, against a Portier, a Lancelier and a Volester, at level 6 so that Electrify doesn't kill them. Electrify every time, its first three hits are critical for sure. Lune wears Critical Burn.
+# Lune takes every hit: a parry would bring a counterattack, which can jump too. Only Lune, against a Portier, a Lancelier and a Volester, at level 6 so that Electrify doesn't kill them. Electrify every time, its first three hits are critical for sure. Lune wears Critical Burn.
 #   turn 1   the first enemy, one Fire Stain: shock, and it jumps to the ones beside it
 #   turn 2   the second one, a Lightning Stain too: Conductive Shock, that Stain is spent
 #   turn 3   the third one burns and is one stack short: Overloaded, with Rush
@@ -65,7 +65,7 @@ function New-Scenario {
         pictos = @{ Lune = @("CritChanceOnBurn") }; learn = @(, (Asset "Lune" "Electrify"))
         close_pause = $true; action_delay_s = 3; combo_auto_success = 0; timeout_s = 560; hero_ap = 9
         immortal_heroes = $true; hero_hp = 99999; heal_enemies = $true; enemy_hp_x = 1; break_after = 99
-        target_hero = "Lune"; defense_turns = @(@("fail"), @("parry"), @("fail", "dodge")); sure_crits = @(, "Electrify")
+        target_hero = "Lune"; defense_turns = @(, @("fail")); sure_crits = @(, "Electrify")
         lune_stains = @(@(, 2), @(2, 4), @(, 2), @(, 3))
         prep = @{ Lune = @(@{}, @{}, @{ shock = @(, "E2"); statuses = @(, @{ unit = "E2"; buff = "Burn"; stacks = 3; turns = 3 }) }, @{}) }
         actions = @((& $elec 0), (& $elec 1), (& $elec 2), $fire)
