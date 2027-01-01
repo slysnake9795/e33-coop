@@ -16,13 +16,25 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry.
-if ($sc.sure_crits -isnot [array] -or $sc.defense_turns[0] -isnot [array] -or $sc.learn -isnot [array] -or $sc.party.Count -ne 2 -or $sc.actions.Count -ne 8) { exit 1 }
-if ($sc.prep.Lune.Count -ne 7 -or $sc.prep.Lune[3].shock -isnot [array] -or $sc.prep.Lune[6].freeze -isnot [array]) { exit 1 }
+$act1 = $sc.name -ne "ward"
+if ($sc.sure_crits -isnot [array] -or $sc.defense_turns[0] -isnot [array] -or $sc.learn -isnot [array] -or $sc.party.Count -ne 2 -or $sc.actions.Count -ne $(if ($act1) { 5 } else { 8 })) { exit 1 }
+if (-not $act1 -and ($sc.prep.Lune.Count -ne 7 -or $sc.prep.Lune[3].shock -isnot [array] -or $sc.prep.Lune[6].freeze -isnot [array])) { exit 1 }
 # A lineup that the game doesn't have gives a fight without enemies (first run, build 210).
 if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + '",') -Quiet)) { exit 1 }
 $spoil = $env:SPOIL
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
+if ($act1) {
+    $foes = @{ ward_lusters = "GO_Cruler 2 0,GO_Luster 0 1,GO_Bruler 1 0"; ward_cultists = "SC_CultistDualSword 1 1,SC_CultistHeavy 3 1"; ward_lampmaster = "SC_LampMaster 4 3" }[$sc.name] -split ","
+    Add "tr_turn" 1 ('{"actor":"A","state":{"enemies":[' + (@($foes | ForEach-Object { 1 }) -join ",") + ']}}')
+    foreach ($f in $foes) {
+        $who, $p, $w = $f -split " "; if ($spoil) { $w = [int]$w + 1 }
+        if ([int]$p) { Add "armor_plates" 1 ('{"enemy":"' + $who + '","plates":' + $p + '}'); Add "plates_ui" 1 ('{"start":' + $p + ',"pictures":1,"wanted":1}') }
+        if ([int]$w) { Add "ward_unit" 1 ('{"enemy":"' + $who + '","wards":' + $w + ',"strong":273}'); Add "ward_ui" 1 ('{"start":' + $w + ',"drawn":1,"wanted":1}') }
+    }
+    Add "shock_warded" 2 '{}'; Add "ward_hit" 2 '{"who":"X","spot":1,"element":4,"lost":300,"strong":273,"left_before":1,"worn_before":0,"left":0,"worn":0,"broke":1}'; Add "frost_gain" 3 '{}'
+    if ($spoil) { Add "ward_back" 4 '{}' }
+} else {
 foreach ($t in 1..3) { Add "tr_turn" $t '{"actor":"A","state":{"enemies":[1]}}' }
 $hit = { param($element, $lost, $l0, $w0, $l1, $w1, $broke) '{"element":' + $element + ',"lost":' + $lost + ',"strong":81,"left_before":' + $l0 + ',"worn_before":' + $w0 + ',"left":' + $l1 + ',"worn":' + $w1 + ',"broke":' + $broke + '}' }
 Add "armor_plates" 1 '{"enemy":"SM_Boss_Eveque_ShieldTutorial","plates":3}'
@@ -37,6 +49,7 @@ Add "ward_ui" 2 ('{"left":0,"look":0,"bursting":1,"drawn":' + $(if ($spoil) { 1 
 if ($spoil) { Add "shock_warded" 2 '{"lost":45}' }
 Add "shock_gain" 2 '{"got":1,"stacks":1,"needs":10}'; if (-not $spoil) { Add "frost_gain" 3 '{"got":2,"frost":2,"needs":17}' }
 Add "ward_back" 3 '{"why":"overload","left":1,"start":1}'; if (-not $spoil) { Add "ward_back" 3 '{"why":"freeze","left":1,"start":1}' } else { Add "ward_from_host" 3 '{}' }
+}
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"done"}'
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
@@ -45,13 +58,13 @@ $env:LINEUPS = Join-Path $PSScriptRoot "..\..\native\common\lineups.hpp"
 $bad = 0
 function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) $text"; if (-not $ok) { $script:bad++ } }
 try {
-    foreach ($spoil in "", "1") {
-        $env:SPOIL = $spoil; $work = Join-Path $root "work$spoil"
-        & (Join-Path $PSScriptRoot "ward-test.ps1") -Build $build -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -Work $work
+    foreach ($case in "eveque", "eveque 1", "act1", "act1 1") {
+        $stage, $spoil = $case.Split(" "); $env:SPOIL = $spoil; $work = Join-Path $root "work-$stage$spoil"
+        & (Join-Path $PSScriptRoot "ward-test.ps1") -Build $build -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -Work $work -Stage $stage
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
-        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 1) "one fight"
-        Check ($said.Count -eq $(if ($spoil) { 7 } else { 0 })) "BAD lines: $($said.Count)"
+        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq $(if ($stage -eq "act1") { 3 } else { 1 })) "fights"
+        Check ($said.Count -eq $(if (-not $spoil) { 0 } elseif ($stage -eq "act1") { 10 } else { 7 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
         Check (Test-Path "$run.zip") "zip written"

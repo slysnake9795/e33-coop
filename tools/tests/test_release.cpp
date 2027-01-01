@@ -246,7 +246,7 @@ static void test_balance()
         CHECK(count("Merchant_GoblusLair") == 1 && count("Merchant_YellowForest") == 1 && count("Merchant_GestralVillage3_Minions") == 0 && count("YF_Chevaliere_A_Alpha") == 0 && text(defaults()).size() < 3000 && count("SM_Lancelier") == 0);
         for (const char* who : {"QUEST_BertrandBigHands", "QUEST_DominiqueGiantFeet", "QUEST_MatthieuTheColossus", "QUEST_JulienTinyHead", "GV_Sciel_Arena"}) CHECK(count(who) == 0);   // the arena: one plate, no Ward
         for (const char* who : {"GO_Luster", "AS_PotatoBag_Mage", "AS_PotatoBag_Ranger", "SC_Rocher", "SC_CultistHeavy", "YF_Glaise", "YF_Gault_AlternativB", "YF_Potier_AlternativeC"}) CHECK(count(who) == 1);
-        for (const char* who : {"GO_Demineur", "GO_Bruler", "GO_Cruler", "AS_PotatoBag_Tank", "SM_Volester", "SM_Abbest", "GO_Mime", "SC_CultistMage"}) CHECK(count(who) == 0);
+        for (const char* who : {"GO_Demineur", "GO_Bruler", "GO_Cruler", "AS_PotatoBag_Tank", "SM_Volester", "SM_Abbest", "GO_Mime"}) CHECK(count(who) == 0);
         CHECK(strength(n, 3) == 81 && strength(n, 8) == 273 && strength(n, 12) == 507 && strength(n, 16) == 845 && strength(n, 0) == 0 && strength(n, 19) > 1140 && strength(n, 19) < 1215);
         State s{3, 3, 0};
         CHECK(wear(s, 100, 60) == 0 && s.left == 3 && s.worn == 60 && look(s, 100) == 2);

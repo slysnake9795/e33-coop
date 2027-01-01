@@ -5,9 +5,15 @@
 #   turn 4      the Eveque is one stack short: Overloaded. When that is over, the Ward comes back
 #   turn 5, 6   Electrify on the new Ward
 #   turn 7      the test freezes the Eveque: when it comes out of the ice, the Ward comes back again
+# -Stage act1: three short fights by themselves, plates and Wards of Act 1's other enemies. What each enemy must start with stands in $expect.
+#   lusters     Cruler, two Lusters, Bruler, level 8: two Lusters with a Ward and no plates, four small health bars close together
+#   cultists    two swords and greatsword, level 19: plates and a Ward at the same small bar
+#   lampmaster  four plates and three Wards, the most there is
+#   Gustave's combo on the first enemy (not its Ward). Lune breaks a Ward with Electrify and hits the same enemy with Ice Lance; on normal enemies the Ward must not come back.
 # Three beeps at the end, whatever happens. Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
+    [ValidateSet("eveque", "act1")][string]$Stage = "eveque",
     [int]$SettleSec = 8,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -70,6 +76,46 @@ function New-Scenario {
     foreach ($h in $sc.party) { $sc.builds[$h] = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
     $sc
 }
+$fights = $(if ($Stage -eq "act1") { @("lusters", "cultists", "lampmaster") } else { @("fight") })
+$expect = @{   # plates, Wards
+    lusters = @{ GO_Cruler = @(2, 0); GO_Luster = @(0, 1); GO_Bruler = @(1, 0) }; cultists = @{ SC_CultistDualSword = @(1, 1); SC_CultistHeavy = @(3, 1) }; lampmaster = @{ SC_LampMaster = @(4, 3) }
+}
+function New-Act1Scenario($fight) {
+    $where = @{ lusters = @("GO_Cruler*1Luster*2Bruler*1", 8, 8, 5, 1); cultists = @("SC_CultistDualSword*1HeavyCultist*1", 19, 20, 10, 1); lampmaster = @("SC_LampMaster", 19, 20, 10, 0) }[$fight]   # encounter, its level, the heroes', their weapons', Lune's target
+    $sc = New-Scenario
+    $sc.name = "ward_$fight"; $sc.encounter = $where[0]; $sc.enemy_level = $where[1]; $sc.Remove("prep"); $sc.max_turns = 30
+    foreach ($h in $sc.party) { $sc.builds[$h].level = $where[2]; $sc.builds[$h].weapon = $where[3] }
+    $combo = Skill "Frey" "Combo1_Gustave"; $combo.target = "enemy:0"
+    $elec = Skill "Lune" "Electrify"; $elec.target = "enemy:$($where[4])"; $ice = Skill "Lune" "IceGust"; $ice.target = $elec.target
+    $sc.actions = @($combo, $elec, $elec, $ice, $ice); $sc.done = @{ Lune = $(if ($fight -eq "lampmaster") { 2 } else { 4 }) }
+    $sc
+}
+function Show-Act1($ev, $fight) {
+    $want = $expect[$fight]
+    $all = @(& $ev '"ev":"(tr_action_fallback|armor_plates|ward_[a-z_]+|plates_ui|plates_place|plates_picture_error|frost_(warded|gain)|shock_(warded|gain))"')
+    foreach ($f in @($all | Where-Object { $_.ev -eq "tr_action_fallback" })) { Write-Host "      COULD NOT do $($f.data.secondary): $($f.data.why)" }
+    $first = @(& $ev '"ev":"tr_turn"')[0]; Say (@($first.data.state.enemies).Count -ge $want.Count) "enemies in the fight: $(@($first.data.state.enemies).Count)"
+    $of = { param($n) @($all | Where-Object { $_.ev -eq $n }) }
+    $plates = @(& $of "armor_plates"); $unit = @(& $of "ward_unit")
+    foreach ($who in ($want.Keys | Sort-Object)) {
+        $p = @($plates | Where-Object { $_.data.enemy -eq $who }); $w = @($unit | Where-Object { $_.data.enemy -eq $who })
+        $np = $(if ($p) { $p[0].data.plates } else { 0 }); $nw = $(if ($w) { $w[0].data.wards } else { 0 })
+        Say ($np -eq $want[$who][0] -and $nw -eq $want[$who][1]) "$($who): $np plates, $nw Wards$(if ($w) { " of $($w[0].data.strong)" }) (wanted $($want[$who][0]) and $($want[$who][1]))"
+    }
+    $other = @(@($plates + $unit) | Where-Object { -not $want.ContainsKey([string]$_.data.enemy) }); Say (-not $other.Count) "others with plates or Wards: $($other.Count)"
+    $hit = @(& $of "ward_hit"); foreach ($h in $hit) { Write-Host "      turn $($h.turn): hit of element $($h.data.element) on $($h.data.who) $($h.data.spot) took $([math]::Round($h.data.lost)): Wards $($h.data.left_before) -> $($h.data.left), worn $($h.data.worn) of $($h.data.strong)" }
+    Say (-not @($hit | Where-Object { $_.data.element -le 1 -and ($_.data.left -ne $_.data.left_before -or $_.data.worn -ne $_.data.worn_before) }).Count) "physical hits left the Wards alone"
+    $broke = @($hit | Where-Object { $_.data.broke }); Say ($broke.Count) "Wards broken: $(($broke | ForEach-Object { $_.data.broke } | Measure-Object -Sum).Sum)"
+    $held = @(& $of "shock_warded").Count + @(& $of "frost_warded").Count; Say ($held) "hits whose frost or Shock a Ward kept off: $held"
+    if ($fight -ne "lampmaster") {
+        $gain = @(@(& $of "frost_gain") + @(& $of "shock_gain")); Say ($gain.Count) "frost or Shock once a Ward was gone: $($gain.Count) times"
+        Say (-not @(& $of "ward_back").Count) "Wards that came back on a normal enemy: $(@(& $of "ward_back").Count)"
+    }
+    $pui = @(& $of "plates_ui"); $wui = @(& $of "ward_ui"); $bad = @($pui | Where-Object { $_.data.pictures -ne $_.data.wanted }) + @($wui | Where-Object { $_.data.drawn -ne $_.data.wanted })
+    foreach ($n in @($want.Values | ForEach-Object { $_[0] } | Where-Object { $_ } | Sort-Object -Unique)) { Say (@($pui | Where-Object { $_.data.start -eq $n }).Count) "drawn: $n plate(s)" }
+    foreach ($n in @($want.Values | ForEach-Object { $_[1] } | Where-Object { $_ } | Sort-Object -Unique)) { Say (@($wui | Where-Object { $_.data.start -eq $n }).Count) "drawn: $n Ward(s)" }
+    Say (-not $bad.Count) "drawn with a picture missing: $($bad.Count)"
+}
 # Each turn in a line, then the answers.
 function Show-Ward($ev) {
     $all = @(& $ev '"ev":"(tr_turn|tr_action_fallback|balance_rules|armor_plates|ward_[a-z_]+|plates_picture_error|frost_(warded|gain|frozen|out)|shock_(warded|gain|overload|overload_gone))"')
@@ -121,35 +167,37 @@ try {
     Copy-Item $new $dll -Force
     New-Item -ItemType Directory -Force $gamePics | Out-Null
     Copy-Item (Join-Path $Build "$pics\*") $gamePics -Force
-    $dir = Join-Path $batch "fight"
-    New-Item -ItemType Directory -Force $dir | Out-Null
-    $scenario = Join-Path $dir "scenario.json"
-    Save-Json $scenario (New-Scenario)
-    $limit = 600
-    Write-Host "One fight by itself, hands off. About 4 minutes, three beeps when it is over."
-    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
-    $t0 = Get-Date
-    $game = $null
-    while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-    if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
-    $shot = Get-Date
-    while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
-        Start-Sleep 1
-        if (((Get-Date) - $shot).TotalSeconds -ge 2) { Save-Picture $dir; $shot = Get-Date }
+    foreach ($fight in $fights) {
+        $dir = Join-Path $batch $fight
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $scenario = Join-Path $dir "scenario.json"
+        Save-Json $scenario $(if ($Stage -eq "act1") { New-Act1Scenario $fight } else { New-Scenario })
+        $limit = 600
+        if ($Stage -eq "act1") { Write-Host "Fight '$fight', $([array]::IndexOf($fights, $fight) + 1) of $($fights.Count): by itself, hands off." } else { Write-Host "One fight by itself, hands off. About 4 minutes, three beeps when it is over." }
+        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
+        $t0 = Get-Date
+        $game = $null
+        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+        if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
+        $shot = Get-Date
+        while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
+            Start-Sleep 1
+            if (((Get-Date) - $shot).TotalSeconds -ge 2) { Save-Picture $dir; $shot = Get-Date }
+        }
+        if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
+        Start-Sleep $SettleSec
+        $res = Join-Path $dir "result.json"
+        if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail" -or $r.reason -eq "everything planned was played") "ended: $($r.reason)" }
+        else {
+            $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
+            $dmp | ForEach-Object { Copy-Item $_.FullName $dir }
+            Write-Host "   BAD no result (crash, freeze, closed by hand or too long). Crash files copied: $($dmp.Count)"
+        }
+        $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
+        if (-not $log) { Write-Host "   BAD the game left no log"; continue }
+        $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
+        if ($Stage -eq "act1") { Show-Act1 $ev $fight } else { Show-Ward $ev }
     }
-    if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
-    Start-Sleep $SettleSec
-    $res = Join-Path $dir "result.json"
-    if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail" -or $r.reason -eq "everything planned was played") "ended: $($r.reason)" }
-    else {
-        $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
-        $dmp | ForEach-Object { Copy-Item $_.FullName $dir }
-        Write-Host "   BAD no result (crash, freeze, closed by hand or too long). Crash files copied: $($dmp.Count)"
-    }
-    $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
-    if (-not $log) { throw "the game left no log" }
-    $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
-    Show-Ward $ev
 } catch {
     Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
     $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")
