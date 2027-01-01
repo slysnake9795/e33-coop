@@ -102,8 +102,10 @@ inline std::map<std::string, int> default_plates()
 {
     return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3},
             {"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4},
-            // Act 1's Chromatics by kind (see below), the slow Bruler one more, and the two from later areas that stand in Act 1: the Troubadour, and the Orphelins, three in one fight.
-            {"chromatic", 3}, {"GO_Bruler_ALPHA", 4}, {"FB_Troubadour_Alpha", 3}, {"RE_OrphelinHammer_Alpha", 1}, {"RE_OrphelinSpoon_Alpha", 1}, {"RE_OrphelinNail_Alpha", 1},
+            // Act 1's Chromatics by kind (see below), the slow Bruler one more, and those from later areas that stand in Act 1: the Troubadour in Flying Waters, the Orphelins in Yellow
+            // Harvest (three in one fight), and two on the continent by Gestral Village and Stone Wave Cliffs, the Pelerin and the Benisseur (the guides don't say from which act on).
+            {"chromatic", 3}, {"GO_Bruler_ALPHA", 4}, {"FB_Troubadour_Alpha", 3}, {"MM_Pelerin_ALPHA", 3}, {"FB_Benisseur_Alpha", 3},
+            {"RE_OrphelinHammer_Alpha", 1}, {"RE_OrphelinSpoon_Alpha", 1}, {"RE_OrphelinNail_Alpha", 1},
             // Other optional bosses. _Quest: the same enemy in a Gestral's or Nevron's quest.
             {"GO_Bourgeon", 3}, {"GO_Bourgeon_Quest", 3}, {"AS_PotatoBag_Boss_Quest", 3}, {"SC_Hexga", 2}, {"YF_Boss_Scavenger", 3}, {"YF_Glaise_Boss", 4},
             // Merchants: two heroes fight them, maybe two who can't Break yet. One plate then only means five attacks at least. The last two come when everyone can have such a skill.

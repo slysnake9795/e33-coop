@@ -1701,8 +1701,24 @@ bool battle_params(std::string& encounter, std::string& enemy_global_id, int& en
 // Ennemis rendus passifs par le mod (nom court), pour les rendre au jeu quand ce joueur redevient meneur.
 static std::vector<std::string> g_passive_capsules, g_passive_detection;
 
+// Who stands in which area, for the rules by enemy name (plates, Wards): a Chromatic of a later area's files can stand in Act 1. Each fight once per area.
+static void note_world_enemy(UObject* enemy, const std::string& level)
+{
+    auto* sp = CastField<FStructProperty>(ue::prop(enemy, STR("SelectedEncounter")));
+    FProperty* rn = sp ? ue::struct_member(sp->GetStruct(), STR("RowName")) : nullptr;
+    if (!rn) return;
+    const std::string encounter = ue::to_utf8(static_cast<FName*>(rn->ContainerPtrToValuePtr<void>(sp->ContainerPtrToValuePtr<void>(enemy)))->ToString());
+    static std::set<std::string> seen;
+    if (encounter.empty() || encounter == "None" || !seen.insert(level + "/" + encounter).second) return;
+    JsonObj o;
+    o.add("level", level).add("encounter", encounter).add("class", ue::short_name(enemy->GetClassPrivate()));
+    if (auto l = actor_location(enemy)) o.add("x", (*l)[0]).add("y", (*l)[1]);
+    log().write("area_enemy", o);
+}
+
 int passive_world_enemies()
 {
+    const std::string level = current_level();
     std::vector<UObject*> all;
     ue::find_all_of(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
     int n = 0;
@@ -1711,6 +1727,7 @@ int passive_world_enemies()
     };
     for (UObject* e : all) {
         if (!e || e->GetName().rfind(STR("Default__"), 0) == 0) continue;
+        note_world_enemy(e, level);
         const std::string name = ue::short_name(e);
         // Pas de combat au contact : la capsule de rencontre ne génère plus de chevauchements (le jeu peut la remettre :
         // appelé régulièrement). StartBattle appelé directement (par le mod) marche toujours.
