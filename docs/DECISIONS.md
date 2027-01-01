@@ -999,7 +999,7 @@ the same code but aren't in the test; two real PCs.
 
 **Icons** (`assets/plates/icon_*.png`, drawn by `draw.js`): our own, with the number on them, in front of the enemy's health bar instead of the words; bleed's stands beside frost's. A hero's is at the
 portrait. Without the pictures the words come back.
-**Icons seen** (build 189, one PC, host's side): frost with its count, frozen and brittle at a Portier's own bar, readable. At the portraits they lay behind the portrait's dark background (they were put into the canvas without a draw order); now in front, not seen yet.
+**Icons seen** (build 189, one PC, host's side): frost with its count, frozen and brittle at a Portier's own bar, readable. At the portraits they lay behind the portrait's dark background (they were put into the canvas without a draw order); since build 193 in front, seen there as frozen and brittle. Bleed's drop hasn't been on screen yet.
 **Frozen body** (`ui/frozen_look.cpp`), heroes and enemies: it stands still and wears a look made of the game's own assets (Dan: use and change those). A look has one or more parts: another
 surface in place of its own (`skin`), a see-through one over it (`surface`), its own in blue (`own`), effects, pieces of ice at the feet.
 Animations that run once (being hit, parrying, dying) still play, so that no turn waits for one that is stopped.
