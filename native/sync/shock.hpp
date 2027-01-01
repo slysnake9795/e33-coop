@@ -15,6 +15,7 @@ void tick();               // the line on screen
 // The living ones that are shocked or Overloaded, for the mark at their health bar or portrait (ui/plates_ui.cpp).
 struct Mark { RC::Unreal::UObject* who = nullptr; int spot = 0; bool boss = false; int stacks = 0, needs = 0; bool conductive = false; int over = 0; };
 std::vector<Mark> marks(bool heroes = false);
+bool cast_shocked();   // an enemy that this turn's skill shocked still is, so there is something for a second Stain to extend (hero_skills.cpp)
 void test_shock(RC::Unreal::UObject* character);   // test only: one stack short of Overloaded
 
 // For the comparison between the PCs. Part of hero_skills::shared_fields and set_shared, same rules as there.
