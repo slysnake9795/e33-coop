@@ -24,6 +24,11 @@ jobs:
         run: cmake --build build_tools
       - name: Unit tests
         run: ctest --test-dir build_tools --output-on-failure
+      - name: The startup crash on purpose, as it was before D72 (only shown, must not pass)
+        run: |
+          build_tools/test_live_patch.exe unsafe
+          "exit code 0x{0:X8}" -f $LASTEXITCODE
+          exit 0
       - name: Two stand-in players watch a cutscene together (D49)
         run: |
           $f = (Resolve-Path build_tools/fakepeer.exe).Path
