@@ -238,6 +238,12 @@ constexpr const char* kTemplate =
     "# bleed off\r\n"
     "# Percent of the plates that count against Sciel's own hits in Twilight (100: all, as for everyone):\r\n"
     "# twilight_plates = 50\r\n"
+    "# Shock: stacks of a critical lightning hit, and one more for this many percent of the health it takes, percent of a hit that jumps to each neighbor at full stacks, turns, turns of Conductive Shock:\r\n"
+    "# shock = 1, 3, 50, 1, 3\r\n"
+    "# Overloaded: an enemy takes the percent of its health that its Break bar holds, divided by this, in stacks; heroes and enemies whose bar is no measure; such bosses; turns; percent more elemental damage:\r\n"
+    "# overload = 3, 13, 30, 3, 25\r\n"
+    "# No shock, lightning as in the game:\r\n"
+    "# shock off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 
@@ -276,6 +282,7 @@ const Rules& now() { return g_now; }
 const Rules& planned() { return game::in_battle() ? g_now : g_mine; }
 int fight_level() { return g_level; }
 bool skills_on() { return g_now.on && g_now.skills; }
+bool shock_planned() { return planned().on && planned().shock_on; }
 bool bleed_planned() { return planned().on && planned().bleed_on; }
 bool skills_planned() { return game::in_battle() ? skills_on() : g_mine.on && g_mine.skills; }
 

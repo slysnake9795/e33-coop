@@ -18,6 +18,9 @@ struct Plated { RC::Unreal::UObject* enemy = nullptr; int spot = 0, start = 0, l
 struct View { uint64_t fight = 0; uint32_t turn = 0; std::vector<Plated> enemies; };
 View view();
 
+// What is left of damage that jumps to this one from a neighbor (shock.cpp): its plates block their share, and its limit per attack counts.
+double let_through(RC::Unreal::UObject* stats, double amount);
+
 // Plates left and armor, for the comparison between the PCs. Part of hero_skills::shared_fields and set_shared, same rules as there.
 std::vector<std::pair<std::string, int64_t>> shared_fields(RC::Unreal::UObject* character);
 void set_shared(RC::Unreal::UObject* character, const std::vector<std::pair<std::string, int64_t>>& wanted);

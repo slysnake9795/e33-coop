@@ -163,7 +163,9 @@ bool put(const std::string& name, uint8_t* at, size_t n, bool on, Ours ours)
 std::string coop_ours(const Entry& e, std::string game)
 {
     // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
-    const std::string key = e.key, line = ui::text(key + "_line");
+    const std::string key = e.key;
+    std::string line = ui::text(key + "_line");
+    if (balance::shock_planned() && key == "skill_mayhem") skill_text::replace(line, ui::text("skill_mayhem_shock_from"), ui::text("skill_mayhem_shock_to"));
     // Four skills reach more heroes than the game's text says. In From Fire's and Sciel's Rush that is all there is to say.
     const bool other = (key == "skill_powerful" || key == "skill_from_fire" || key == "skill_guard_up" || key == "skill_sciel_rush") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
     return other && (key == "skill_from_fire" || key == "skill_sciel_rush") ? game : key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
@@ -176,6 +178,11 @@ bool only_bleed(const Entry& e) { return std::string_view(e.key).starts_with("bl
 std::string skill_ours(const Entry& e, std::string game)
 {
     if (balance::skills_planned() && !only_bleed(e)) game = coop_ours(e, std::move(game));
+    const std::string_view key = e.key;
+    if (balance::shock_planned() && balance::skills_planned() && (key == "skill_thunderfall" || key == "skill_electrify")) {
+        while (!game.empty() && (game.back() == '\n' || game.back() == '\r' || game.back() == ' ')) game.pop_back();
+        game += "\n" + ui::text("skill_conductive", {std::to_string(static_cast<int>(balance::planned().shock_numbers.long_turns))});
+    }
     const double w = bleed_weight(e);
     if (w <= 0) return game;
     const auto& n = balance::planned().bleed_numbers;
@@ -203,12 +210,15 @@ std::string picto_ours(const char* id, const std::string& game)
     return all != key + "_all" ? all : skill_text::with_effect(game, "", "", ui::text(key + "_line"));   // a text that isn't there comes back as its key
 }
 
+// A row of the game's table by its own name, or by the class of its effect.
+bool row_of(const game::PassiveRow& row, const char* id) { return pictos::same(row.id, id) || (!row.cls.empty() && pictos::same(row.cls, pictos::effect_class(id))); }
+
 bool apply_pictos(bool on)
 {
     bool changed = false;
     for (const auto& row : game::passive_rows())
         for (const char* id : pictos::kAll)
-            if (pictos::same(row.id, id)) changed |= put("picto_" + std::string(id) + "@" + row.table, row.text, row.text_size, on, [&](const std::string& game) { return picto_ours(id, game); });
+            if (row_of(row, id)) changed |= put("picto_" + std::string(id) + "@" + row.table, row.text, row.text_size, on, [&](const std::string& game) { return picto_ours(id, game); });
     return changed;
 }
 
@@ -226,12 +236,12 @@ void refresh_pictos(bool on)
         if (!text) continue;
         const std::string id = ue::get_name_string(o, STR("PassiveEffectID"));
         const char* ours = nullptr;
-        for (const char* k : pictos::kAll) if (pictos::same(id, k)) ours = k;
+        for (const auto& row : rows) if (pictos::same(row.id, id)) for (const char* k : pictos::kAll) if (row_of(row, k)) ours = k;
         if (!ours) continue;
         auto* at = text->ContainerPtrToValuePtr<uint8_t>(sp->ContainerPtrToValuePtr<void>(o));
         const size_t n = static_cast<size_t>(text->GetSize());
         for (const auto& row : rows) {
-            if (!pictos::same(row.id, ours) || row.text_size != n) continue;
+            if (!row_of(row, ours) || row.text_size != n) continue;
             const std::string want = read(Bytes(row.text, row.text + n));
             if (want.empty() || read(Bytes(at, at + n)) == want) break;
             const Bytes made = make(want);
@@ -264,7 +274,7 @@ void tick(double dt)
 {
     static double now = 0, next = 0;
     static UObject* level = nullptr;
-    static bool was_on = false, was_bleed = false, was_menu = false, was_battle = false;
+    static bool was_on = false, was_bleed = false, was_shock = false, was_menu = false, was_battle = false;
     static const char* due = nullptr;   // why a look is needed
     now += dt;
     if (now < next) return;
@@ -275,13 +285,13 @@ void tick(double dt)
     // with a look twice a second, no text ever had to be put back after fights, trips to the camp or a save loaded again. A look at each of these moments
     // finds the skills of a new hero, and those the game loads anew after all ("again" and "moved" in the log line).
     const bool on = balance::skills_planned();   // also before the game is open for co-op (Dan's choice, 2026-12-29)
-    const bool bleeds = balance::bleed_planned();
+    const bool bleeds = balance::bleed_planned(), shocks = balance::shock_planned();
     const bool menu = game::pause_menu_visible(), battle = game::in_battle();
     if (controller != level) due = "level";
-    else if (on != was_on || bleeds != was_bleed) due = "switch";
+    else if (on != was_on || bleeds != was_bleed || shocks != was_shock) due = "switch";
     else if (battle != was_battle) due = "fight";
     else if (menu != was_menu) due = "menu";
-    level = controller; was_on = on; was_bleed = bleeds; was_menu = menu; was_battle = battle;
+    level = controller; was_on = on; was_bleed = bleeds; was_shock = shocks; was_menu = menu; was_battle = battle;
     if (!due || (!on && !bleeds && g_slots.empty())) { due = nullptr; return; }
     if (!prof::claim_heavy("skill_texts")) { next = now; return; }
     const auto t0 = std::chrono::steady_clock::now();

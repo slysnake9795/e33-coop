@@ -1,4 +1,4 @@
-// Co-op effects of nine Act 1 pictos (Dan's choices, 2026-12-30):
+// Co-op effects of ten Act 1 pictos (Dan's choices, 2026-12-30):
 //  - Rewarding Mark: when the game gives the 2 AP, the hero who placed the Mark gets 1 AP too, if that is another one;
 //  - Dead Energy II, Energising Break: when the game gives the 3 AP, every other hero gets 1 AP;
 //  - SOS Shell: when the game gives the Shell, the ally with the lowest share of health gets Shell too;
@@ -6,7 +6,8 @@
 //  - Cleansing Tint: a Healing Tint takes the harmful statuses off the whole team, Curse too;
 //  - Teamwork: 10 % more damage for each living ally instead of 10 % while all are alive;
 //  - Death Bomb: when the wearer goes down, the living allies get Powerful;
-//  - Perilous Parry: no AP for a parry any more, but counterattacks deal double damage. The double damage taken stays the game's.
+//  - Perilous Parry: no AP for a parry any more, but counterattacks deal double damage. The double damage taken stays the game's;
+//  - Critical Burn (Dan, 2027-01-01, because many skills play off critical hits now): on a burning enemy 25 % more critical damage instead of 25 % more critical chance.
 // Where it can, each one hangs on the game's own effect, so its own conditions ("once per turn") stay, and it happens on both PCs: nothing is sent.
 // The same picto on several heroes: only the hero whose picto it was counts, one time, so the gifts don't multiply.
 #include "pictos.hpp"
@@ -15,6 +16,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include "../common/jsonlog.hpp"
 #include "../common/pictos.hpp"
 #include "../hooks/game.hpp"
@@ -152,6 +154,15 @@ void cleanse()
     }
 }
 
+UObject* burn_critter(UObject* damages)   // the wearer of Critical Burn whose hit this is, on a burning enemy
+{
+    UObject* st = ue::get_object(damages, STR("SourceCharacter"));
+    UObject* hero = ue::component_owner(st);
+    if (!hero || !game::is_player(hero) || !has(st, kCriticalBurn)) return nullptr;
+    for (const auto& b : game::buffs(ue::get_object(damages, STR("TargetCharacter")))) if (b.cls == "BP_BattleBuff_Burn_C") return hero;
+    return nullptr;
+}
+
 // A hero's hit that is about to be dealt: Teamwork, and Perilous Parry's counterattacks.
 double times_for(UObject* hero, std::string& why)
 {
@@ -173,9 +184,45 @@ double times_for(UObject* hero, std::string& why)
 
 } // namespace
 
+void before_crit_roll(UObject* damages)
+{
+    if (!on()) return;
+    UObject* hero = burn_critter(damages);
+    if (!hero) return;
+    const double had = ue::get_double(damages, STR("ExtraCriticalHitDamageMultiplier"));
+    ue::set_double(damages, STR("ExtraCriticalHitDamageMultiplier"), had + kCriticalBurnDamage);
+    log().write("pi_burn_crit", JsonObj().add("by", game::char_class(hero)).add("extra_damage_before", had).add("extra_damage", ue::get_double(damages, STR("ExtraCriticalHitDamageMultiplier")))
+                                    .add("extra_chance", ue::get_double(damages, STR("ExtraCriticalHitChance"))), turn());
+}
+
 void init(HookBus& bus)
 {
     using game::path::fn;
+    // Critical Burn: all effects add their critical chance in here. What this one adds, 25 points, is taken off again.
+    static const std::wstring chance = L"/Game/Gameplay/Buffs/BP_BattleBuffComponent.BP_BattleBuffComponent_C:ProcessDealtDamageCriticalHitChance";
+    static std::vector<std::pair<UObject*, double>> before;
+    auto damages_of = [](HookCtx& ctx, UFunction* f) -> UObject* {
+        for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::IncludeDeprecated))
+            if (p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm) && CastField<FObjectProperty>(p))
+                if (UObject* o = ue::read_param_object(ctx, f, p->GetName().c_str()); o && game::char_class(o) == "BP_BattleDamages_C") return o;
+        return nullptr;
+    };
+    bus.pre(chance, [damages_of](HookCtx& ctx, UFunction* f) {
+        if (before.size() > 8) before.clear();
+        if (UObject* d = on() ? damages_of(ctx, f) : nullptr) before.emplace_back(d, ue::get_double(d, STR("ExtraCriticalHitChance")));
+    });
+    bus.post(chance, [damages_of](HookCtx& ctx, UFunction* f) {
+        if (before.empty()) return;
+        UObject* d = on() ? damages_of(ctx, f) : nullptr;
+        if (!d || d != before.back().first) return;
+        const double was = before.back().second, now = ue::get_double(d, STR("ExtraCriticalHitChance"));
+        before.pop_back();
+        UObject* hero = burn_critter(d);
+        if (!hero) return;
+        const bool there = now - was > kCriticalBurnGame - 1e-6;
+        if (there) ue::set_double(d, STR("ExtraCriticalHitChance"), now - kCriticalBurnGame);
+        log().write("pi_burn_chance", JsonObj().add("by", game::char_class(hero)).add("before", was).add("game", now).add("now", ue::get_double(d, STR("ExtraCriticalHitChance"))).add("ok", there), turn());
+    });
     bus.post(fn(game::path::Stats, L"ActivateBuff"), [](HookCtx& ctx, UFunction*) {
         if (g_busy || !on() || !caller(ctx, {kSosShell})) return;   // SOS Shell gives its Shell
         UObject* hero = ue::component_owner(ctx.Context);

@@ -185,7 +185,7 @@ function Show-Card($ev) {
     Say ($skill.Count -and ($skill[0].data.sun_given -or $skill[0].data.moon_given)) "Sciel's next skill gave its own card"
     Say (@($all | Where-Object { $_.ev -eq "hs_break_gift" -and $_.data.hero -eq "Sciel" -and $_.data.ok -and $skill.Count -and $_.turn -eq $skill[0].turn }).Count) "the waiting card came after that skill"
     Say (@($all | Where-Object { $_.ev -eq "hs_twilight" -and $_.data.on -and $_.turn -gt $t }).Count) "Twilight came again"
-    $odd = @($all | Where-Object { $_.ev -in "bleed_error", "bleed_changed" }); Say (-not $odd) "bleed with a wrong number: $($odd.Count)"
+    $odd = @($all | Where-Object { $_.ev -in "fixed_hit_error", "fixed_hit_changed" }); Say (-not $odd) "bleed with a wrong number: $($odd.Count)"
 }
 
 # The short first fight: each turn in a line, then the answers.
@@ -197,7 +197,7 @@ function Show-First($ev) {
             "tr_turn" { "turn $($e.turn): $($d.actor)" }
             "hs_twilight" { "   Twilight $(if ($d.on) { "with $($d.cards) cards" } else { 'over' })" }
             "bleed_hit" { "   $($d.skill) took $([math]::Round($d.lost)) health: $($d.new_stacks) stacks of $($d.each) a turn, now $($d.stacks) with $([math]::Round($d.left)) left" }
-            "bleed_changed" { "   the game would have shown $($d.game) instead of $($d.wanted)" }
+            "fixed_hit_changed" { "   the game would have shown $($d.game) instead of $($d.wanted)" }
             "bleed_ui" { "   shown at the health bar: $($d.text)" }
             "bleed_tick" { "   bleed took $([math]::Round($d.lost)) of $($d.wanted) wanted, $($d.stacks) stacks go on" }
         }
@@ -208,7 +208,7 @@ function Show-First($ev) {
     Say ($seen.Count) "stacks shown at the health bar: $($seen.Count) times"
     Say ($tick.Count -and -not @($tick | Where-Object { -not $_.data.ok }).Count) "bleed took health: $($tick.Count) times, $(@($tick | Where-Object { -not $_.data.ok }).Count) times not the wanted damage"
     if ($tick.Count) { Write-Host "      $($tick[0].data.info)" }
-    $odd = @($all | Where-Object { $_.ev -in "bleed_error", "bleed_changed" }); Say (-not $odd) "bleed damage that the game changed, or parts not found: $($odd.Count)"
+    $odd = @($all | Where-Object { $_.ev -in "fixed_hit_error", "fixed_hit_changed" }); Say (-not $odd) "bleed damage that the game changed, or parts not found: $($odd.Count)"
 }
 
 Stop-Peer

@@ -22,15 +22,19 @@ const defs = `<defs>${grad('bronze', 'linearGradient x1="0" y1="0" x2="1" y2="1"
   ${grad('grey', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#8d8a85'], [.5, '#4c4a47'], [1, '#6d6a65']])}
   ${grad('riv-bronze', 'radialGradient cx=".35" cy=".35"', [[0, '#ffe2b0'], [1, '#6b3d18']])}${grad('riv-grey', 'radialGradient cx=".35" cy=".35"', [[0, '#c9c6c0'], [1, '#3a3836']])}
   <filter id="sh" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="1" stdDeviation="1.1" flood-opacity=".75"/></filter></defs>`;
-// The icons of frost, frozen, brittle and bleed (Dan, 2026-12-31): tiles of 40 x 40 units. The number on them is written by the mod.
+// The icons of frost, frozen, brittle and bleed (Dan, 2026-12-31), shock, Conductive Shock and Overloaded in the same style: tiles of 40 x 40 units. The number on them is written by the mod.
 const blot = 'M20 2 C27 1 33 4 36 10 C40 16 38 22 37 28 C34 35 27 38 20 38 C12 39 6 35 3 28 C1 21 2 15 5 10 C8 4 14 2 20 2Z';
+const bolt = 'M23.5 4 L10.5 22.5 H18.5 L15.5 36 L30 16 H21.5 Z';
 const icons = {
   icon_frost: `<g fill="none" stroke="#bfe9ff" stroke-width="2.5" stroke-linecap="round">${[0, 60, 120].map(a => `<path transform="rotate(${a} 20 20)" d="M20 5.5V34.5M15.8 8.2L20 12.2L24.2 8.2M15.8 31.8L20 27.8L24.2 31.8"/>`).join('')}</g><circle cx="20" cy="20" r="3" fill="#fff"/>`,
   icon_frozen: `<path d="M20 4 32 12 33 27 20 36 7 27 8 12Z" fill="url(#ice)" stroke="#f2fcff" stroke-width="1.3"/><path d="M20 4 17 17 8 12M17 17 27 20 32 12M27 20 33 27M27 20 20 36M17 17 7 27" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.1"/>`,
   icon_brittle: `<path d="M19 4 31 11 33 26 21 36 8 28 7 12Z" fill="url(#stone)" stroke="#f4e9d6" stroke-width="1.2"/><path d="M22 4 17 13 23 18 16 26 20 36M17 13 8 15M23 18 33 20M16 26 9 28" fill="none" stroke="#1a1410" stroke-width="2"/>`,
+  icon_shock: `<path d="${bolt}" fill="url(#spark)" stroke="#f3ecff" stroke-width="1.2" stroke-linejoin="round"/>`,
+  icon_conductive: `<path d="M9 29 C4 20 7 9 17 6 M31 11 C36 20 33 31 23 34" fill="none" stroke="#c9b2ff" stroke-width="2.2" stroke-linecap="round"/><path d="${bolt}" fill="url(#spark)" stroke="#f3ecff" stroke-width="1.2" stroke-linejoin="round"/>`,
+  icon_overload: `<path d="M20 2 L23.6 11.5 L32.7 7.3 L28.5 16.4 L38 20 L28.5 23.6 L32.7 32.7 L23.6 28.5 L20 38 L16.4 28.5 L7.3 32.7 L11.5 23.6 L2 20 L11.5 16.4 L7.3 7.3 L16.4 11.5Z" fill="url(#burst)" stroke="#fff3c4" stroke-width="1.1"/><path transform="translate(20 20) scale(.62) translate(-20 -20)" d="${bolt}" fill="#2a1746" stroke="#2a1746" stroke-width="1" stroke-linejoin="round"/>`,
   icon_bleed: `<path d="M20 4 C25 13 31 18 31 25.5 A11 11 0 0 1 9 25.5 C9 18 15 13 20 4Z" fill="url(#blood)" stroke="#ffb3a8" stroke-width="1.1"/><path d="M14 25c0 4 2 6 5 7" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="1.6" stroke-linecap="round"/>`,
 };
-const icon_defs = `<defs>${grad('ice', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#e8f9ff'], [.5, '#6cbbe6'], [1, '#2a6c9f']])}${grad('stone', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#f1e6d2'], [1, '#9a7f58']])}${grad('blood', 'linearGradient x1="0" y1="0" x2="0" y2="1"', [[0, '#ff6a55'], [1, '#8d0f14']])}</defs>`;
+const icon_defs = `<defs>${grad('ice', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#e8f9ff'], [.5, '#6cbbe6'], [1, '#2a6c9f']])}${grad('stone', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#f1e6d2'], [1, '#9a7f58']])}${grad('blood', 'linearGradient x1="0" y1="0" x2="0" y2="1"', [[0, '#ff6a55'], [1, '#8d0f14']])}${grad('spark', 'linearGradient x1="0" y1="0" x2="0" y2="1"', [[0, '#e6dbff'], [.5, '#a884ff'], [1, '#5b34c9']])}${grad('burst', 'linearGradient x1="0" y1="0" x2="1" y2="1"', [[0, '#fff0a8'], [.5, '#ffc53d'], [1, '#e07b12']])}</defs>`;
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 36, height: 48 }, deviceScaleFactor: 2.5 });

@@ -12,6 +12,7 @@
 #include "../../native/common/plates_card.hpp"
 #include "../../native/common/skill_text.hpp"
 #include "../../native/common/skills.hpp"
+#include "../../native/common/shock.hpp"
 #include "../../native/common/release.hpp"
 
 using namespace e33::release;
@@ -183,6 +184,45 @@ static void test_balance()
         CHECK(!s.any() && !s.begun);
         Numbers next; next.only_next = true;
         CHECK(ally_thaws(n, 0, 3) && !ally_thaws(n, 1, 1) && ally_thaws(next, 0, 1) && !ally_thaws(next, 0, 2));
+    }
+    {   // shock (sync/shock.cpp): a share of each hit jumps to the neighbors, and with enough of it Overloaded
+        using namespace e33::shock;
+        const Numbers n;
+        auto near = [](double a, double b) { return a - b < 1e-6 && b - a < 1e-6; };
+        bad.clear();
+        const Rules o = from_host(text(parse("shock = 2, 4, 40, 2, 5\noverload 4 10 20 2 50\nshock 1 2\nshock maybe", defaults(), &bad)));
+        CHECK(defaults().shock_on && defaults().shock_numbers == n && bad.size() == 2 && o.shock_on && (o.shock_numbers == Numbers{2, 4, 40, 2, 5, 4, 10, 20, 2, 50}));
+        CHECK(!from_host(text(parse("shock off", defaults()))).shock_on && text(defaults()).size() < 3000);
+        CHECK(needed(n, false, 30, true) == 10 && needed(n, false, 40, false) == 13 && needed(n, false, 60, true) == 20 && needed(n, false, 90, true) == 30);   // Evêque, Portier, Lampmaster, Simon
+        CHECK(needed(n, true, 0, false) == 13 && needed(n, false, 150, false) == 13 && needed(n, false, 1000, true) == 30 && needed(n, false, 0, false) == 13 && needed(n, false, 1, false) == 1);
+        CHECK(gained(n, 10, 696) == 1 && gained(n, 21, 700) == 2 && gained(n, 141, 232) == 21 && gained(n, 0, 696) == 0 && gained(n, 5, 0) == 0);
+        State s;
+        add(n, s, 6, false);
+        CHECK(s.stacks == 6 && s.turns == 1 && near(mirrored(n, s, 12), 0.25) && near(mirrored(n, s, 6), 0.5) && near(mirrored(n, s, 3), 0.5) && !overloads(s, 7) && overloads(s, 6));
+        turn_ends(s);
+        CHECK(s.stacks == 6);   // not its turn
+        turn_begins(s); turn_ends(s);
+        CHECK(!s.any() && !s.begun);
+        turn_begins(s); s.begun = true;   // shocked in its own turn, by a counterattack: that turn doesn't count
+        add(n, s, 2, false); turn_ends(s);
+        CHECK(s.stacks == 2 && s.turns == 1);
+        make_conductive(n, s);
+        for (int i = 0; i < 3; ++i) { CHECK(s.stacks == 2 && s.conductive); turn_begins(s); turn_ends(s); }
+        CHECK(!s.any() && !s.conductive);
+        add(n, s, 20, true); overload(n, s);
+        CHECK(s.stacks == 0 && s.over == 3 && near(hit_times(n, s, 2), 1.25) && hit_times(n, s, Physical) == 1 && !overloads(s, 13));
+        add(n, s, 5, true);
+        CHECK(s.stacks == 0);
+        for (int i = 0; i < 3; ++i) { CHECK(s.over == 3 - i); turn_begins(s); turn_ends(s); }
+        CHECK(!s.any() && hit_times(n, s, 2) == 1);
+        CHECK(hits_all(10, "X") && hits_all(3, "PerfectBreak") && !hits_all(1, "Electrify") && !hits_all(10, "ThunderFall") && !hits_all(10, "Thunderfall") && !hits_all(3, "ShadowBringer"));
+        const std::vector<Stand> row{{0, 500, 0}, {1, 500, 300}, {2, 520, -300}, {3, 500, 600}};   // in a row: 2 0 1 3
+        using I = std::vector<int>;
+        CHECK((neighbors(row, 0, 100, 0) == I{2, 1}) && (neighbors(row, 0, 100, 2) == I{0}) && (neighbors(row, 0, 100, 1) == I{0, 3}) && neighbors(row, 0, 0, 9).empty() && neighbors({}, 0, 0, 0).empty());
+        auto fallen = row; fallen[0].alive = false;
+        CHECK((neighbors(fallen, 0, 100, 2) == I{1}));   // over a fallen one
+        using e33::hero_skills::second_stain;
+        CHECK(second_stain({2, 4}, {2}) == 4 && second_stain({2, 7}, {2}) == 7 && second_stain({7}, {7}) == 0 && second_stain({7, 7}, {7}) == 7 && second_stain({2, 5}, {2}) == 0 && second_stain({2, 7, 4}, {2}) == 4);
     }
     using e33::skills::Skill; using e33::skills::goblu_skill;
     CHECK(goblu_skill({"ReceiveDamage", "PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "JumpAttackActionEvent"}) == Skill::Jumps);

@@ -1,5 +1,6 @@
 // Abonnements aux fonctions du jeu (hooks) du mode coop.
 #include "coop_internal.hpp"
+#include "fixed_hit.hpp"
 #include "hero_skills.hpp"
 
 namespace e33::coop::detail {
@@ -760,7 +761,7 @@ void subscribe()
         record_hit_target(game::spot(attacker), es, trace_frames(ctx.TheStack.PreviousFrame(), 6));
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (s.role == Role::Solo || !s.battle.active) return;
+        if (fixed_hit::paying() || s.role == Role::Solo || !s.battle.active) return;
         UObject* hero = ue::component_owner(ctx.Context);
         if (!hero || !game::is_player(hero)) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
@@ -774,6 +775,7 @@ void subscribe()
         it->second.perfect_dodge = ue::read_out_bool(ctx, f, STR("IsPerfectDodge")).value_or(false);
     });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (fixed_hit::paying()) return;
         auto& b = s.battle;
         const bool parried = ue::read_out_bool(ctx, f, STR("ParrySuccess")).value_or(false);
         const bool dodged = ue::read_out_bool(ctx, f, STR("DodgeSuccess")).value_or(false);

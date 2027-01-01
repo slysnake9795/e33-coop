@@ -18,7 +18,8 @@ inline constexpr const char* kCleansingTint = "CleansingTint";
 inline constexpr const char* kTeamwork = "Teamwork";
 inline constexpr const char* kDeathBomb = "DeathBombPhysical";
 inline constexpr const char* kPerilousParry = "ManOfParry";
-inline constexpr const char* kAll[] = {kRewardingMark, kDeadEnergy2, kEnergisingBreak, kSosShell, kHealingMark, kCleansingTint, kTeamwork, kDeathBomb, kPerilousParry};
+inline constexpr const char* kCriticalBurn = "CritChanceBurn";
+inline constexpr const char* kAll[] = {kRewardingMark, kDeadEnergy2, kEnergisingBreak, kSosShell, kHealingMark, kCleansingTint, kTeamwork, kDeathBomb, kPerilousParry, kCriticalBurn};
 
 // The class of each effect, from the same table (build 84 to 95 logs). Not always "BP_LU_" and the name.
 inline std::string_view effect_class(std::string_view id)
@@ -32,6 +33,7 @@ inline std::string_view effect_class(std::string_view id)
     if (id == kTeamwork) return "BP_LU_Teamwork_C";
     if (id == kDeathBomb) return "BP_LU_DeathBomb_C";
     if (id == kPerilousParry) return "BP_LU_ParryApX2DamageReceivedX2_C";
+    if (id == kCriticalBurn) return "BP_LU_CritChanceOnBurn_C";   // the name of its file; its row in the table is not known
     return {};
 }
 
@@ -40,6 +42,8 @@ inline constexpr double kHealingMarkShare = 0.25;    // of the healed ally's own
 inline constexpr double kTeamworkPerAlly = 0.10;
 inline constexpr double kTeamworkGame = 1.10;        // what the game itself gives while all allies are alive
 inline constexpr double kPerilousCounter = 2;
+inline constexpr double kCriticalBurnGame = 0.25;    // the critical chance that the game gives on a burning enemy
+inline constexpr double kCriticalBurnDamage = 0.25;  // and the critical damage that it gives instead
 
 inline bool same(std::string_view a, std::string_view b)   // the game isn't strict about capitals: BP_LU_rewardingMark_C
 {

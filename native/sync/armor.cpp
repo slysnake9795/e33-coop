@@ -25,8 +25,8 @@
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
 #include "balance.hpp"
-#include "bleed.hpp"
 #include "coop_internal.hpp"
+#include "fixed_hit.hpp"
 #include "hero_skills.hpp"
 
 using namespace RC;
@@ -315,6 +315,16 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
     }
 }
 
+double let_through(UObject* stats, double amount)
+{
+    UObject* who = ue::component_owner(stats);
+    if (!who || game::is_player(who) || amount <= 0 || !ready()) return amount;
+    if (!is_broken(stats)) amount *= plates_let_through(numbers(), plates_of(stats, who).left);
+    amount = std::round(amount);
+    if (Attack* a = attack_on(stats, who)) { amount = std::min(amount, a->left); a->left -= amount; }
+    return amount;
+}
+
 View view()
 {
     View v;
@@ -397,7 +407,7 @@ void init(HookBus& bus)
         }
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (bleed::paying() || !on()) return;
+        if (fixed_hit::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         if (!who || !builder) return;
@@ -430,7 +440,7 @@ void init(HookBus& bus)
         g.broken[ctx.Context] = g.number;
     });
     bus.pre(fn(game::path::Stats, L"ReduceHP"), [](HookCtx& ctx, UFunction* f) {
-        if (bleed::paying() || !on()) return;
+        if (fixed_hit::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         if (!who || game::is_player(who)) return;
         Blow* b = !g_blows.empty() && g_blows.back().target == ctx.Context ? &g_blows.back() : nullptr;
@@ -452,7 +462,7 @@ void init(HookBus& bus)
         log().write("armor_reduce", JsonObj().add("enemy", game::hardcoded_name(who)).add("asked", asked).add("taken", *amount).add("left", a->left).add("in_hit", b != nullptr), turn());
     });
     bus.post_first(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (bleed::paying() || g_blows.empty() || g_blows.back().target != ctx.Context) return;
+        if (fixed_hit::paying() || g_blows.empty() || g_blows.back().target != ctx.Context) return;
         const Blow b = g_blows.back();
         g_blows.pop_back();
         if (b.times != 1) ue::set_double(b.builder, STR("FinalDamageMultiplier"), b.had);

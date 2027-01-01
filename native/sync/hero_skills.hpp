@@ -22,13 +22,15 @@ int parry_stance_ap(RC::Unreal::UObject* hero);   // what the game adds to a par
 void gift_ap(RC::Unreal::UObject* hero, const char* event);
 void gift_shell(RC::Unreal::UObject* hero);
 void gift_powerful(RC::Unreal::UObject* hero);
+void gift_rush(RC::Unreal::UObject* stats, int turns, const char* event);   // heroes and enemies
 void gift_heal(RC::Unreal::UObject* hero, RC::Unreal::UObject* by, double share, const char* event);
 void gift_raise(RC::Unreal::UObject* hero, RC::Unreal::UObject* by, double share, const char* event);   // a fallen one rises with this share of its health
 bool full_charge(RC::Unreal::UObject* gustave);
 bool stain_spent();                             // the skill that runs has spent the Stain that its effect asks for
+bool conductive();                              // the skill that runs leaves Conductive Shock (sync/shock.cpp)
 bool parries_spent();                           // the skill that runs has cashed in Maelle's parries
 int foretell_on(RC::Unreal::UObject* enemy_stats);
-bool from_burn(HookCtx& ctx);           // Burn or bleed that takes its damage, not a hit
+bool from_burn(HookCtx& ctx);           // Burn, bleed or what jumps from a shocked one that takes its damage, not a hit
 int own_twilight(RC::Unreal::UObject* hero);    // Sciel in Twilight: the Sun and Moon cards that went into it, at least 2; else 0
 
 // What these effects remember about one fighter between turns, for the comparison between the PCs (state.cpp): names that start with "Coop.",

@@ -28,11 +28,12 @@
 //  - Rebirth, when it spends three Lightning or Light Stains: the ally it revives also gets the game's own Regen, Shell and Rush for three turns;
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
-//  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP;
+//  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP; with a Lightning (or one more Light) Stain from
+//    before, that one is spent too, at the end of the turn, and their shock is conductive (shock.cpp);
 //  - Earth Rising, when it spends a Lightning or Light Stain: a random ally gets the game's own Shell;
 //  - Thermal Transfer, when it spends two Earth or Light Stains: the target's Burn stacks double.
 //  - Mayhem with four Fire Stains: very high damage, always Fire, and 100 Burn; with four Ice Stains: every enemy is Stunned and Lune plays again; with four
-//    Lightning Stains: full AP for all heroes and 6 to 12 Lightning hits, very high damage together, two more for each critical one;
+//    Lightning Stains: full AP for all heroes and 6 to 12 Lightning hits, very high damage together, two more for each critical one, Conductive Shock;
 //    with four Earth Stains: the game's own damage, always Earth, 4 Shields for Lune, 2 Shields and Shell for each ally;
 //    with four Light Stains: extreme damage, always Light, the target is Stunned, fallen heroes rise and all have full health.
 // As in skills.cpp, each one hangs on something that happens on both PCs in the same turn with the same result (a critical hit, a break,
@@ -42,9 +43,11 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <cstring>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include "../common/hero_skills.hpp"
@@ -55,7 +58,10 @@
 #include "../ui/ui.hpp"
 #include "armor.hpp"
 #include "bleed.hpp"
+#include "fixed_hit.hpp"
 #include "frost.hpp"
+#include "pictos.hpp"
+#include "shock.hpp"
 #include "balance.hpp"
 #include "coop_internal.hpp"
 
@@ -96,7 +102,9 @@ struct Fight {
     int owed = 0;                   // Thunderfall, Electrify: critical hits before the stain was spent (the game spends it after the first hits)
     std::vector<UObject*> targets;  // heroes (stats) that this skill was aimed at
     bool healed = false;            // Regen given for this skill
-    std::vector<int> stains_at_start;   // Mayhem: the stains when the skill was chosen
+    std::vector<int> stains_at_start;   // Mayhem, Thunderfall, Electrify: the stains when the skill was chosen
+    bool conductive = false;        // Thunderfall, Electrify: a second Stain makes their shock last longer
+    int second_stain = 0;           // that one, still to be spent
     int mayhem = 0;                 // Fire, Ice, Lightning, Earth or Light: four of them spent by this Mayhem
     int own_hits = 0;               // the game's own hits of this Mayhem so far: one per Stain, and each takes its Stain just before
     UObject* changed = nullptr;     // the damage of its last hit, and the multiplier it was given
@@ -157,6 +165,8 @@ Fight g;
 std::vector<int> g_before;          // stains before the game takes the ones a skill spends
 std::vector<std::string> g_sure_crits;   // test only: hero skills whose hits are all critical
 std::wstring g_damages_class;       // path of BP_BattleDamages_C
+std::wstring g_take_param;          // the game's name for the skill, in the function that spends Stains
+bool g_spending = false;            // the mod itself has the game spend a Stain
 
 bool on()
 {
@@ -401,6 +411,7 @@ void more_crit(UObject* damages, UObject* attacker, double points, const char* e
 
 void before_crit_roll(UObject* damages)
 {
+    pictos::before_crit_roll(damages);
     if (!on()) return;
     const bool sure = std::find(g_sure_crits.begin(), g_sure_crits.end(), g.skill) != g_sure_crits.end() && g.sure < 3 && g.adding < 2;   // a critical hit of these skills brings one more hit: never without end
     if (g.marked.empty() && g.exposed.empty() && !sure) return;
@@ -1306,6 +1317,54 @@ void sciel_turn_end()
     show_twilight();
 }
 
+// ---- Conductive Shock
+
+// The game has no function known to us that spends one Stain of a kind. So it is asked for what Earth Rising costs: one Lightning Stain, a Light one if there is none. Only at the end of
+// the turn, since it may remember what the last skill spent. If that didn't do it, the Stain is taken out of the queue by hand.
+void spend_second_stain(UObject* hero)
+{
+    if (!g.second_stain) return;
+    const int want = std::exchange(g.second_stain, 0);
+    UObject* c = component(hero, "StainHolder");
+    const auto before = stains(hero);
+    if (!c) return;
+    std::string how = "nothing to take";
+    auto taken = [&] { return spent(before, stains(hero)); };
+    UObject* skill = nullptr;
+    std::vector<UObject*> all;
+    ue::find_all_of(STR("BP_DataAsset_Skill_C"), all);
+    for (UObject* s : all) if (s && ue::to_utf8(s->GetName()) == "DA_Skill_Lune_EarthQuake") skill = s;
+    if (skill && !g_take_param.empty()) {
+        g_spending = true;
+        {
+            game::ModCall mod;
+            ue::Call take(c, STR("TryConsumeOverchargeStainsFromSkill"));
+            if (take) take.set_object(g_take_param.c_str(), skill).invoke();
+        }
+        g_spending = false;
+        how = "by the game";
+    }
+    if (taken().empty() && (std::count(before.begin(), before.end(), want) || std::count(before.begin(), before.end(), static_cast<int>(Light)))) {
+        const int kind = std::count(before.begin(), before.end(), want) ? want : static_cast<int>(Light);
+        auto* ap = CastField<FArrayProperty>(ue::prop(c, STR("StainQueue")));
+        if (ap && ap->GetInner()->GetSize() == 1) {
+            auto* arr = ap->ContainerPtrToValuePtr<FScriptArray>(c);
+            auto* data = static_cast<uint8_t*>(arr->GetData());
+            const int n = arr->Num();
+            int at = 0;
+            while (at < n && data[at] != kind) ++at;
+            if (at < n) {
+                std::memmove(data + at, data + at + 1, static_cast<size_t>(n - at - 1));
+                reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(arr) + sizeof(void*))[0] = n - 1;   // the number of entries comes right after the pointer
+                how = "by hand";
+            }
+        }
+    }
+    const auto after = stains(hero), used = spent(before, after);
+    log().write("hs_second_stain", JsonObj().add("want", want).add("how", how).add("before", text(before)).add("after", text(after)).add("spent", text(used)).add("param", ue::to_utf8(g_take_param))
+                                       .add("ok", before.empty() || (used.size() == 1 && (used[0] == Lightning || used[0] == Light))), turn());
+}
+
 // ----
 
 void stains_spent(UObject* hero)
@@ -1321,13 +1380,18 @@ void stains_spent(UObject* hero)
     else if (g.skill == kThermalTransfer) { if (!g.hit.empty()) double_burn(*g.hit.begin()); }   // else at the hit
     else if (g.skill == kRebirth) { if (g.risen) rebirth_gift(); }   // else when the ally rises
     else if (g.skill == kRockslide) { if (!g.hit.empty()) give_defenseless(*g.hit.begin()); }   // the same
-    else if (g.skill == kThunderfall || g.skill == kElectrify) { game::ModCall mod; for (; g.owed > 0; --g.owed) give_ap(1); }
+    else if (g.skill == kThunderfall || g.skill == kElectrify) {
+        g.second_stain = balance::now().shock_on ? second_stain(g.stains_at_start, used) : 0;
+        g.conductive = g.second_stain != 0;
+        game::ModCall mod;
+        for (; g.owed > 0; --g.owed) give_ap(1);
+    }
     else if (marks(g.skill)) mark_burning();   // already hit; else at the hit
 }
 
 } // namespace
 
-bool from_burn(HookCtx& ctx) { return bleed::paying() || frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
+bool from_burn(HookCtx& ctx) { return fixed_hit::paying() || frames_of(ctx).find("BattleBuff_Burn") != std::string::npos; }
 bool full_charge(UObject* gustave)
 {
     UObject* c = component(gustave, "UniqueMechanic_Charge");
@@ -1336,12 +1400,14 @@ bool full_charge(UObject* gustave)
 }
 int own_twilight(UObject* hero) { return hero && is(hero, "Sciel") && in_twilight(hero) ? static_cast<int>(std::max<int64_t>(2, twilight_cards(hero))) : 0; }
 bool stain_spent() { return g.stain_effect; }
+bool conductive() { return g.conductive || (g.skill == kMayhem && g.mayhem == Lightning); }
 bool parries_spent() { return g.cashed; }
 int foretell_on(UObject* enemy_stats) { return cards(enemy_stats, kForetell); }
 int parry_stance_ap(UObject* hero) { return hero && is(hero, "Maelle") && stance_of(hero) == Defensive ? 1 : 0; }
 void gift_ap(UObject* hero, const char* event) { one_ap(hero, event); }
 void gift_shell(UObject* hero) { give_shell(hero); }
 void gift_powerful(UObject* hero) { give_status(game::stats(hero), kPowerfulStatus, kGreaterPowerful, kPowerfulTurns, "hs_powerful"); }
+void gift_rush(UObject* stats, int turns, const char* event) { give_status(stats, kRush, kGreaterRush, turns, event); }
 void gift_heal(UObject* hero, UObject* by, double share, const char* event) { ally_heal(hero, by, share, event); }
 
 void gift_raise(UObject* hero, UObject* by, double share, const char* event)
@@ -1411,6 +1477,7 @@ std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
     for (auto& f : armor::shared_fields(character)) out.push_back(std::move(f));
     for (auto& f : frost::shared_fields(character)) out.push_back(std::move(f));
     for (auto& f : bleed::shared_fields(character)) out.push_back(std::move(f));
+    for (auto& f : shock::shared_fields(character)) out.push_back(std::move(f));
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -1421,6 +1488,7 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
     armor::set_shared(character, wanted);
     frost::set_shared(character, wanted);
     bleed::set_shared(character, wanted);
+    shock::set_shared(character, wanted);
     if (g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) { g = {}; g.id = coop::s.battle.id; }
     auto value = [&](const char* name) { for (const auto& [n, v] : wanted) if (n == name) return static_cast<int>(v); return 0; };
     const int spot = game::spot(character);
@@ -1477,8 +1545,20 @@ void tick()
             const std::wstring path = class_path(c), take = path + L":TryConsumeOverchargeStainsFromSkill";
             if (path.empty()) continue;
             if (!hooked.insert(path).second) { bus.recheck(take); continue; }
-            bus.pre(take, [](HookCtx& ctx, UFunction*) { if (on()) g_before = stains(ue::component_owner(ctx.Context)); });
-            bus.post(take, [](HookCtx& ctx, UFunction*) { if (on()) stains_spent(ue::component_owner(ctx.Context)); });
+            bus.pre(take, [](HookCtx& ctx, UFunction* f) {
+                if (!on() || g_spending) return;
+                g_before = stains(ue::component_owner(ctx.Context));
+                if (!g_take_param.empty() || !f) return;
+                std::string params;
+                for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::IncludeDeprecated)) {
+                    if (!p->HasAnyPropertyFlags(EPropertyFlags::CPF_Parm)) continue;
+                    UObject* o = CastField<FObjectProperty>(p) ? ue::read_param_object(ctx, f, p->GetName().c_str()) : nullptr;
+                    params += ue::to_utf8(p->GetName()) + "=" + game::char_class(o) + " ";
+                    if (o && g_take_param.empty() && game::char_class(o) == "BP_DataAsset_Skill_C") g_take_param = p->GetName();
+                }
+                log().write("hs_take_params", JsonObj().add("params", params), turn());
+            });
+            bus.post(take, [](HookCtx& ctx, UFunction*) { if (on() && !g_spending) stains_spent(ue::component_owner(ctx.Context)); });
         } else if (UObject* k = component(h, "UniqueMechanic_Foretell")) {
             const std::wstring path = class_path(k);
             if (path.empty()) continue;
@@ -1507,7 +1587,8 @@ void init(HookBus& bus)
         UObject* cur = game::current_character();
         g.actor = -1;
         g.skill.clear();
-        g.stain_effect = false;
+        g.stain_effect = g.conductive = false;
+        g.second_stain = 0;
         g.owed = 0;
         g.risen = nullptr;
         g.broke = g.shared = g.on_fire = g.struck = g.ally_fire = g.encore = g.again = g.curse = false;
@@ -1523,7 +1604,7 @@ void init(HookBus& bus)
         g.mayhem = g.hits = g.own_hits = g.landed = g.planned = g.brought_two = g.bonus = g.adding = 0;
         g.target = g.changed = nullptr;
         g.to_come.clear();
-        g.stains_at_start = g.skill == kMayhem ? stains(cur) : std::vector<int>{};
+        g.stains_at_start = g.skill == kMayhem || g.skill == kThunderfall || g.skill == kElectrify ? stains(cur) : std::vector<int>{};
         g.sure = 0;
         if (is(cur, "Sciel")) sciel_begins(cur);
         if (is(cur, "Maelle")) {
@@ -1544,6 +1625,7 @@ void init(HookBus& bus)
     bus.pre(fn(game::path::BattleChar, L"OnTurnEnded"), [](HookCtx& ctx, UFunction*) {
         if (g.skill.empty() || !on() || g.skill.empty() || !game::is_player(ctx.Context) || game::spot(ctx.Context) != g.actor) return;   // on() clears what an earlier fight left
         if (g.skill == kMayhem) mayhem_turn_end();
+        spend_second_stain(ctx.Context);
         gustave_turn_end();
         maelle_turn_end();
         sciel_turn_end();
@@ -1557,7 +1639,8 @@ void init(HookBus& bus)
         g.raised.clear();
         g.actor = -1;
         g.skill.clear();
-        g.stain_effect = false;
+        g.stain_effect = g.conductive = false;
+        g.second_stain = 0;
         g.hit.clear();
         if (g.parries > 0) if (UObject* h = maelle(); !h || game::is_dead_fast(h)) g.parries = 0;
         g_blows.clear();
@@ -1575,7 +1658,7 @@ void init(HookBus& bus)
         else if (!who || game::is_dead_fast(who)) taunt_end("down");
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction*) {   // the hit itself takes the Mark away
-        if (g.shot.empty() || !on()) return;
+        if (fixed_hit::paying() || g.shot.empty() || !on()) return;
         g.shot_hit = nullptr;
         const auto it = g.shot.find(ctx.Context);
         if (it == g.shot.end()) return;
@@ -1583,7 +1666,7 @@ void init(HookBus& bus)
         else if (!coop::s.enemy_turn || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) g.shot_hit = ctx.Context;   // not a Burn that a hero gave it
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (g.struck || !one_of_maelles(g.skill) || !on() || !one_of_maelles(g.skill)) return;   // on() clears what an earlier fight left
+        if (fixed_hit::paying() || g.struck || !one_of_maelles(g.skill) || !on() || !one_of_maelles(g.skill)) return;   // on() clears what an earlier fight left
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         UObject* who = ue::component_owner(ctx.Context);
         UObject* attacker = ue::component_owner(game::damage_source_character(builder));
@@ -1607,7 +1690,7 @@ void init(HookBus& bus)
         if (g.encore && !g.again) { g.again = true; play_again(); }   // while the skill still runs, as with Mayhem
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (g.skill != kMayhem || g.adding || !on() || g.skill != kMayhem) return;   // an added hit uses the changed builder again; on() clears what an earlier fight left
+        if (fixed_hit::paying() || g.skill != kMayhem || g.adding || !on() || g.skill != kMayhem) return;   // an added hit uses the changed builder again; on() clears what an earlier fight left
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         UObject* who = ue::component_owner(ctx.Context);
         UObject* attacker = ue::component_owner(game::damage_source_character(builder));
@@ -1623,7 +1706,7 @@ void init(HookBus& bus)
     });
     // Last of the changes before a hit: Sciel's Moon and Twilight, on top of what the skill's own effect did.
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (!on() || (g.omen == NoOmen && !g.twilight_shown)) return;
+        if (fixed_hit::paying() || !on() || (g.omen == NoOmen && !g.twilight_shown)) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         UObject* who = ue::component_owner(ctx.Context);
         UObject* attacker = ue::component_owner(game::damage_source_character(builder));
@@ -1631,14 +1714,14 @@ void init(HookBus& bus)
         before_blow(ctx.Context, builder, attacker);
     });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (g_blows.empty() || g_blows.back().target != ctx.Context) return;
+        if (fixed_hit::paying() || g_blows.empty() || g_blows.back().target != ctx.Context) return;
         const Blow b = g_blows.back();
         g_blows.pop_back();
         if (!on()) return;
         after_blow(b, ue::read_out_object(ctx, f, STR("BattleDamages")), ue::read_out_bool(ctx, f, STR("HasHit")).value_or(false));
     });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (!on()) return;
+        if (fixed_hit::paying() || !on()) return;
         UObject* damages = ue::read_out_object(ctx, f, STR("BattleDamages"));
         if (g.shot_hit == ctx.Context && g.shot_hit) {
             g.shot_hit = nullptr;

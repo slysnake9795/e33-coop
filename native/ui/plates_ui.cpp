@@ -27,6 +27,7 @@
 #include "../sync/explore.hpp"
 #include "../sync/bleed.hpp"
 #include "../sync/frost.hpp"
+#include "../sync/shock.hpp"
 #include "ui.hpp"
 #include "widgets.hpp"
 
@@ -72,8 +73,8 @@ struct Shown {
     bool seen = false;        // its place can be seen now
     Bar bar;
 };
-struct Tag { UObject* enemy = nullptr; UObject* host = nullptr; std::string built; Vec at; Bar bar; };   // a mark (frost, bleed) in front of a health bar
-struct Scene { uint64_t fight = 0; bool hud = false; std::map<int, Shown> by_spot; std::map<int, Tag> frost, bleed, heroes; };   // hud: the game shows its displays
+struct Tag { UObject* enemy = nullptr; UObject* host = nullptr; std::string built; Vec at; Bar bar; };   // a mark (frost, bleed, shock) in front of a health bar
+struct Scene { uint64_t fight = 0; bool hud = false; std::map<int, Shown> by_spot; std::map<int, Tag> frost, bleed, shock, heroes, heroes_shock; };   // hud: the game shows its displays
 Scene g;
 
 struct Card { bool open = false, closing = false, keys_up = false; double since = 0, ready_at = -1; uint64_t done_for = 0; };
@@ -374,8 +375,8 @@ void tick_enemy(const armor::Plated& v, UObject* screen, UObject* canvas, const 
     if (e.falling) fall(host, v.spot, e, unit);
 }
 
-// --- Frost and bleed --------------------------------------------------------------------------------------------
-// In front of the health bar: how much frost of how much, frozen, or how long it stays brittle; and the stacks of bleed, below that when there are both. Needs plates to be on (the fight is known through them).
+// --- Frost, bleed and shock --------------------------------------------------------------------------------------------
+// In front of the health bar: how much frost of how much, frozen, or how long it stays brittle; the stacks of bleed; shock of how much, or how long Overloaded lasts. Side by side. Needs plates to be on (the fight is known through them).
 
 constexpr double kMarkW = 176, kMarkH = 38, kMarkGap = 12;   // as words, when the picture is missing
 constexpr double kIcon = 44, kIconStep = 50;                 // as an icon with its number (Dan, 2026-12-31: D58)
@@ -476,7 +477,7 @@ void tick_marks(const std::string& kind, std::map<int, Tag>& tags, const std::ve
         m.host = host;
         m.built = want;
         m.at = {x, y};
-        log().write(kind == "Frost" ? "frost_ui" : "bleed_ui", JsonObj().add("spot", k.spot).add("text", want).add("icon", drawn).add("own_bar", host != canvas).add("x", x).add("y", y).add("unit", unit));
+        log().write(kind == "Frost" ? "frost_ui" : kind == "Shock" ? "shock_ui" : "bleed_ui", JsonObj().add("spot", k.spot).add("text", want).add("icon", drawn).add("own_bar", host != canvas).add("x", x).add("y", y).add("unit", unit));
     }
 }
 
@@ -491,15 +492,25 @@ Sign frost_sign(const frost::Mark& k)
     return s;
 }
 
-// A hero's own: at the portrait, right of the head, above the icon of the hero's own mechanic.
-void tick_portraits(UObject* screen, UObject* canvas)
+Sign shock_sign(const shock::Mark& k)
+{
+    const Rgba spark = k.over ? col(0xffe27a) : col(0xc9b2ff);
+    const std::string have = std::to_string(k.stacks), needs = std::to_string(k.needs), over = std::to_string(k.over);
+    Sign s{k.who, k.spot, k.boss, k.over ? ui::text("overload_mark", {over}) : ui::text(k.conductive ? "conductive_mark" : "shock_mark", {have, needs}), spark, col(0x120e1c, 0.9f), spark};
+    s.icon = k.over ? L"icon_overload" : k.conductive ? L"icon_conductive" : L"icon_shock";
+    s.number = k.over ? over : have;
+    if (!k.over) s.part = "/" + needs;
+    return s;
+}
+
+// The heroes' own: at the portrait, right of the head, above the icon of the hero's own mechanic. row 1: beside the first one.
+void tick_portraits(const std::string& kind, std::map<int, Tag>& tags, const std::vector<Sign>& marks, UObject* screen, UObject* canvas)
 {
     UObject* row = ue::get_object(screen, L"WBP_HUD_DisplayCharacterPortraits");
-    const auto marks = g.hud ? frost::marks(true) : std::vector<frost::Mark>{};
-    for (auto it = g.heroes.begin(); it != g.heroes.end();) {
-        if (std::any_of(marks.begin(), marks.end(), [&](const frost::Mark& k) { return k.spot == it->first; })) { ++it; continue; }
-        drop_mark("HeroFrost", it->first, it->second);
-        it = g.heroes.erase(it);
+    for (auto it = tags.begin(); it != tags.end();) {
+        if (std::any_of(marks.begin(), marks.end(), [&](const Sign& k) { return k.spot == it->first; })) { ++it; continue; }
+        drop_mark(kind, it->first, it->second);
+        it = tags.erase(it);
     }
     if (marks.empty()) return;
     struct Place { UObject* stats; Vec at, size; };
@@ -511,22 +522,21 @@ void tick_portraits(UObject* screen, UObject* canvas)
         usual = std::min(usual, q.size.x);
         bars.push_back(q);
     }
-    for (const frost::Mark& k : marks) {
-        Tag& m = g.heroes[k.spot];
+    for (const Sign& k : marks) {
+        Tag& m = tags[k.spot];
         const auto q = std::find_if(bars.begin(), bars.end(), [&](const Place& b) { return b.stats == game::stats(k.enemy); });
-        if (q == bars.end()) { drop_mark("HeroFrost", k.spot, m); continue; }
+        if (q == bars.end()) { drop_mark(kind, k.spot, m); continue; }
         const double grown = std::clamp(q->size.x / usual, 1.0, 1.5);   // the one whose turn it is
-        const double side = 40, x = q->at.x + q->size.x * 0.72 - side / 2, y = q->at.y - 85 * grown - side / 2;
-        const Sign s = frost_sign(k);
-        const std::string& want = s.words;
-        const auto there = ours(canvas, mark_prefix("HeroFrost", k.spot));
+        const double side = 40, x = q->at.x + q->size.x * 0.72 - side / 2 + k.row * (side + 8), y = q->at.y - 85 * grown - side / 2;
+        const std::string& want = k.words;
+        const auto there = ours(canvas, mark_prefix(kind, k.spot));
         if (want == m.built && !there.empty()) {
             if (std::abs(x - m.at.x) > 0.5 || std::abs(y - m.at.y) > 0.5) call_vec2(ue::get_object(there.front(), L"Slot"), L"SetPosition", L"InPosition", x, y);
             m.at = {x, y};
             continue;
         }
-        remove_ours(canvas, mark_prefix("HeroFrost", k.spot));
-        UObject* w = icon(screen, s, side, (L"HeroFrost" + std::to_wstring(k.spot)).c_str());
+        remove_ours(canvas, mark_prefix(kind, k.spot));
+        UObject* w = icon(screen, k, side, ue::from_utf8(kind + std::to_string(k.spot)).c_str());
         UObject* slot = w ? put(canvas, w, x, y, side, side) : nullptr;
         if (!slot) continue;
         call_int(slot, L"SetZOrder", L"InZOrder", 500);   // or the portrait's dark background covers it; the card is above
@@ -534,7 +544,7 @@ void tick_portraits(UObject* screen, UObject* canvas)
         m.host = canvas;
         m.built = want;
         m.at = {x, y};
-        log().write("frost_portrait", JsonObj().add("spot", k.spot).add("text", s.words).add("x", x).add("y", y).add("side", side).add("bar_x", q->at.x).add("bar_y", q->at.y).add("bar_w", q->size.x));
+        log().write(kind == "HeroFrost" ? "frost_portrait" : "shock_portrait", JsonObj().add("spot", k.spot).add("text", k.words).add("x", x).add("y", y).add("side", side).add("bar_x", q->at.x).add("bar_y", q->at.y).add("bar_w", q->size.x));
     }
 }
 
@@ -547,7 +557,22 @@ void tick_signs(UObject* screen, UObject* canvas, const Vec& size)
     for (const bleed::Mark& k : bleed::marks())
         signs.push_back({k.enemy, k.spot, k.boss, ui::text("bleed_mark", {std::to_string(k.stacks)}), col(0xe0483e), col(0x1c0808, 0.9f), col(0xff8d80), L"icon_bleed", std::to_string(k.stacks), "", g.frost.count(k.spot) ? 1 : 0});
     tick_marks("Bleed", g.bleed, signs, screen, canvas, size);
-    tick_portraits(screen, canvas);
+    signs.clear();
+    for (const shock::Mark& k : shock::marks()) {
+        signs.push_back(shock_sign(k));
+        signs.back().row = static_cast<int>(g.frost.count(k.spot) + g.bleed.count(k.spot));
+    }
+    tick_marks("Shock", g.shock, signs, screen, canvas, size);
+    signs.clear();
+    if (g.hud) for (const frost::Mark& k : frost::marks(true)) signs.push_back(frost_sign(k));
+    tick_portraits("HeroFrost", g.heroes, signs, screen, canvas);
+    signs.clear();
+    if (g.hud)
+        for (const shock::Mark& k : shock::marks(true)) {
+            signs.push_back(shock_sign(k));
+            signs.back().row = static_cast<int>(g.heroes.count(k.spot));
+        }
+    tick_portraits("HeroShock", g.heroes_shock, signs, screen, canvas);
 }
 
 // Something moves: a plate that falls, or plates that go along with an enemy in the battle screen's canvas.

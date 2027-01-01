@@ -17,6 +17,7 @@
 #include "../hooks/ue.hpp"
 #include "balance.hpp"
 #include "coop_internal.hpp"
+#include "fixed_hit.hpp"
 
 using namespace RC;
 using namespace RC::Unreal;
@@ -139,7 +140,7 @@ void init(HookBus& bus)
 {
     using game::path::fn;
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (!on()) return;
+        if (fixed_hit::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         if (!who || !game::is_player(who)) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
@@ -164,7 +165,7 @@ void init(HookBus& bus)
         g_hits[ctx.Context] = h;
     });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (!on()) return;
+        if (fixed_hit::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         if (is_goblu(who)) {
             const double max = game::max_hp(who), hp = ue::get_double(ctx.Context, STR("CurrentHP"));

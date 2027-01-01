@@ -14,6 +14,9 @@
 // "bleed 10 3 12": Sciel's bleed in Twilight, percent of the skill's damage that each stack does, turns, most stacks. A skill leaves one for each card in it, "bleeds SealedFate 50": half as many.
 // "harvest 5 30 4 8 30": heals so many percent for each stack, at most so many, stacks that raise one ally, all allies, and with how much health. "end_slice 200": percent of the damage left.
 // "bleed off": none. "twilight_plates 50": percent of the plates that count against Sciel's hits in Twilight (100: all).
+// "shock 1 3 50 1 3": stacks of a critical lightning hit, percent of health for one more, percent of a hit that jumps to each neighbor at most, turns, turns of Conductive Shock.
+// "overload 3 13 30 3 25": a Break bar's percent of health divided by this is what an enemy takes, heroes and enemies without such a bar, such bosses, turns, percent more elemental damage.
+// "shock off": none of that.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
 
@@ -29,6 +32,7 @@
 #include "bleed.hpp"
 #include "frost.hpp"
 #include "lineups.hpp"
+#include "shock.hpp"
 
 namespace e33::balance {
 
@@ -55,11 +59,13 @@ struct Rules {
     bool bleed_on = false;                      // Sciel's bleed in Twilight (sync/bleed.cpp)
     bleed::Numbers bleed_numbers;
     bleed::Special bleeds;                      // skills with another share than their own
+    bool shock_on = false;                      // shock and Overloaded (sync/shock.cpp)
+    shock::Numbers shock_numbers;
 };
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}, true, {}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -86,6 +92,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.size() == 2 && w[0] == "armor" && (w[1] == "on" || w[1] == "off")) { base.armor_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "frost" && (w[1] == "on" || w[1] == "off")) { base.frost_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "bleed" && (w[1] == "on" || w[1] == "off")) { base.bleed_on = w[1] == "on"; continue; }
+        if (w.size() == 2 && w[0] == "shock" && (w[1] == "on" || w[1] == "off")) { base.shock_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "hero_armor" && (w[1] == "on" || w[1] == "off")) { base.hero_armor = w[1] == "on"; continue; }
         if (w.size() == 3 && w[0] == "pierce" && w[1].size() <= 60 && (w[2] == "on" || w[2] == "off")) {
             if (w[2] == "on") base.piercing.insert(hero_skills::skill_name(w[1])); else base.piercing.erase(hero_skills::skill_name(w[1]));
@@ -113,6 +120,18 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             else if (w[0] == "after_freeze" && all({20, 90, 900})) { n.after_turns = std::floor(v[0]); n.after_slow = v[1]; n.brittle = v[2]; }
             else if (w[0] == "thaw" && w.size() == 3 && (w[1] == "any" || w[1] == "next" || w[1] == "off") && (w[2] == "on" || w[2] == "off")) { n.by_ally = w[1] != "off"; n.only_next = w[1] == "next"; n.by_hit = w[2] == "on"; }
             else if (bad) bad->push_back(line.substr(0, 100));
+            continue;
+        }
+        if (w[0] == "shock" || w[0] == "overload") {
+            double v[5]{};
+            auto& n = base.shock_numbers;
+            const bool first = w[0] == "shock";
+            bool ok = w.size() == 6;
+            const double most[2][5] = {{100, 100, 100, 20, 20}, {100, 1000, 1000, 20, 900}};
+            for (size_t i = 0; ok && i < 5; ++i) ok = number(i + 1, most[first ? 0 : 1][i], v[i]);
+            if (!ok) { if (bad) bad->push_back(line.substr(0, 100)); continue; }
+            if (first) { n.per_hit = std::floor(v[0]); n.share = v[1]; n.mirror = v[2]; n.turns = std::floor(v[3]); n.long_turns = std::floor(v[4]); }
+            else { n.bar = v[0]; n.usual = std::floor(v[1]); n.boss = std::floor(v[2]); n.over_turns = std::floor(v[3]); n.weak = v[4]; }
             continue;
         }
         if (w[0] == "bleed" || w[0] == "bleeds" || w[0] == "harvest" || w[0] == "end_slice" || w[0] == "twilight_plates") {
@@ -189,6 +208,9 @@ inline std::string text(const Rules& r)
     out += std::string(r.bleed_on ? ";bleed on" : ";bleed off") + ";bleed " + num(l.percent) + " " + num(l.turns) + " " + num(l.most) + ";harvest " + num(l.heal) + " " + num(l.heal_most) + " " + num(l.one_at) + " " + num(l.all_at) + " " + num(l.raise)
          + ";end_slice " + num(l.burst) + ";twilight_plates " + num(a.twilight_plates);
     for (const auto& [n, c] : r.bleeds) out += ";bleeds " + n + " " + num(c);
+    const auto& s = r.shock_numbers;
+    out += std::string(r.shock_on ? ";shock on" : ";shock off") + ";shock " + num(s.per_hit) + " " + num(s.share) + " " + num(s.mirror) + " " + num(s.turns) + " " + num(s.long_turns)
+         + ";overload " + num(s.bar) + " " + num(s.usual) + " " + num(s.boss) + " " + num(s.over_turns) + " " + num(s.weak);
     for (const auto& [enc, e] : r.extra_by_encounter) out += ";extra " + enc + " " + e;
     return out;
 }

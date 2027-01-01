@@ -1,0 +1,165 @@
+# Shock, Conductive Shock and Overloaded, and the picto Critical Burn, see docs/DECISIONS.md D62. One fight by itself, one launch, four turns of Lune's, 18 turns at most.
+# Only Lune, against three Portiers at level 4. Electrify every time, its first three hits are critical for sure. Lune wears Critical Burn.
+#   turn 1   the first Portier, one Fire Stain: shock, and it jumps to the ones beside it
+#   turn 2   the second one, a Lightning Stain too: Conductive Shock, that Stain is spent
+#   turn 3   the third one burns and is one stack short: Overloaded, with Rush
+#   turn 4   Immolation on the third one: fire hurts it 25 percent more
+# Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
+param(
+    [Parameter(Mandatory = $true)][string]$Build,
+    [int]$SettleSec = 8,
+    [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
+    [string]$Work = "$env:PUBLIC\e33test",
+    [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
+    [string]$SteamExe = ""
+)
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
+$proc = "SandFall-Win64-Shipping"
+$rel = "ue4ss\Mods\E33Coop\dlls\main.dll"
+$dll = Join-Path $Win64 $rel
+$new = Join-Path $Build $rel
+$keep = "$dll.before-shock-test"
+$pics = "ue4ss\Mods\E33Coop\plates"
+$gamePics = Join-Path $Win64 $pics
+$hadPics = Test-Path $gamePics
+if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam").SteamExe }
+if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; exit 1 }
+if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; exit 1 }
+if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; exit 1 }
+foreach ($f in $dll, $new, (Join-Path $Build "$pics\up.png"), (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; exit 1 } }
+# Left by a run that was cut off (power, closed window): that file is the real installed build.
+if (Test-Path $keep) { Copy-Item $keep $dll -Force; Remove-Item $keep }
+$before = (Get-FileHash $dll).Hash
+
+function Save-Json($path, $obj) { [IO.File]::WriteAllText($path, ($obj | ConvertTo-Json -Depth 12)) }   # no BOM
+function Save-Picture($dir) {
+    try {
+        $png = Join-Path $dir "tmp.png"
+        & (Join-Path $PSScriptRoot "screenshot.ps1") -Out $png | Out-Null
+        $img = [System.Drawing.Image]::FromFile($png)
+        if ($img.Width -gt 1280) {   # smaller zip
+            $small = New-Object System.Drawing.Bitmap($img, 1280, [int](1280 * $img.Height / $img.Width))
+            $img.Dispose(); $img = $small
+        }
+        $img.Save((Join-Path $dir ((Get-Date -Format "HHmmss") + ".jpg")), [System.Drawing.Imaging.ImageFormat]::Jpeg)
+        $img.Dispose()
+        Remove-Item $png
+    } catch { }   # the game is closing or loading: no picture this time
+}
+function Say($ok, $text) { Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
+function Asset($hero, $name) {
+    $path = $(if ($hero -eq "Frey") { "Gustave/DA_Skill_Gustave" } else { "$hero/Skills/DA_Skill_$hero" })
+    @{ hero = $hero; skill = "/Game/Gameplay/SkillTree/Content/${path}_$name.$(($path -split '/')[-1])_$name" }
+}
+function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill; combo = @("perfect", "success"); "else" = @{ type = "attack"; combo = @("perfect", "success") } } }
+
+function New-Scenario {
+    $elec = { param($n) $x = Skill "Lune" "Electrify"; $x.target = "enemy:$n"; $x }
+    $fire = Skill "Lune" "Immolation"; $fire.target = "enemy:2"
+    [ordered]@{
+        name = "shock_first"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = @("Lune"); encounter = "SM_Portier*3"; enemy_level = 4
+        unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{ Lune = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
+        pictos = @{ Lune = @("CritChanceOnBurn") }; learn = @(, (Asset "Lune" "Electrify"))
+        close_pause = $true; action_delay_s = 3; combo_auto_success = 0; timeout_s = 560; hero_ap = 9
+        immortal_heroes = $true; hero_hp = 99999; heal_enemies = $true; enemy_hp_x = 1; break_after = 99
+        target_hero = "Lune"; defense_turns = @(@("fail"), @("parry"), @("fail", "dodge")); sure_crits = @(, "Electrify")
+        lune_stains = @(@(, 2), @(2, 4), @(, 2), @(, 3))
+        prep = @{ Lune = @(@{}, @{}, @{ shock = @(, "E2"); statuses = @(, @{ unit = "E2"; buff = "Burn"; stacks = 3; turns = 3 }) }, @{}) }
+        actions = @((& $elec 0), (& $elec 1), (& $elec 2), $fire)
+        done = @{ Lune = 4 }; max_turns = 18; launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
+    }
+}
+# Each turn in a line, then the answers.
+function Show-Shock($ev) {
+    $all = @(& $ev '"ev":"(tr_turn|balance_rules|shock_[a-z_]+|hs_second_stain|hs_take_params|pi_burn_[a-z]+|fixed_hit_[a-z]+)"')
+    foreach ($e in $all) {
+        $d = $e.data
+        $line = switch ($e.ev) {
+            "tr_turn" { "turn $($e.turn): $($d.actor)" }
+            "shock_gain" { "   critical lightning hit on $($d.spot) took $([math]::Round($d.lost)), +$($d.got) shock: $($d.stacks) of $($d.needs)$(if ($d.conductive) { ', conductive' })" }
+            "shock_jump" { "   $([math]::Round(100 * $d.share)) percent of $([math]::Round($d.lost)) jumps from $($d.from) to $($d.to): took $([math]::Round($d.took)), plates and limit leave $([math]::Round($d.wanted))" }
+            "shock_ui" { "   shown at the health bar: $($d.text)" }
+            "shock_conductive" { "   CONDUCTIVE on $($d.spot), $($d.turns) turns" }
+            "hs_second_stain" { "   second Stain spent $($d.how): $($d.before) -> $($d.after)" }
+            "shock_overload" { "   OVERLOADED: $($d.spot)" }
+            "shock_gone" { "   shock over on $($d.spot)" }
+            "shock_over_hit" { "   hit on the overloaded one, element $($d.final_element), times $($d.times)" }
+        }
+        if ($line) { Write-Host "      $line" }
+    }
+    $of = { param($n) @($all | Where-Object { $_.ev -eq $n }) }
+    $rules = & $of "balance_rules"; Say ($rules.Count -and "$($rules[0].data.rules)" -match 'shock on;shock 1 ') "shock is on: $([regex]::Match("$($rules[0].data.rules)", 'shock on.*?overload [\d. ]+').Value)"
+    $gain = & $of "shock_gain"; Say ($gain.Count) "critical lightning hits that gave shock: $($gain.Count)"
+    $jump = & $of "shock_jump"; $wrong = @($jump | Where-Object { -not $_.data.ok -or ([math]::Abs($_.data.took - $_.data.wanted) -gt 1.5 -and -not $_.data.dead) })
+    Say (@($jump | Where-Object { $_.data.took -gt 0 }).Count -and -not $wrong) "jumped to neighbors: $($jump.Count) times, with a wrong amount: $($wrong.Count)"
+    $fixed = @($all | Where-Object { $_.ev -like "fixed_hit_*" }); Say (-not $fixed) "jumps that the game changed or refused: $($fixed.Count)"
+    $ui = & $of "shock_ui"; Say ($ui.Count -and -not @($ui | Where-Object { -not $_.data.icon }).Count) "shown at a health bar: $($ui.Count) times"
+    $gone = & $of "shock_gone"; Say ($gone.Count) "shock that ended by itself: $($gone.Count)"
+    $cond = & $of "shock_conductive"; $cond += @($gain | Where-Object { $_.data.conductive }); Say ($cond.Count) "Conductive Shock: $($cond.Count)"
+    $stain = & $of "hs_second_stain"; Say ($stain.Count -and -not @($stain | Where-Object { -not $_.data.ok }).Count) "second Stain spent: $($stain.Count) ($(@($stain | ForEach-Object { $_.data.how }) -join ', '))"
+    $over = & $of "shock_overload"; $rush = & $of "shock_rush"; Say ($over.Count) "Overloaded: $($over.Count)"; Say ($rush.Count -ge $over.Count -and $rush.Count) "Rush with it: $($rush.Count)"
+    $more = @((& $of "shock_over_hit") | Where-Object { $_.data.element -gt 1 -and [math]::Abs($_.data.times - 1.25) -lt 0.001 }); Say ($more.Count) "elemental hits on an overloaded one, 25 percent more: $($more.Count)"
+    $crit = & $of "pi_burn_crit"; Say ($crit.Count -and -not @($crit | Where-Object { [math]::Abs($_.data.extra_damage - $_.data.extra_damage_before - 0.25) -gt 0.001 }).Count) "Critical Burn, 25 percent more critical damage: $($crit.Count) hits"
+    $chance = & $of "pi_burn_chance"; Say ($chance.Count -and -not @($chance | Where-Object { -not $_.data.ok }).Count) "Critical Burn, its critical chance taken away: $($chance.Count) hits"
+}
+
+$batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-shock")
+New-Item -ItemType Directory -Force $batch | Out-Null
+try { Start-Transcript (Join-Path $batch "output.txt") -Force | Out-Null } catch { }
+$back = $false
+try {
+    Copy-Item $dll $keep
+    Copy-Item $new $dll -Force
+    New-Item -ItemType Directory -Force $gamePics | Out-Null
+    Copy-Item (Join-Path $Build "$pics\*") $gamePics -Force
+    $dir = Join-Path $batch "first"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $scenario = Join-Path $dir "scenario.json"
+    Save-Json $scenario (New-Scenario)
+    $limit = 600
+    Write-Host "One fight by itself, hands off."
+    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
+    $t0 = Get-Date
+    $game = $null
+    while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
+    $shot = Get-Date
+    while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
+        Start-Sleep 1
+        if (((Get-Date) - $shot).TotalSeconds -ge 2) { Save-Picture $dir; $shot = Get-Date }
+    }
+    if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
+    Start-Sleep $SettleSec
+    $res = Join-Path $dir "result.json"
+    if (Test-Path $res) { Write-Host "   ended: $((Get-Content $res -Raw | ConvertFrom-Json).reason)" }
+    else {
+        $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
+        $dmp | ForEach-Object { Copy-Item $_.FullName $dir }
+        Write-Host "   BAD no result (crash, freeze, closed by hand or too long). Crash files copied: $($dmp.Count)"
+    }
+    $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
+    if (-not $log) { throw "the game left no log" }
+    $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
+    Show-Shock $ev
+} catch {
+    Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
+    $_ | Out-String | Set-Content (Join-Path $batch "script-error.txt")
+} finally {
+    Get-Process $proc -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 2
+    if (Test-Path $keep) { Copy-Item $keep $dll -Force }
+    if (-not $hadPics -and (Test-Path $gamePics)) { Remove-Item $gamePics -Recurse }
+    $back = (Get-FileHash $dll).Hash -eq $before
+    if ($back -and (Test-Path $keep)) { Remove-Item $keep }
+    # Here, so that a run stopped with Ctrl+C leaves its zip as well.
+    try { Stop-Transcript | Out-Null } catch { }
+    $zip = "$batch.zip"
+    for ($i = 1; $i -le 10; $i++) {
+        try { Compress-Archive -Path "$batch\*" -DestinationPath $zip -Force; break }
+        catch { if ($i -eq 10) { Write-Host "BAD no zip ($($_.Exception.Message)). Send me the files in $batch instead." } else { Start-Sleep 2 } }
+    }
+}
+Write-Host "Done, send me this file: $zip"
+Write-Host "Your normal build is back in the game: $back"
+Write-Host $back
