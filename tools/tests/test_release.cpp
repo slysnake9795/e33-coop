@@ -243,6 +243,7 @@ static void test_balance()
         CHECK(count("SM_Boss_Eveque") == 1 && count("SM_Boss_Eveque_ShieldTutorial") == 1 && count("GO_Goblu") == 2 && count("AS_PotatoBag_Boss") == 2 && count("EN_Francois") == 1 && count("SM_Portier") == 0);
         CHECK(count("GO_Luster_Alpha") == 2 && count("GO_Goblu_ALPHA") == 2 && count("GO_Bruler_ALPHA") == 1 && count("SM_Lancelier_Alpha") == 1 && count("SC_Hexga") == 2 && count("GO_Curator_JumpTutorial") == 1);
         CHECK(count("Merchant_GoblusLair") == 1 && count("Merchant_YellowForest") == 1 && count("Merchant_GestralVillage3_Minions") == 0 && count("YF_Chevaliere_A_Alpha") == 0 && count("SM_Lancelier") == 0);
+        for (const char* who : {"QUEST_BertrandBigHands", "QUEST_DominiqueGiantFeet", "QUEST_MatthieuTheColossus", "QUEST_JulienTinyHead", "GV_Sciel_Arena"}) CHECK(count(who) == 0);   // the arena: one plate, no Ward
         for (const auto& [who, c] : default_wards()) CHECK(c > 0 && e33::armor::plates_for(defaults().plates, who, true) > 0);   // all of them have plates too: a wrong name shows
         CHECK(strength(n, 3) == 81 && strength(n, 8) == 273 && strength(n, 12) == 507 && strength(n, 16) == 845 && strength(n, 0) == 0 && strength(n, 19) > 1140 && strength(n, 19) < 1215);
         State s{3, 3, 0};
