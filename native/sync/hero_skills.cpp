@@ -144,6 +144,9 @@ struct Fight {
     std::map<UObject*, std::set<std::string>> had;   // Fortune's Fury: classes of the heroes' statuses then
     bool twilight = false;          // it was Twilight then
     bool twilight_shown = false;
+    bool card_gap = false;          // Twilight is over and Sciel hasn't used a skill since. A card added by us then leaves the game's card counter stuck: no card from skills and no
+                                    // Twilight any more (builds 95 and 184). So it waits until the end of that skill.
+    int cards_owed = 0;             // cards from Overcharge that wait for that
     bool sent = false;              // Intervention: the next hero to play is the one it sends
     int doubled_for = -1;           // spot of that hero
     bool looked = false;            // classes of this fight found
@@ -309,6 +312,12 @@ void virtuose(UObject* hero, const char* event = "hs_break_gift")
 
 void missing_card_for(UObject* hero)
 {
+    if (g.card_gap) {
+        ++g.cards_owed;
+        log().write("hs_card_owed", JsonObj().add("hero", "Sciel").add("owed", g.cards_owed), turn());
+        ui::toast("card_owed", {}, 3);
+        return;
+    }
     UObject* st = game::stats(hero);
     UObject* c = component(hero, "UniqueMechanic_Foretell");
     const int sun = cards(st, kSun), moon = cards(st, kMoon);
@@ -1221,6 +1230,7 @@ void show_twilight()
     const bool now = in_twilight(she);
     if (now == g.twilight_shown) return;
     g.twilight_shown = now;
+    g.card_gap = !now;
     const double bonus = now ? twilight_bonus(she) : 0;
     log().write("hs_twilight", JsonObj().add("on", now).add("bonus", bonus).add("cards", now ? twilight_cards(she) : 0), turn());
     if (now) ui::toast("twilight_start", {std::to_string(std::lround(100 * bonus))}, 5);
@@ -1280,6 +1290,11 @@ void sciel_turn_end()
         g.omen = omen;
         g.omen_skill = g.skill;
         g.omen_targets = g.sciel_hits;
+    }
+    if (g.card_gap && !g.twilight && !in_twilight(she)) {
+        g.card_gap = false;
+        game::ModCall mod;
+        for (; g.cards_owed > 0; --g.cards_owed) missing_card_for(she);
     }
     show_twilight();
 }
@@ -1353,6 +1368,7 @@ static std::vector<std::pair<std::string, int64_t>> skill_fields(UObject* charac
     auto add = [&](const char* name, int64_t v) { if (v) out.emplace_back(name, v); };   // in the order of the names
     if (game::is_player(character)) {
         const bool she = is(character, "Sciel");
+        if (she) add("Coop.CardGap", g.card_gap ? 1 + g.cards_owed : 0);
         add("Coop.DoubledFor", g.doubled_for == spot);
         if (she) {
             add("Coop.Omen", g.omen);
@@ -1396,6 +1412,8 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
             g.omen = std::clamp(value("Coop.Omen"), static_cast<int>(NoOmen), static_cast<int>(Moon));
             if (omen_skill_id(g.omen_skill) != value("Coop.OmenSkill")) g.omen_skill = omen_skill_of(value("Coop.OmenSkill"));
             g.sent = value("Coop.Sent") != 0;
+            g.card_gap = value("Coop.CardGap") > 0;
+            g.cards_owed = std::max(0, value("Coop.CardGap") - 1);
         }
         if (is(character, "Maelle")) g.parries = std::clamp(value("Coop.Parries"), 0, kMaxParries);
         if (const int to = value("Coop.TauntTo")) {

@@ -188,6 +188,7 @@ constexpr Entry kTexts[] = {
     {"omen_sun", "Soleil : les compétences des alliés appliquent Présage et les soignent", "Sun: allies' skill hits apply Foretell and heal them"},
     {"omen_moon", "Lune : les compétences des alliés consomment Présage pour plus de dégâts", "Moon: allies' skill hits consume Foretell for more damage"},
     {"twilight_start", "Crépuscule : +{0} % de dégâts pour tous les héros", "Twilight: +{0}% damage for all heroes"},
+    {"card_owed", "Sciel : la carte arrive après sa prochaine compétence", "Sciel: the card comes after Sciel's next skill"},
     {"plates_line", "Plaques {0}/{1}", "Plates {0}/{1}"},
     {"plates_open", "BRISÉ : plaques ignorées ({0}/{1})", "BROKEN: plates ignored ({0}/{1})"},
     {"sundered_line", "BRISÉ : {0} % de dégâts physiques en plus", "BROKEN: {0}% more physical damage"},
