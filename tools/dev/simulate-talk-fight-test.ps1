@@ -14,7 +14,7 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 $stage = $sc.name -replace "talkfight_", ""
-$client = $stage -eq "join"; $watches = $client -or $stage -in "watch", "duel"
+$client = $stage -eq "join"; $watches = $client -or $stage -in "watch", "duel", "victory"
 $do = @($sc.explore | ForEach-Object { $_.do })
 if ($client -and -not (Test-Path (Join-Path $env:SIM_SAVES "..\closed-once"))) {   # as in the test of build 183: a launch that closes itself before the mod is loaded
     Set-Content (Join-Path $env:SIM_SAVES "..\closed-once") "x"
@@ -24,7 +24,7 @@ if ($client -and -not (Test-Path (Join-Path $env:SIM_SAVES "..\closed-once"))) {
     exit
 }
 if ([bool]$sc.join -ne $client -or ($sc.cards -eq "mod") -ne $watches -or $do[-1] -ne "end" -or ($do -notcontains "battle" -and $stage -ne "duel") -or (-not $watches -and $do -notcontains "interact") -or
-    ($stage -in "watch", "duel") -ne ($do -contains "reassign") -or $sc.defense_turns.Count -ne 2 -or $sc.defense_turns[0][0] -ne "dodge" -or $sc.trace.Count -ne 7 -or
+    ($stage -in "watch", "duel", "victory") -ne ($do -contains "reassign") -or [bool]$sc.stay_on_victory -ne ($stage -eq "victory") -or $sc.defense_turns.Count -ne 2 -or $sc.defense_turns[0][0] -ne "dodge" -or $sc.trace.Count -ne 7 -or
     ($sc.explore | Where-Object { $_.do -eq "teleport" -and $_.pos.Count -ne 3 }) -or (-not $client -and -not (Test-Path (Join-Path $env:SIM_SAVES "$($sc.save).sav")))) { throw "scenario $stage" }
 Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
 $bad = $env:SIM_BAD -eq "1" -and $watches   # what happened that evening: a card never lets the game go on
@@ -39,6 +39,7 @@ if ($bad) { E 116 "coop_line_stuck" @{ here = 3 } }
 foreach ($t in 1..$(if ($bad) { 1 } else { 5 })) { E (120 + 10 * $t) "coop_turn_begin" @{ actor_kind = 1 - $t % 2 } $t }
 foreach ($c in 1..3) { E (130 + $c) "coop_tutorial" @{ open = $true }; if ($watches) { E (130.5 + $c) "coop_tutorial_watcher" @{ try = 1; key = "SpaceBar" } }; E (130.8 + $c) "coop_tutorial" @{ open = $false; read_s = 0.8; game_paused = ($bad -and $c -eq 3) } }
 if (-not $bad) { E 180 "tr_battle_end" @{ result = 1 } 5 } else { E 150 "coop_force_end" @{ step = 1 } }
+if ($stage -eq "victory") { E 190 "coop_victory_needed" @{ why = "talk"; shown_s = 12.1 }; E 192 "coop_victory_close" @{ try = 1 }; E 192.2 "tr_victory_left" @{ ok = $true }; E 192.3 "coop_line" @{ n = 16 } }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Set-Content (Join-Path $dir "result.json") $(if ($bad) { '{"status":"fail","reason":"talk stuck at line 7, game paused"}' } else { '{"status":"pass","reason":"explore end"}' })
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "8", "127.0.0.1" -WindowStyle Hidden
@@ -85,6 +86,9 @@ try {
     $out = Run-It "watch"
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -match "starts 1 time" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 11) "the launch that matters first, alone"
+    $out = Run-It "victory"
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 13) "the victory screen alone"
     $out = Run-It "join,play2"
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "with the recording of \d+" -and $out -match "the same turns as the leader") "the last two alone, with the recording of the run before"

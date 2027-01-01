@@ -1,6 +1,7 @@
 // Barrière narrative, pause, scènes synchronisées (D20, D24), relevés périodiques.
 #include "explore_internal.hpp"
 #include "../ui/plates_ui.hpp"
+#include "victory.hpp"
 
 namespace e33::explore::detail {
 
@@ -264,6 +265,7 @@ void scene_tick()
         return;
     }
     if (!world_ready()) { if (s.now - sc.pending_at > 15) drop("world_not_ready"); return; }
+    if (victory::just_left()) return;   // the game may start it by itself after the fight
     if (game::pause_menu_visible()) { if (s.now - sc.pending_at > 60) drop("menu_open"); return; }   // once the menu is closed
     if (own::come_for_scene()) return;
     const bool dlg = m.kind == proto::NarrativeKind::Dialogue;
@@ -438,7 +440,7 @@ void poll_tick()
     const bool battle = s.net.battle_engaged && s.net.battle_engaged();
     bool hold = false, finished_here = false;
     double since = s.now;
-    if (!narr && !battle && others_in_narrative()) {
+    if (!narr && !battle && !victory::open() && others_in_narrative()) {   // on the victory screen: a stopped game couldn't leave it
         // Fini ici après le début chez les autres (même scène, on a fini avant) : pause tout de suite. Scène des autres
         // pas (encore) jouée ici : délai de grâce pour que le suiveur la déclenche aussi.
         for (auto& [p, a] : s.remote_narr) {
@@ -447,7 +449,7 @@ void poll_tick()
             since = std::min(since, it == s.remote_narr_since.end() ? -1e9 : it->second);
         }
         finished_here = s.local_narr_end >= 0 && s.local_narr_end >= since - 1.0;
-        hold = finished_here || s.now - since >= kBarrierGrace || s.barrier_paused;
+        hold = finished_here || s.now - std::max(since, victory::left_at()) >= kBarrierGrace || s.barrier_paused;
     }
     if (hold && !s.barrier_paused) {
         s.pause_reasons.insert("barrier");
@@ -490,7 +492,7 @@ void poll_tick()
     // Pause d'un autre joueur en combat : tout le monde en pause.
     int by = -1;
     for (auto& [p, v] : s.remote_pause) if (v && p != s.me) by = p;
-    const bool want_remote_pause = by >= 0 && game::in_battle() && !paused;
+    const bool want_remote_pause = by >= 0 && game::in_battle() && !paused && !victory::open();
     if (want_remote_pause) ui::set_status("pause", "paused_by", {s.net.name_of ? s.net.name_of(static_cast<uint8_t>(by)) : std::to_string(by)});
     else ui::clear_status("pause");
     if (want_remote_pause != s.remote_paused_game) {

@@ -1,5 +1,6 @@
 // Session coop : état, réseau, messages, options, démarrage (D8-D14, D18).
 #include "coop_internal.hpp"
+#include "victory.hpp"
 
 using RC::Unreal::UObject;
 using RC::Unreal::UFunction;
@@ -746,6 +747,21 @@ void reject(Peer& p, proto::RejectReason reason, const std::string& detail)
     log().write("session_reject", JsonObj().add("peer", p.link->peer()).add("reason", static_cast<int>(reason)).add("detail", detail));
 }
 
+// Host: the fight that the leading second player has run into starts here too.
+void on_battle_request(uint8_t player, const proto::BattleStart& rq)
+{
+    if (duel_request(player, rq)) return;
+    std::string why, err;
+    if (player != explore::pilot()) why = "not_pilot";
+    else if (s.battle.active || game::in_battle()) why = "in_battle";
+    else if (!game::explore_pawn() || game::map_change_in_progress()) why = "not_ready";
+    else if (UObject* enemy = game::find_world_enemy(rq.world_enemy); !enemy) why = "enemy_not_found";
+    else if (!game::start_world_battle(enemy, L"", rq.engage, err)) why = "start_failed: " + err;
+    bump(why.empty() ? "battle_requests_started" : "battle_requests_refused");
+    log().write("coop_battle_request_received", JsonObj().add("player", static_cast<int>(player)).add("enemy", rq.world_enemy)
+                                                    .add("engage", static_cast<int>(rq.engage)).add("started", why.empty()).add("why", why));
+}
+
 void handle(Peer& p, proto::Message& m)
 {
     if (s.role == Role::Host) {
@@ -799,16 +815,7 @@ void handle(Peer& p, proto::Message& m)
         // Demande de combat du client meneur (BattleStart sans n°, D34) : le même ennemi est lancé ici ; l'avis précoce
         // et le BattleStart partent ensuite comme pour un combat de l'hôte.
         if (auto* rq = std::get_if<proto::BattleStart>(&m); rq && rq->battle_id == 0) {
-            if (duel_request(p.player_id, *rq)) return;
-            std::string why, err;
-            if (p.player_id != explore::pilot()) why = "not_pilot";
-            else if (s.battle.active || game::in_battle()) why = "in_battle";
-            else if (!game::explore_pawn() || game::map_change_in_progress()) why = "not_ready";
-            else if (UObject* enemy = game::find_world_enemy(rq->world_enemy); !enemy) why = "enemy_not_found";
-            else if (!game::start_world_battle(enemy, L"", rq->engage, err)) why = "start_failed: " + err;
-            bump(why.empty() ? "battle_requests_started" : "battle_requests_refused");
-            log().write("coop_battle_request_received", JsonObj().add("player", static_cast<int>(p.player_id)).add("enemy", rq->world_enemy)
-                                                            .add("engage", static_cast<int>(rq->engage)).add("started", why.empty()).add("why", why));
+            if (!victory::keep_request(p.player_id, *rq)) on_battle_request(p.player_id, *rq);
             return;
         }
         if (auto* dh = std::get_if<proto::DuelHero>(&m)) {   // the sender's own choice only
@@ -1369,6 +1376,7 @@ void start_session(Role r, const char* why, bool alone)
         subscribe();
         intent::subscribe();
         explore::subscribe();
+        victory::subscribe();
         if (!s.neutral) {   // mode neutre : déjà abonnés au démarrage
             coopsave::subscribe();
             subscribe_session();

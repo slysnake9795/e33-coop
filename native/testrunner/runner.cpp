@@ -2715,6 +2715,14 @@ void tick(float dt)
         const bool done = coop::active() ? coop::battle_finalized() : (g.rewards_rolled || g.end_result != game::EndVictory);
         if ((done && g.t >= g.end_at) || g.t >= g.end_at + 15.0) {
             if (g.battle_from_explore) {
+                // "stay_on_victory": a player who never presses on. The mod has to close the screen once the other player needs them (D59).
+                if (g.end_result == game::EndVictory && g.sc.data["stay_on_victory"].as_bool(false)) {
+                    const bool there = game::in_battle();
+                    if (there && g.t < g.end_at + 90.0) break;
+                    log().write("tr_victory_left", JsonObj().add("ok", !there).add("after_s", g.t - g.end_at));
+                    resume_explore(there ? "victory screen still open" : "battle ended");
+                    break;
+                }
                 // Écran de victoire (« On continue ») : refermé comme le ferait le joueur, sinon le jeu reste en combat.
                 if (g.end_result == game::EndVictory) {
                     ue::Call c(game::battle_manager(), STR("OnVictoryScreenClosedFlow"));

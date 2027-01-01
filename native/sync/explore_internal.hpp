@@ -180,6 +180,7 @@ struct S {
     // Nobody goes on alone (explore_together.cpp)
     std::set<uint8_t> new_game_with;              // new game together: who else is in it (known_players only knows them once they have joined)
     std::string gate_scene;                       // cutscene that has just begun here and waits for the others, empty: none
+    struct Heard { uint8_t player = 0; double at = -1e9; } talk_on, scene_on;   // another player went on in a talk or a scene while this one was in a fight (needs_me)
     double gate_since = -1;
     double began_at = -1;                         // the cutscene that is on, or was last
     std::deque<std::string> scenes_seen;          // the last ones that began here

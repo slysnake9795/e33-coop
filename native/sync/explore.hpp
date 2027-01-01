@@ -59,6 +59,7 @@ SceneLook scene_look();   // where the cutscene is (s, -1: none), and whether it
 double last_event_age();     // secondes depuis le dernier événement d'exploration (interaction, choix, transition, combat, narration)
 void talk_goes_to_fight();          // this player's talk starts its fight now: the others, who may be at the last line, go on too
 int talk_line();                     // the line that the talk here is at
+std::string needs_me(double since, int& who);   // what the others need this player for, who is on the victory screen since then (D59). Empty: nothing
 bool others_in_scene();              // another player is in a talk or a cutscene
 bool free_paused_game();             // the game stands still and nobody wants it to (left over from a card): it runs again. true: it did
 bool card_open();                    // a tutorial card of the game stands on the screen here, in a fight

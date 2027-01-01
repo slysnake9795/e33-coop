@@ -346,6 +346,11 @@ void on_reached(const proto::Reached& r)
 {
     log().write("coop_reached", JsonObj().add("player", static_cast<int>(r.player)).add("what", static_cast<int>(r.what)).add("n", static_cast<int>(r.n)).add("scene", r.scene));
     if (r.player == s.me) return;
+    // Out of the fight already, and further on (needs_me). Lines aren't told in a fight; a scene can be one of the fight's own, which was here before.
+    if (r.n != 255 && game::in_battle()) {
+        if (r.what != proto::ReachedWhat::Scene) s.talk_on = {r.player, s.now};
+        else if (std::find(s.scenes_seen.begin(), s.scenes_seen.end(), r.scene) == s.scenes_seen.end()) s.scene_on = {r.player, s.now};
+    }
     if (r.what == proto::ReachedWhat::Scene) { s.at_scene[r.player] = r; s.last_scene[r.player] = r.scene; }
     else if (r.what == proto::ReachedWhat::Line) s.at_line[r.player] = r;
     else s.at_question[r.player] = r;
@@ -444,6 +449,18 @@ void together_tick()
 namespace e33::explore {
 
 void talk_goes_to_fight() { detail::lines_over(); detail::forget_ends(); }
+
+std::string needs_me(double since, int& who)
+{
+    using detail::s;
+    if (!s.active || s.ended) return "";
+    if (detail::sc.pending) { who = detail::sc.pending->player; return "scene"; }
+    if (s.scene_on.at >= since) { who = s.scene_on.player; return "scene"; }
+    if (s.talk_on.at >= since - 20.0) { who = s.talk_on.player; return "talk"; }   // they may have been out of the fight first
+    if (s.pending_map) { who = s.pilot; return "area"; }
+    if (s.host) for (auto& [p, pj] : s.peers) if (pj.state == detail::JoinState::Pending || pj.state == detail::JoinState::Waiting) { who = p; return "join"; }
+    return "";
+}
 
 SceneLook scene_look() { return {detail::g_main ? detail::g_main_t : -1, detail::g_start.on() || detail::g_ahead.on()}; }
 

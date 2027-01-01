@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "../../native/common/victory.hpp"
 #include "../../native/net/link.hpp"
 #include "../../native/net/steam.hpp"
 #include "../../native/protocol/messages.hpp"
@@ -477,8 +478,22 @@ static void test_steam()
     CHECK(!net::steam::loaded());
 }
 
+// The victory screen of a player whom the other one needs (D59).
+static void test_victory()
+{
+    victory::Screen v;
+    v.need(1); CHECK(!v.shown() && v.due(100) == 0);          // no screen, nothing to close
+    v.open(10); CHECK(v.shown() && v.due(1000) == 0);         // nobody needs this player: it stays
+    v.need(11); CHECK(v.due(15.9) == 0 && v.due(16) == 1);    // needed at once: still 6 s to look at it
+    CHECK(v.due(16.1) == 0 && v.due(19) == 2 && !v.stuck(19));
+    v.gone(19.5); CHECK(!v.shown() && v.left == 19.5 && v.due(30) == 0);
+    v.open(100); v.need(200); v.need(201); CHECK(v.due(201.4) == 0 && v.due(201.5) == 1);   // long open: only the notice
+    CHECK(v.due(205) == 2 && v.due(208) == 3 && v.due(211) == 4 && v.due(214) == 0 && v.stuck(214));
+}
+
 int main()
 {
+    test_victory();
     test_steam();
     test_roundtrip();
     test_invalid();

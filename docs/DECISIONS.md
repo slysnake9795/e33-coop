@@ -1016,3 +1016,19 @@ gray grid. Names of everything in the game: `tools/dev/list-game-files.ps1`. The
 **Trial** (build 189, 2026-12-31): 17 of 24 looks fitted, no crash, the own surfaces came back. Dan picked `MI_Ice_Eveque_Alpha` in place of the body's surface for frozen (`kFrozen`), and wants the
 "ice sparks" (`FX_PermeateIce`) while there is only frost (`kFrost`), which replaces "no effect for frost". None of the game's see-through ices is marked for moving meshes.
 **Open**: the two looks in a normal fight (`frost-test.ps1 -Stages ice`), on two PCs. Not in the two-PC install (build 183).
+
+## D59 — The victory screen closes once the other player needs this one (2026-12-31, Dan: "I dont want to keep the second player from seeing the victory screen")
+
+**Found in the code** (build 194): the screen stays until its player presses a key, and the game counts as in a fight for that long. If the other player went on meanwhile:
+- a fight: the joining PC took the old fight for the new one ("already engaged") and the new one never began there; a host on the screen refused the fight that the other player had run into;
+- a cutscene or talk: dropped after 15 s, so never seen; the other player waited 10 s at its start;
+- another area: put off until the screen was closed, however long that took;
+- the other player's pause menu also stopped the game behind the screen.
+**Decision** (`sync/victory.cpp`, timing in `common/victory.hpp`), for either player:
+1. Nobody is hurried while nobody needs them. Walking around, chests and menus of the other player don't count.
+2. Needed: the other player starts a fight, a cutscene or a talk, goes on in the talk that the fight came from, leaves the area, or has waited 20 s to join. Then a line says so, and the screen
+   closes: after 6 s on the screen in all, at least 1.5 s after the line. The 6 s are for scenes that follow a fight at once; they stay under the 10 s that a scene waits for somebody.
+3. It is closed with `OnVictoryScreenClosedFlow`, as the button does; a talk goes on right after it (build 183). If that fails, Space, four tries in all. The game's pause menu on top of it stays the player's own to close.
+4. For 2.5 s after it, the mod starts no scene or change of area here: the game may start the same one by itself. A fight that the other player ran into while the host was on the screen starts as soon as
+   the host is back in the level.
+**Test**: `tools/dev/talk-fight-test.ps1 -Stages victory` (one PC, one launch). **Open**: not yet run in the game; two real PCs.

@@ -310,6 +310,8 @@ constexpr Entry kTexts[] = {
     {"wait_battle_prep", "En attente de {0}, qui entre en combat…", "Waiting for {0} to enter the battle…"},
     {"scene_paused_by", "{0} a mis la scène en pause", "{0} paused the cutscene"},
     {"talk_led", "{0} fait avancer la conversation", "{0} turns the pages of this talk"},
+    {"victory_needed", "{0} continue et a besoin de vous : cet écran va se fermer", "{0} goes on and needs you: this screen is about to close"},
+    {"victory_closed", "{0} a continué : l'écran de victoire s'est fermé", "{0} went on, so the victory screen was closed"},
     {"wait_generic", "En attente de {0}…", "Waiting for {0}…"},
     // Attentes bornées : la partie ne reste jamais figée sur un joueur qui ne répond plus
     {"battle_started_without", "{0} n'entre pas dans le combat : il commence sans attendre", "{0} is not entering the battle: it starts without them"},

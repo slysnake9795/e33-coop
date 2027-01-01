@@ -5,6 +5,7 @@
 #   watch   the game hosts and watches, like Dan that evening: the stand-in has Gustave, turns the pages, answers, reads the cards and fights the duel.
 #   join    the game joins the recording of "play" and watches: every line, the answer and every turn have to come out the same.
 #   duel    only if the talk of "watch" got stuck: the same duel without the talk.
+#   victory like "watch", and nobody presses anything on the victory screen (D59): it has to stay until the stand-in's talk goes on, and then close by itself.
 #   play2   Maelle's other answer: another fight, without the tutorial.
 # The saves and the installed build are put back at the end, also after an error or Ctrl+C.
 param(
@@ -84,7 +85,7 @@ function Get-Explore($r) {
         @{ do = "talk"; space_at = 3; timeout = 150 }; @{ do = "choose"; index = 0; timeout = 60 }; @{ do = "talk"; timeout = 12; soft = $true }; @{ do = "wait_dialogue_end"; timeout = 60 }; @{ do = "wait"; s = 4 }
     }
     Go-To 15983, 75, 7340; Go-To 11559, -5778, 7330; Go-To 10192, -12422, 7840; Go-To 9300, -19687, 8360; Go-To 10900, -28750, 8660
-    if ($r.name -eq "watch") { @{ do = "reassign"; index = 0 }; @{ do = "battle"; talk = "watch"; timeout = 240 }; @{ do = "talk"; watch = $true; every_s = 4; timeout = 60; soft = $true } }
+    if ($r.hers) { @{ do = "reassign"; index = 0 }; @{ do = "battle"; talk = "watch"; timeout = 240 }; @{ do = "talk"; watch = $true; every_s = 4; timeout = 60; soft = $true } }
     else {
         @{ do = "move"; dir = @(0, -1); s = 5 }
         @{ do = "talk"; timeout = 150 }; @{ do = "choose"; index = $(if ($r.name -eq "play2") { 1 } else { 0 }); timeout = 60 }
@@ -94,7 +95,7 @@ function Get-Explore($r) {
 }
 # The stand-in with Gustave. It turns as many pages as the game had in "play".
 $cardSteps = @(@{ wait = "turn"; n = 1; after_s = 1.6; do = "pause" }, @{ after_s = 4.4; do = "resume" }, @{ after_s = 0.9; do = "pause" }, @{ after_s = 4; do = "resume" })   # reads two cards, as that evening; the later ones it closes at once
-function Get-Steps($lines) {
+function Get-Steps($lines, $stays) {
     @{ wait = "leads"; after_s = 3; do = "stand"; at = @(11012, -29171, 8644); level = $level }
     $talk = $duelTalk.Clone(); $talk.after_s = 4; $talk
     @{ do = "narrative" }
@@ -104,6 +105,7 @@ function Get-Steps($lines) {
     @{ wait = "question"; n = 1; after_s = 1.5; do = "choose"; index = 0 }
     @{ after_s = 0.5; do = "line"; n = 255 }
     $cardSteps
+    if ($stays) { @{ wait = "fight_over"; after_s = 14; do = "line"; n = $lines + 2 } }   # she is out of the fight and goes on with the talk
     @{ wait = "fight_over"; after_s = 8; do = "line"; n = 255 }; @{ after_s = 8; do = "line"; n = 255 }
     @{ after_s = 8; do = "narrative_over" }
 }
@@ -139,6 +141,7 @@ function Start-One($r) {
         trace = @("OnNextClicked", "OnDialogueInterruptInput", "StartRichDialogueLines", "TryStartTimerToWaitToAutoSkipLines", "ActionStartBattle", "WaitForBattleToFinish", "OnBattleFinished" | ForEach-Object { "${dialogue}:$_" })
         explore = @(Get-Explore $r); expect = @{ battle_end = "any" } }
     if ($r.watches) { $sc.cards = "mod" }   # nobody closes a card for the watching player but the mod
+    if ($r.stays) { $sc.stay_on_victory = $true }
     if ($r.name -eq "duel") { $sc.encounter = "LU_Act1_MaelleTutorialCivilian"; $sc.party = @("Frey") }
     if ($r.client) { $sc.join = $true; $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33updates=off") }
     else { $sc.save = "e33coop-test/talkfight"; $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33updates=off") }
@@ -150,7 +153,7 @@ function Start-One($r) {
         $peerArgs = @("host", "--port", "7777", "--replay", "`"$replay`"", "--snapshot", "`"$snap`"", "--paced", "1")
     } else {
         $who = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true; actions = @(@{ type = "attack"; combo = @("success", "success") }); defense_turns = $defense }
-        if ($r.name -eq "watch") { $who.steps = @(Get-Steps $(if ($facts.lines) { $facts.lines } else { 10 })) } elseif ($r.name -eq "duel") { $who.steps = $cardSteps } else { $who.talk_along = @{ line_s = 0.3; question_s = 4 } }
+        if ($r.hers) { $who.steps = @(Get-Steps $(if ($facts.lines) { $facts.lines } else { 10 }) $r.stays) } elseif ($r.name -eq "duel") { $who.steps = $cardSteps } else { $who.talk_along = @{ line_s = 0.3; question_s = 4 } }
         $script = Join-Path $dir "stand-in.json"
         Save-Json $script $who
         $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", "`"$script`"", "--record", "`"$(Join-Path $dir 'recording.jsonl')`"", "--save-out", "`"$(Join-Path $dir 'snapshot.sav')`"")
@@ -226,6 +229,13 @@ function Start-One($r) {
         $most = ($late | Measure-Object -Maximum).Maximum; $half = @($late | Sort-Object)[[int][math]::Floor($late.Count / 2)]
         Say ($late.Count -gt 2 -and $half -lt 1.5) "the same line on both sides: mostly $([math]::Round($half, 1)) s, at most $([math]::Round($most, 1)) s behind her"
     }
+    if ($r.stays) {
+        $need = @(Get-Events $log "coop_victory_needed"); $shut = @(Get-Events $log "coop_victory_close"); $left = @(Get-Events $log "tr_victory_left")
+        Say ($need.Count -eq 1 -and $need[0].data.shown_s -gt 5) "the victory screen stayed until she needed you: $(if ($need) { [math]::Round($need[0].data.shown_s, 1) }) s, for the $(if ($need) { $need[0].data.why })"
+        Say ($left.Count -eq 1 -and $left[0].data.ok -and $shut.Count -eq 1) "then it closed by itself: $($shut.Count) time(s) tried"
+        $after = @(Get-Events $log "coop_line" | Where-Object { $shut -and $_.ts -gt $shut[0].ts })
+        Say ($after.Count -gt 0) "and the talk went on for you: $($after.Count) lines"
+    }
     if ($r.client) {
         Say (($talks -join ",") -eq $facts.talks) "the same lines as the leader: $($talks -join ', ') and $($facts.talks)"
         Say ($order -eq $facts.order) "the same turns as the leader"
@@ -253,7 +263,8 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $Saves "e33coop-test") | Out-Null
     $all = @(
         @{ name = "play"; text = "You have Gustave, she watches" }
-        @{ name = "watch"; text = "She has Gustave, you watch (the evening that broke)"; watches = $true }
+        @{ name = "watch"; text = "She has Gustave, you watch (the evening that broke)"; watches = $true; hers = $true }
+        @{ name = "victory"; text = "She has Gustave, you stay on the victory screen"; watches = $true; hers = $true; stays = $true }
         @{ name = "join"; text = "You join her game and watch"; watches = $true; client = $true }
         @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" })
     $runs = @($Stages.Split(",") | ForEach-Object { $n = $_; $all | Where-Object { $_.name -eq $n } })   # in the order asked for; "join" compares with "play", so that comes before it

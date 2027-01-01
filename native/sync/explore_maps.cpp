@@ -1,5 +1,6 @@
 // Changements de niveau (D26) et leurs mesures.
 #include "explore_internal.hpp"
+#include "victory.hpp"
 
 namespace e33::explore::detail {
 
@@ -218,7 +219,7 @@ void on_map_change(const proto::MapChange& mc)
 void pending_map_tick()
 {
     if (!s.pending_map || is_pilot()) { s.pending_map.reset(); return; }
-    if (!sharing() || !world_ready()) return;
+    if (!sharing() || !world_ready() || victory::just_left()) return;
     const proto::MapChange mc = *s.pending_map;
     apply_map_change(mc);
 }

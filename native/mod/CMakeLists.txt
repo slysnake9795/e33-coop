@@ -19,6 +19,7 @@ add_library(${TARGET} SHARED
     ../sync/coop_turns.cpp
     ../sync/coop_defense.cpp
     ../sync/coop_battle_end.cpp
+    ../sync/victory.cpp
     ../sync/coop_hooks.cpp
     ../sync/coop_steam.cpp
     ../sync/coop_remote.cpp

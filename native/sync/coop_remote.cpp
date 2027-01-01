@@ -1,6 +1,7 @@
 // Combat côté client : lancement du combat de l'hôte, rejeu de la visée libre et des actions des autres joueurs.
 #include "coop_internal.hpp"
 #include "frost.hpp"
+#include "victory.hpp"
 #include "../common/duel.hpp"
 
 namespace e33::coop {
@@ -18,6 +19,7 @@ bool detail::game_menu_open() { return game::pause_menu_visible() || names_a_men
 void start_pending_battle()
 {
     if (!s.pending_start || s.now < s.next_trigger_try) return;
+    if (victory::open()) { s.world_ready_s = 0; return; }   // still the last fight, not this one already begun here
     constexpr double kStep = 0.5;   // FindFirstOf parcourt tous les objets : pas à chaque image
     s.next_trigger_try = s.now + kStep;
     // Pas d'appel au jeu (ProcessEvent sur l'instance de jeu) avant qu'un pion d'exploration existe : au démarrage

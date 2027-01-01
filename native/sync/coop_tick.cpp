@@ -1,5 +1,6 @@
 // Tick du mode coop (game thread) et diagnostics par image.
 #include "coop_internal.hpp"
+#include "victory.hpp"
 #include "armor.hpp"
 #include "frost.hpp"
 #include "bleed.hpp"
@@ -352,6 +353,7 @@ void tick(double dt)
     if (s.battle.active && !s.input_enabled) enforce_input_block();
     if (s.role == Role::Client) start_pending_battle();
     { prof::Scope p("explore"); explore::tick(s.now); }
+    victory::tick();
     { prof::Scope p("heroes"); heroes_tick(); }
     { prof::Scope p("builds"); builds::tick(s.now); }
     run_remote_action();

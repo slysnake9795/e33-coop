@@ -1,5 +1,6 @@
 // Transport Steam (phase 6) et mode neutre (D18).
 #include "coop_internal.hpp"
+#include "victory.hpp"
 
 namespace e33::coop::detail {
 
@@ -225,6 +226,7 @@ void back_to_neutral(const char* why)
     s.peers.clear();
     heartbeat_targets();
     explore::reset();
+    victory::reset();
     builds::reset();
     presence::reset();
     coopsave::set_host(false);
