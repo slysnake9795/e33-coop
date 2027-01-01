@@ -476,11 +476,52 @@ void drop_expected(std::map<std::string, int64_t>& d)
     g_expect_had.clear();
 }
 
-bool econ_apply(const std::vector<proto::EconomyPart>& parts, std::string& err)
+// A rest at an expedition flag counts for both (D67). It comes as the part "rest" of an EconomyDelta, so it keeps its place among used items. Health and items
+// have to wait for the end of a fight here, the enemies of the area for the end of a talk or a cutscene too.
+struct Rest { bool team = false, area = false; double at = 0, ready_at = -1; uint8_t by = 0; };
+Rest g_rest;
+
+void rest_tick()
+{
+    if (!g_rest.team && !g_rest.area) return;
+    if (!game::controller() || game::in_battle() || game::map_change_in_progress() || !game::explore_pawn()) { g_rest.ready_at = -1; return; }
+    if (g_rest.ready_at < 0) g_rest.ready_at = s.now + (s.now - g_rest.at > 0.5 ? 1.0 : 0);   // after a fight or a loading screen the game may still be writing
+    if (s.now < g_rest.ready_at) return;
+    std::string err;
+    if (g_rest.team) {
+        g_rest.team = false;
+        std::map<std::string, int64_t> before, after;
+        game::economy_sample(before);
+        const std::string was = game::team_health();
+        const bool ok = game::rest_team(err);
+        game::economy_sample(after);
+        std::string got;
+        for (auto& [k, v] : econ_diff(after, before)) got += (got.empty() ? "" : ",") + k + "=" + std::to_string(v);
+        e.prev_at = -1;              // the refill is no change of this player's to send
+        explore::note_event();
+        bump(ok ? "rests_applied" : "rest_errors");
+        log().write("coop_rest_team", JsonObj().add("by", static_cast<int>(g_rest.by)).add("waited_s", s.now - g_rest.at).add("ok", ok).add("health_before", was)
+                                          .add("health", game::team_health()).add("items", got).add("err", err));
+        return;
+    }
+    if (game::in_dialogue() || game::playing_cinematic()) return;
+    g_rest.area = false;
+    const int beaten = game::beaten_until_rest();
+    const bool ok = game::rest_area(err);
+    if (explore::shared() && !explore::enemies_here()) game::passive_world_enemies();   // the ones that are back must not hunt here either
+    explore::note_event();
+    if (!ok) bump("rest_errors");
+    log().write("coop_rest_area", JsonObj().add("by", static_cast<int>(g_rest.by)).add("waited_s", s.now - g_rest.at).add("ok", ok).add("beaten_before", beaten)
+                                      .add("beaten", game::beaten_until_rest()).add("err", err));
+    ui::toast("rested", {s.net.name_of ? s.net.name_of(g_rest.by) : std::string()});
+}
+
+bool econ_apply(const proto::EconomyDelta& m, std::string& err)
 {
     bool ok = true;
-    for (auto& p : parts) {
+    for (auto& p : m.parts) {
         std::string e1;
+        if (p.key == "rest") { g_rest = {true, true, s.now, -1, m.origin}; continue; }
         if (p.key.rfind("use:", 0) == 0) {
             const std::string what = p.key.substr(4), item = "item:" + use_item_of(what);
             std::map<std::string, int64_t> before, after;
@@ -562,7 +603,7 @@ void econ_receive(uint8_t from, const proto::EconomyDelta& m)
             if (s.net.request_resync) s.net.request_resync("economy rejected");
             return;
         }
-        const bool ok = econ_apply(m.parts, err);
+        const bool ok = econ_apply(m, err);
         econ_resample();
         bump(ok ? "economy_deltas_applied" : "economy_errors");
         log().write("coop_economy_applied", JsonObj().add("seq", m.seq).add("origin", static_cast<int>(m.origin)).add("ok", ok).add("err", err));
@@ -582,7 +623,7 @@ void econ_receive(uint8_t from, const proto::EconomyDelta& m)
         log().write("coop_economy_reject", JsonObj().add("from", static_cast<int>(from)).add("seq", m.seq));
         return;
     }
-    const bool ok = econ_apply(m.parts, err);
+    const bool ok = econ_apply(m, err);
     econ_resample();
     proto::EconomyDelta fwd = m;
     fwd.authoritative = true;
@@ -592,7 +633,7 @@ void econ_receive(uint8_t from, const proto::EconomyDelta& m)
 }
 } // namespace
 
-void reset() { s = S{}; }
+void reset() { s = S{}; g_rest = {}; }
 
 void on_upgrade_pre()
 {
@@ -657,6 +698,18 @@ void on_item_use_post()
     send_measured(std::move(d), "use");
 }
 
+// The game refills the items, resets the area and heals, all within a second. The others do the same with their own game, so the refilled items aren't sent.
+void on_rest()
+{
+    if (!s.active || game::mod_call_depth() > 0) return;
+    g_rest = {};
+    e.prev_at = -1;
+    explore::note_event();
+    const bool sharing = s.net.sharing && s.net.sharing();
+    log().write("coop_rest_local", JsonObj().add("sharing", sharing));
+    if (sharing) econ_send({{"rest", 1}}, "rest");
+}
+
 void init(bool host, const Net& net)
 {
     s.host = host;
@@ -664,7 +717,7 @@ void init(bool host, const Net& net)
     s.active = true;
     for (const char* c : {"build_items_given_back", "build_offers_sent", "build_offers_authoritative", "builds_applied", "builds_rejected", "builds_reverted", "build_errors",
                           "build_hash_mismatches", "build_changes_detected",
-                          "economy_deltas_sent", "economy_deltas_applied", "economy_rejected", "economy_errors", "economy_upgrades_sent", "economy_item_uses_sent"})
+                          "economy_deltas_sent", "economy_deltas_applied", "economy_rejected", "economy_errors", "economy_upgrades_sent", "economy_item_uses_sent", "rests_applied", "rest_errors"})
         bump(c, 0);
 }
 
@@ -714,8 +767,10 @@ void tick(double now)
 {
     if (!s.active) return;
     s.now = now;
+    rest_tick();
     econ_tick();
     menu_tick();
+    if (g_rest.team) return;   // a hero sent now would take the old health along
     if (now < s.next_check && !s.check_now) return;
     if (s.check_now && now - s.menu_at < 0.3) return;   // the game may still be writing
     // Empreinte des builds : SaveCharacterState + réflexion de chaque personnage, coûteux. Seule tâche lourde de son
@@ -735,6 +790,7 @@ void tick(double now)
 void rebaseline()
 {
     e.prev_at = -1;
+    g_rest = {};   // the game just loaded has it
     s.have_baseline = false;
     s.baseline.clear();
     s.worn.clear();

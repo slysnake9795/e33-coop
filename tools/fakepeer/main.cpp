@@ -240,7 +240,7 @@ proto::Defense defense_of(const std::string& d, bool jumpable)
 }
 
 // The stand-in in a talk and the fight it begins (D57): "steps" in the script, one after the other, like the ones of "scenes":
-//   {"wait":"joined"|"leads"|"talk"|"line"|"question"|"choice"|"turn"|"fight_over"|"talk_over", "n":2, "after_s":1, "do":..}
+//   {"wait":"joined"|"leads"|"talk"|"line"|"question"|"choice"|"turn"|"fight_over"|"talk_over"|"rest", "n":2, "after_s":1, "do":..}
 //   "wait" looks at the game: in a talk, at its line n or its question n, its answer, the fight's turn n... Without it: since the last step.
 //   do: "stand" ("at":[x,y,z],"level":".."), "scene" ("sequence","zone","action"), "narrative"/"narrative_over", "line"/"question" ("n"), "choose" ("index"),
 //   "pause"/"resume" (reads a card in the fight)
@@ -347,6 +347,7 @@ struct TalkSteps {
         else if (auto* c = std::get_if<proto::DialogueChoice>(&m)) { if (c->hover == 0) saw("choice", now); }
         else if (auto* t = std::get_if<proto::TurnStart>(&m)) saw("turn " + std::to_string(t->turn), now);
         else if (std::get_if<proto::BattleEnd>(&m)) saw("fight_over", now);
+        else if (auto* ed = std::get_if<proto::EconomyDelta>(&m)) { for (const auto& p : ed->parts) if (p.key == "rest") saw("rest", now); }
     }
     template <class Send>
     void tick(double joined, uint8_t me, const std::optional<proto::PilotState>& host, double now, JsonLog& log, Send&& send)
@@ -402,6 +403,7 @@ struct TalkSteps {
         } else if (what == "narrative" || what == "narrative_over") send(proto::NarrativeState{me, proto::NarrativeKind::Dialogue, what == "narrative", ++seq}, true);
         else if (what == "line" || what == "question") send(proto::Reached{me, what == "line" ? proto::ReachedWhat::Line : proto::ReachedWhat::Question, n, scene}, true);
         else if (what == "choose") send(proto::DialogueChoice{++seq, static_cast<int>(st["index"].as_int(0))}, true);
+        else if (what == "rest") { proto::EconomyDelta d; d.seq = ++seq; d.origin = me; d.parts.push_back({"rest", 1}); send(d, true); }   // at an expedition flag
         else if (what == "pause" || what == "resume") send(proto::PauseState{me, what == "pause", true}, true);
         else if (!what.empty()) log.write("error", JsonObj().add("what", "unknown step " + what));
     }
@@ -792,6 +794,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 }
             } else if (auto* ed = std::get_if<proto::EconomyDelta>(&m)) {
                 ++counts[ed->rejected ? "economy_rejections" : "economy_received"];
+                for (const auto& p : ed->parts) if (p.key == "rest") log.write("rest_received", JsonObj().add("from", static_cast<int>(ed->origin)));
             } else if (std::get_if<proto::WorldHash>(&m)) {
                 ++counts["world_hashes"];
             } else if (std::get_if<proto::FlagSet>(&m)) {

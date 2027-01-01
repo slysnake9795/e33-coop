@@ -209,6 +209,7 @@ constexpr Entry kTexts[] = {
     {"taunt_end", "Fin de la provocation", "The taunt is over"},
     {"turn_forced", "Temps écoulé : {0} attaque automatiquement", "Time is up: {0} attacks automatically"},
     {"pilot_at_merchant", "Le meneur est chez le marchand : ses achats arrivent chez vous", "The leader is at the merchant: their purchases reach you"},
+    {"rested", "{0} s'est reposé : tout le monde est soigné, objets rechargés, ennemis de retour", "{0} rested: everyone is healed, items are refilled, enemies are back"},
     {"duel_hint", "Ce duel se joue à deux. Votre héros si l'autre joueur le lance : {0} (F3 pour changer)",
                   "These duels are for two. Your hero if the other player starts one: {0} (F3 to change)"},
     {"duel_hero", "Votre héros pour les duels : {0}. Encore F3 pour un autre", "Your hero for duels: {0}. F3 again for another one"},

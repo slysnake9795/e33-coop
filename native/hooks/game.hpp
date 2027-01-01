@@ -329,6 +329,11 @@ bool replay_item_use(const std::string& what, std::string& err);
 void economy_sample(std::map<std::string, int64_t>& out);
 // Applique une variation avec les fonctions du jeu (ReceiveGold / TrySpendGold, AddItemToInventory / RemoveItemFromInventory, ChangeLevel).
 bool economy_apply(const std::string& key, int64_t delta, std::string& err);
+// A rest at an expedition flag in the game's own three steps (D67): healing items refilled and everyone healed, then the area's beaten enemies back.
+bool rest_team(std::string& err);
+bool rest_area(std::string& err);
+int beaten_until_rest();       // enemies that come back with a rest
+std::string team_health();     // "Frey 80, Lune 80"
 
 // --- Drapeaux persistants (GI.NamedIDsStates : TMap<UNamedID*, bool>, D38) ---
 std::string named_id_name(UObject* id);                    // nom de l'objet (clé des feuilles « flags » de l'empreinte)

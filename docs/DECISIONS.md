@@ -910,6 +910,11 @@ Portiers of other colors (`SM_Portier_AlternativA` to `E`) too. `armor-test.ps1 
 **All story bosses of Act 1** (Dan, 2027-01-01; the numbers are Claude's): Évêque, Goblu, Ultimate Sakapatate and François 3, Lampmaster 4, the Curator at the Manor 2 (both of its entries: `GO_Curator_JumpTutorial`, with
 `_NoTuto` while the tutorials are off). **None, on purpose**: Maelle's duel in Lumière (Break bar of ten times her health), the tournament in Gestral Village with Sciel (duels, and most heroes have no skill that takes a
 plate off), Renoir on the cliffs (scripted, can't be won). Each of the others has one entry in `DT_jRPG_Enemies`; the same bosses in later areas (`CFH_`, `_ALPHA`, `_CleaTower`, `_Gold`) have none yet.
+**Act 1's special bosses and merchants** (Dan, 2027-01-01: "the merchants and special bosses like the chromatic enemies"; the numbers are Claude's). Chromatics 3 by one rule, `chromatic` (`armor::kind_of`, also for Wards: a row
+each would make the host's rule text too long); the slow Bruler 4, the three Orphelins 1 each. Bourgeon 3, Hexga 2, Scavenger 3, Glaise as the boss 4, the quests' Bourgeon and Sakapatate 3. Merchants: Noco, Jujubree and Eesda 1,
+Jerijeri and Pinabby 2. Two heroes fight a merchant, and the two players may well bring nobody who can Break (the first such skills of Lune, Maelle and Sciel cost 2 to 3 points). A plate that stays up
+takes 9.5% off each hit (two: 19%) and makes the fight at least five attacks long (six), so it can always be won. **None**: Petanks (they run away after three or four turns), mimes (hardly take damage until broken anyway),
+arena duels, the Chromatic Sakapatates of the later hidden arena, and everything of later areas. Not seen in the game yet.
 **The numbers** (Hard, level 3, data test): 696 health, bar full after 278 (40%), so one Break per fight. Two plates hold back 19%, one attack takes 127 at most, 139
 with one plate, 174 while broken. Early hits do 50 to 190, so the block is felt a little and the limit mostly by a full Overcharge, which would do about 600.
 **Pictures**: in the canvas of the enemy's own health bar, found among the widgets that the enemy or its parts point at, by shape and name; else along with
@@ -1149,12 +1154,19 @@ last given away with F5 stays where it was put, unless there is no other. The lo
 **Limit**: a player who gives all heroes away on purpose gets one back at the next fight.
 **Test**: `tools/dev/hero-fight-test.ps1 -Stages late`, one launch, six turns, this very case. Log: `coop_hero_shared`. Not seen in the game yet.
 
-## D67 — A rest at an expedition flag counts for both (2027-01-01, in work)
+## D67 — A rest at an expedition flag counts for both (2027-01-01)
 **Seen**: in the session on build 226 a rest healed the heroes and gave the healing item back on the PC of the player who rested. Only the item went to the other PC by itself; the health came along up to 39 s later with a hero's build.
 The mod knows nothing about a rest, and doesn't compare `TransientBattledEnemies`, so enemies that came back on one PC only would go unnoticed.
 **Decision**: a rest by either player heals all heroes and refills the healing items on both PCs, and the area is reset on both: beaten enemies come back as in the game alone,
 those that never come back (bosses, one-time fights) stay gone. A player who is in a fight, a scene or a menu at that moment gets it right afterwards.
-**Open**: the names of the game's functions behind it. `tools/dev/rest-test.ps1` finds them: one fight by itself, then a rest by hand. Runner steps `rest` (`native/testrunner/rest_watch.cpp`), only for this question: they go once it is answered.
+**What a rest is** (Dan's rest by hand on build 231, one PC): `AC_jRPG_InventoryManager_C:RefillConsumables`, `BP_jRPG_GI_Custom_C:ResetStateByRestPointUsed` (empties `TransientBattledEnemies` and the
+saved places of the enemies, and every enemy of the loaded area looks up its state again), and 0.7 s later `AC_jRPG_CharactersManager_C:FullHealAllCharacters`. None takes a parameter. `BattledEnemies`, which holds the
+one-time fights, stays as it is.
+**How**: when the game resets the area, the part `rest` goes to the others in an `EconomyDelta` (`builds::on_rest`), and their mod calls the same three functions (`rest_tick`). Items and health wait for the end of a
+fight or a loading screen, the area also for the end of a talk or a cutscene; an open menu is no reason to wait. The refilled items themselves are not sent, or they would come twice. A note says who rested.
+**Limit**: a fight that begins within the same moment as the rest can leave its enemy on one of the two PCs only.
+**Test**: `tools/dev/rest-test.ps1`, one launch by itself, both directions on the host's side and a rest during a fight. Log: `coop_rest_local`, `coop_rest_team`, `coop_rest_area`. Not seen in the game yet, nor between two
+real PCs. The first version of that script said BAD about the healing items by mistake: it healed without using one up, so nothing was missing.
 
 ## D68 — Faults of the first whole area on two real PCs (2027-01-01, Spring Meadows, build 228)
 **Seen**: 18 fights, 209 turns, no crash, every turn alike after small repairs. Four things went wrong besides the rest (D67):

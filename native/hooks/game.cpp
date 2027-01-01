@@ -2884,6 +2884,44 @@ bool replay_item_use(const std::string& what, std::string& err)
     return c.set_fname(STR("ItemToUse"), item.c_str()).set_fname(STR("CharacterHardcodedName"), ch.c_str()).invoke();
 }
 
+static bool call_plain(UObject* o, const wchar_t* fn, std::string& err)
+{
+    ue::Call c(o, fn);
+    if (o && c && c.invoke()) return true;
+    err += (err.empty() ? "" : "; ") + ue::to_utf8(fn) + " failed";
+    return false;
+}
+
+bool rest_team(std::string& err)
+{
+    ModCall mod;
+    const bool items = call_plain(inventory_manager(), STR("RefillConsumables"), err);
+    return call_plain(ue::get_object(controller(), STR("AC_jRPG_CharactersManager")), STR("FullHealAllCharacters"), err) && items;
+}
+
+bool rest_area(std::string& err)
+{
+    ModCall mod;
+    return call_plain(gi(), STR("ResetStateByRestPointUsed"), err);
+}
+
+int beaten_until_rest()
+{
+    std::vector<std::pair<void*, void*>> pairs;
+    return reflect::map_pairs(gi(), STR("TransientBattledEnemies"), pairs, nullptr, nullptr) ? static_cast<int>(pairs.size()) : -1;
+}
+
+std::string team_health()
+{
+    std::string out;
+    std::vector<std::pair<void*, void*>> pairs;
+    if (!reflect::map_pairs(gi(), STR("CharactersCollection"), pairs, nullptr, nullptr)) return out;
+    for (auto& [k, v] : pairs)
+        if (UObject* cd = *static_cast<UObject**>(v))
+            out += (out.empty() ? "" : ", ") + ue::to_utf8(static_cast<FName*>(k)->ToString()) + " " + std::to_string(static_cast<int64_t>(ue::get_double(cd, STR("CurrentHP"), -1)));
+    return out;
+}
+
 bool economy_apply(const std::string& key, int64_t delta, std::string& err)
 {
     if (delta == 0) return true;
