@@ -23,7 +23,7 @@ $look = $sc.name -eq "shock_look"
 if ($look) {   # the list of looks must be there, where the launch options say, with full names
     $at = "$($sc.launch_args | Where-Object { $_ -like '-e33shocklooks=*' })" -replace "^-e33shocklooks=", ""
     $n = @(Get-Content $at | Where-Object { $_ -match '^\+?(skin|surface|effect)\|/Game/[^|]+/(\w+)\.\2(\||$)' }).Count
-    if ($n -lt 15 -or $n -ne @(Get-Content $at).Count -or $sc.party.Count -ne 4 -or $sc.prep.Lune -isnot [array] -or $sc.prep.Lune[0].shock.Count -ne 4 -or $sc.actions -isnot [array]) { exit 1 }
+    if ($n -lt 15 -or $n -ne @(Get-Content $at).Count -or $sc.party.Count -ne 2 -or $sc.prep.Lune -isnot [array] -or $sc.prep.Lune[0].shock.Count -ne 3 -or $sc.prep.Lune[1].shock -isnot [array] -or $sc.lune_stains[1] -isnot [array] -or $sc.actions -isnot [array]) { exit 1 }
 }
 if (-not $gus -and -not $look -and ($sc.lune_stains.Count -ne 4 -or @($sc.lune_stains | Where-Object { $_ -isnot [array] }).Count -or $sc.learn -isnot [array] -or $sc.pictos.Lune -isnot [array])) { exit 1 }
 if ($sc.name -eq "shock_first" -and ($sc.prep.Lune.Count -ne 4 -or $sc.prep.Lune[2].shock -isnot [array] -or $sc.prep.Lune[2].statuses -isnot [array] -or $sc.actions[1].target -ne "enemy:1")) { exit 1 }
@@ -48,7 +48,7 @@ Add "shock_over_hit" 8 ('{"spot":2,"element":2,"final_element":2,"times":' + $(i
 Add "pi_burn_crit" 7 '{"extra_damage_before":0,"extra_damage":0.25}'
 Add "pi_burn_chance" 7 ('{"before":0,"game":0.25,"now":0,"ok":' + $(if ($spoil) { "false" } else { "true" }) + '}')
 if (-not $spoil) { $l += '{"ts":1798765522.5,"ev":"look_show","turn":1,"data":{"number":1,"of":2,"over":false,"words":"Lightning sparks in blue","kind":"effect","name":"x","bodies":4,"bad":""}}' }
-if (-not $spoil) { foreach ($o in "true", "false") { Add "shock_look" 1 ('{"who":"SM_Portier","on":true,"dressed":true,"overloaded":' + $o + '}') }; Add "frozen_dress" 1 '{"who":"SM_Portier","colors":1,"made":1,"bad":""}' }
+if (-not $spoil) { foreach ($o in '"overloaded":false,"conductive":false', '"overloaded":true,"conductive":false', '"overloaded":false,"conductive":true') { Add "shock_look" 1 ('{"who":"SM_Portier","on":true,"dressed":true,' + $o + '}') }; Add "frozen_dress" 1 '{"who":"SM_Portier","colors":1,"made":1,"bad":""}' }
 if (-not $spoil) { $l += '{"ts":1798765526.5,"ev":"look_show","turn":1,"data":{"number":2,"of":2,"over":true,"words":"","kind":"","name":"","bodies":0,"bad":""}}' }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"done"}'
@@ -64,7 +64,7 @@ try {
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 1) "one fight"
-        Check ($(if ($spoil) { $said.Count -eq $(switch ($stage) { "first" { 6 } "look" { 4 } default { 4 } }) } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
+        Check ($(if ($spoil) { $said.Count -eq $(switch ($stage) { "first" { 6 } "look" { 5 } default { 4 } }) } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
         Check (Test-Path "$run.zip") "zip written"

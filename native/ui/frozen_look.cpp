@@ -45,9 +45,12 @@ namespace {
 constexpr const char* kFrozen = "skin|/Game/FX/FX_Leo/Materials/MI_Ice_Eveque_Alpha.MI_Ice_Eveque_Alpha";   // Dan's pick from the trial (2026-12-31)
 constexpr const char* kFrost = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Ice/FX_PermeateIce.FX_PermeateIce||||0.6";   // while there is frost but no ice yet: cold wisps, slower than the game has them ("it went a little fast")
 constexpr const char* kShock = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||more\n";   // Dan's pick from the trial (2027-01-01)
-constexpr const char* kOverloaded =        // recommended to Dan after the trial: one burst as it happens, then the surface of the lightning Eveque with the sparks of shock
-    "skin|/Game/Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Wood_Lightning_Alpha.MI_Eveque_Wood_Lightning_Alpha\n"
-    "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||more\n"
+constexpr const char* kConductive =        // the game's outline of a body, with four times the sparks (Dan liked it, 2027-01-01)
+    "surface|/Game/FX/FX_Leo/Materials/M_MimeFXOverlay.M_MimeFXOverlay||1,0.8,0.15\n"
+    "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||4";
+constexpr const char* kOverloaded =        // the lightning Eveque's metal and four times the sparks (Dan liked it, 2027-01-01), and one burst as it happens
+    "skin|/Game/Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha.MI_Eveque_Metal_Lightning_Alpha\n"
+    "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||4\n"
     "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_ExplosionLightning.FX_ExplosionLightning|||0.6||once";
 constexpr int kSpread = 5;                 // how many of a "spread" effect
 constexpr double kEach = 4, kWait = 3;     // the trial: seconds per look, and before the first
@@ -61,10 +64,11 @@ struct Part {
     bool feet = false;           // effect: at the feet, not at the middle
     bool spread = false;         // effect: several of them all over the body, each one somewhere else whenever it starts again
     bool more = false;           // effect: several of them on a large body, where one looks thin
+    int count = 1;               // effect: so many of them, a number in the same place
     bool once = false;           // effect: only as the look begins
 };
 struct Look { std::string words; std::vector<Part> parts; };
-enum Kind { Ice, Lightning, Kinds };   // a layer's state: 0 nothing, Ice 1 frost 2 frozen, Lightning 1 shock 2 Overloaded
+enum Kind { Ice, Lightning, Kinds };   // a layer's state: 0 nothing, Ice 1 frost 2 frozen, Lightning 1 shock 2 Overloaded 3 Conductive Shock
 
 struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; double rate = 1; bool skeletal = false, hair = false; std::vector<UObject*> skins; };   // skins: its own, while others are on
 struct Effect { UObject* what = nullptr; bool spread = false, once = false; };
@@ -105,6 +109,7 @@ std::vector<Look> parse(std::istream& in)
         p.spread = f[6] == "spread";
         p.more = f[6] == "more";
         p.once = f[6] == "once";
+        p.count = std::clamp(std::atoi(f[6].c_str()), 1, 8);
         if (!more || out.empty()) out.push_back({f[2], {}});
         out.back().parts.push_back(p);
     }
@@ -424,7 +429,7 @@ std::string dress(UObject* who, Body& b, Kind kind, const Look* look)
         UObject* o = load(p.path.substr(0, semi), bad);
         if (!o) continue;
         if (trial_on() && ue::is_a(o, L"NiagaraSystem")) knobs(o);   // into the log, for the next time that one is to be changed
-        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0, n = p.spread ? kSpread : p.more ? fill(who) : 1; i < n; ++i) colors += show_effect(who, l, o, p);
+        if (p.kind == "effect" && (ue::is_a(o, L"NiagaraSystem") || ue::is_a(o, L"ParticleSystem"))) for (int i = 0, n = p.spread ? kSpread : p.more ? fill(who) : p.count; i < n; ++i) colors += show_effect(who, l, o, p);
         else if (p.kind == "piece" && ue::is_a(o, L"StaticMesh")) show_piece(who, l, o, semi == std::string::npos ? nullptr : game::load_asset(ue::from_utf8(p.path.substr(semi + 1)).c_str()), p);
         else bad += "wrong kind " + p.kind + " " + p.path + "; ";
     }
@@ -439,8 +444,8 @@ std::string dress(UObject* who, Body& b, Kind kind, const Look* look)
 const Look* chosen(Kind kind, int state)
 {
     static const auto read = [](const char* words) { std::istringstream s(words); return parse(s); };
-    static const std::vector<Look> all[Kinds][2] = {{read(kFrost), read(kFrozen)}, {read(kShock), read(kOverloaded)}};
-    return state < 1 || state > 2 || all[kind][state - 1].empty() ? nullptr : &all[kind][state - 1].front();
+    static const std::vector<Look> all[Kinds][3] = {{read(kFrost), read(kFrozen), {}}, {read(kShock), read(kOverloaded), read(kConductive)}};
+    return state < 1 || state > 3 || all[kind][state - 1].empty() ? nullptr : &all[kind][state - 1].front();
 }
 
 void look_at(UObject* who, Body& b)
@@ -480,7 +485,7 @@ void change(UObject* who, Body& b, Kind kind, int state)
     dress(who, b, kind, look);
     JsonObj o;
     o.add("who", game::char_class(who)).add("on", state > 0).add("meshes", static_cast<int64_t>(b.meshes.size())).add("dressed", look != nullptr);
-    if (kind == Lightning) o.add("overloaded", state == 2);
+    if (kind == Lightning) o.add("overloaded", state == 2).add("conductive", state == 3);
     else o.add("frozen", state == 2).add("still", state == 2 && std::any_of(b.meshes.begin(), b.meshes.end(), [](const Mesh& m) { return m.skeletal && ue::prop(m.mesh, L"GlobalAnimRateScale"); }));
     log().write(kind == Ice ? "frozen_look" : "shock_look", o);
 }
@@ -584,7 +589,7 @@ void tick(double dt)
     std::map<UObject*, std::array<int, Kinds>> now;   // the states of its layers. One without a look counts only where it does something else: a frozen one stands still, and the trial needs its bodies
     if (fight) for (const bool heroes : {false, true}) {
         for (const frost::Mark& m : frost::marks(heroes)) if (const int state = m.frozen ? 2 : m.frost ? 1 : 0; state == 2 || chosen(Ice, state)) now[m.enemy][Ice] = state;
-        for (const shock::Mark& m : shock::marks(heroes)) if (const int state = m.over ? 2 : m.stacks ? 1 : 0; state && (trial || chosen(Lightning, state))) now[m.who][Lightning] = state;
+        for (const shock::Mark& m : shock::marks(heroes)) if (const int state = m.over ? 2 : !m.stacks ? 0 : m.conductive ? 3 : 1; state && (trial || chosen(Lightning, state))) now[m.who][Lightning] = state;
     }
     if (now.empty() && g_bodies.empty()) return;
     if (fight) for (UObject* who : g_trial.kept) if (const auto b = g_bodies.find(who); b != g_bodies.end() && ue::is_object(who)) now[who][trial_kind()] = b->second.layers[trial_kind()].state;   // as it was until the trial is over
