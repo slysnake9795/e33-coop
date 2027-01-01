@@ -1,4 +1,4 @@
-// The game's startup crash (D72) in small: threads call a function that starts like FName::FName while its first bytes become a jump and back again.
+// The game's startup crash (D75) in small: threads call a function that starts like FName::FName while its first bytes become a jump and back again.
 // test_live_patch: with common/live_patch.hpp, must get through. "unsafe": just copies the bytes, as PolyHook did; that one crashes sooner or later.
 #include "live_patch.hpp"
 

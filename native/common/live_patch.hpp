@@ -1,5 +1,5 @@
 #pragma once
-// Overwrites the start of a function that other threads may be running at this very moment (D72).
+// Overwrites the start of a function that other threads may be running at this very moment (D75).
 // UE4SS hooks the game's functions while the game starts. Its hook library (PolyHook) just copied its jump over the first instructions, so a thread that
 // was between two of them went on in the middle of the jump: the game closed in its first seconds. Here all other threads are paused for the copy, and
 // only once none of them stands inside the bytes. cmake/patch_polyhook.cmake puts this into PolyHook.

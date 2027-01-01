@@ -429,7 +429,9 @@ static void test_hero_texts()
     const std::string over = of("DA_Skill_Gustave_UnleashCharge", false, {}), slow = of("DA_Skill_Gustave_UnleashCharge", false, {true, true, 50, 25, 3, 1, 0});
     CHECK(over.find("-1 plate, Shock lasts 3 turns") != std::string::npos && slow.find("plate") == std::string::npos && slow.find(": Shock lasts 3 turns") != std::string::npos);
     CHECK(of("DA_Skill_Sciel_BadOmen", false, {}).find("2 hits.\n") != std::string::npos && of("DA_Skill_Sciel_BadOmen", true, {}).empty());
-    CHECK(of("DA_Skill_Lune_Revitalization", false, {}).empty() && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
+    for (const Text& t : kTexts)   // every skill of Lune's that spends Stains says that 1 AP comes back
+        if (t.asset.find("_Lune_") != std::string_view::npos && of(t.asset, false, {}).find("Consumes</>") != std::string::npos) CHECK(of(t.asset, false, {}).find("(+1 ") != std::string::npos && of(t.asset, true, {}).find("(+1 ") != std::string::npos);
+    CHECK(of("DA_Skill_Lune_TreeOfLife", false, {}).empty() && of("DA_Skill_Lune_Revitalization", false, {}).find("(+1 ") != std::string::npos && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
 }
 
 static void test_hero_skills()
@@ -455,6 +457,7 @@ static void test_hero_skills()
     CHECK(stain_effect(kRebirth, {Lightning, Lightning, Lightning}) && stain_effect(kRebirth, {Lightning, Light, Light}) && !stain_effect(kRebirth, {Lightning, Lightning}) && !stain_effect(kRebirth, {Lightning, Lightning, Fire}));
     CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
     CHECK(!stain_effect("Other", {Light, Ice, Earth}));
+    CHECK(pays_back(kImmolation, spent({7, 3, 0, 0}, {7, 0, 0})) && pays_back("Other", {Dark}) && !pays_back(kImmolation, {}) && !pays_back(kImmolation, {0}) && !pays_back("", {Fire}));
     CHECK(stain_effect(kThunderfall, {Fire}) && stain_effect(kThunderfall, {Light}) && !stain_effect(kThunderfall, {Lightning}) && !stain_effect(kThunderfall, {}) && stain_effect(kElectrify, {Fire}) && !stain_effect(kElectrify, {Ice}));
     CHECK(stain_effect(kEarthRising, {Lightning}) && stain_effect(kEarthRising, {Light}) && !stain_effect(kEarthRising, {Earth}) && !stain_effect(kEarthRising, {}));
     CHECK(stain_effect(kHealingLight, {Earth, Earth}) && stain_effect(kHealingLight, {Earth, Light}) && stain_effect(kHealingLight, {Light, Light}));

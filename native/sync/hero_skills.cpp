@@ -36,6 +36,7 @@
 //    Lightning Stains: full AP for all heroes and 6 to 12 Lightning hits, very high damage together, two more for each critical one, Conductive Shock;
 //    with four Earth Stains: the game's own damage, always Earth, 4 Shields for Lune, 2 Shields and Shell for each ally;
 //    with four Light Stains: extreme damage, always Light, the target is Stunned, fallen heroes rise and all have full health.
+//  - every skill of Lune's that spends a Stain: 1 AP back for Lune, once however many it spends (D72).
 // As in skills.cpp, each one hangs on something that happens on both PCs in the same turn with the same result (a critical hit, a break,
 // a stain spent, an enemy's choice), so nothing is sent.
 #include "hero_skills.hpp"
@@ -100,6 +101,7 @@ struct Fight {
     std::string skill;              // "" : none
     uint16_t crits = 0;             // this turn
     bool stain_effect = false;      // this skill spent the right stain
+    bool stain_paid = false;        // Lune has the AP for this skill's Stains
     int owed = 0;                   // Thunderfall, Electrify: critical hits before the stain was spent (the game spends it after the first hits)
     std::vector<UObject*> targets;  // heroes (stats) that this skill was aimed at
     bool healed = false;            // Regen given for this skill
@@ -1358,6 +1360,11 @@ void stains_spent(UObject* hero)
     const bool effect = g.actor == game::spot(hero) && stain_effect(g.skill, used);
     if (!used.empty() || !g.skill.empty())
         log().write("hs_stains", JsonObj().add("skill", g.skill).add("before", text(g_before)).add("after", text(after)).add("spent", text(used)).add("effect", effect), turn());
+    if (!g.stain_paid && g.actor == game::spot(hero) && pays_back(g.skill, used)) {   // the skill's own cost is off already (two-PC logs of 2027-01-01)
+        g.stain_paid = true;
+        game::ModCall mod;
+        one_ap(hero, "hs_stain_ap");
+    }
     if (!effect || g.stain_effect) return;
     g.stain_effect = true;
     if (g.skill == kIceLance) taunt_start();
@@ -1563,7 +1570,7 @@ void init(HookBus& bus)
         UObject* cur = game::current_character();
         g.actor = -1;
         g.skill.clear();
-        g.stain_effect = g.conductive = false;
+        g.stain_effect = g.stain_paid = g.conductive = false;
         g.second_stain = 0;
         g.owed = 0;
         g.risen = nullptr;

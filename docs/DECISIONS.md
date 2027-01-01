@@ -1224,7 +1224,21 @@ action's first hit. A plate can now come off for a Break by a shot and another f
 
 **To check**: `armor_hit` lines have `shot`. After a shot with `cut` true, the line of the skill must have `allowed` above 0. Not yet seen in the game.
 
-## D72 — No more crash in the first seconds: threads are paused while UE4SS changes the game's code (2027-01-01)
+## D72 — A skill of Lune's that spends a Stain gives 1 AP back (2027-01-01, Dan: "small enough help but not large enough to compromise a larger data pool")
+
+**Why**: in the two-PC run on build 228 Lune parried once, Gustave 74 times, and parries are what pays AP. 17 of Lune's 39 skills spent a Stain there.
+
+**Rule**: 1 AP for Lune when the skill spends its first Stain, once however many it spends. Any kind counts, a Light Stain too. The second Stain for Conductive Shock, spent at the end of
+the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits stays as it was. A second turn (Thermal Transfer, Mayhem) is a new skill and pays again. Damage, frost, shock and dodges are unchanged.
+
+**How**: `stains_spent` in `sync/hero_skills.cpp`, on both PCs by itself, nothing is sent. In that run's logs the skill's cost is off 1.6 to 6.7 s before its Stain goes, so a full AP bar doesn't swallow the point.
+
+**Texts**: "(+1 AP)" right after the Stains in every text of Lune's that says "Consumes", and Mayhem's. Revitalization has a whole text of its own for that now. All still fit six lines by the measure of D65.
+**Limit**: Sky Break and Elemental Genesis don't say in the game's text whether they spend Stains. If they do so the way the other skills do, they pay too, but their text doesn't promise it.
+
+**To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
+
+## D75 — No more crash in the first seconds: threads are paused while UE4SS changes the game's code (2027-01-01)
 
 **What happened**: now and then the game closed in its first seconds, before the main menu and before the mod's first log line: on 2026-12-31 (build 183) and 2027-01-01 (build 236).
 Both crash reports are the same: the game thread at `SandFall-Win64-Shipping.exe+119e425`, which is 5 bytes into `FName::FName` (`+119e420` in every UE4SS.log). The bytes there are
@@ -1237,6 +1251,7 @@ It is not E33Coop's own code, but it is in the `UE4SS.dll` that we build and ins
 **Now**: `native/common/live_patch.hpp` pauses the other threads for the copy and waits until none stands inside the bytes. `native/cmake/patch_polyhook.cmake` puts it into PolyHook at
 build time, for every hook UE4SS sets or takes off. The RE-UE4SS submodule stays as it is. The build stops if PolyHook's source ever changes.
 
-**Test**: `tools/tests/test_live_patch.cpp` does the same to a small function that starts with the same instructions, in every build. Without the pause ("unsafe") it is meant to crash.
+**Test**: `tools/tests/test_live_patch.cpp` does the same to a small function that starts with the same instructions, in every build. Without the pause ("unsafe") it is meant to crash. In build 252 the
+unsafe one crashed, and with the pause 614 of 1551 copies first waited for a thread inside the bytes, with no crash and no wrong result.
 
-**To check**: an install has to bring `UE4SS.dll` along, not only `main.dll`. Launches with the new one; the crash was rare, so only many launches show that it is gone.
+**To check**: an install (setup.ps1) brings `UE4SS.dll` along, but the one-PC test scripts swap only `main.dll`, so they still run with the installed one. Launches with the new one; the crash was rare, so only many launches show that it is gone.

@@ -96,6 +96,7 @@ constexpr Entry kSkills[] = {   // the texts themselves stand in common/hero_tex
     {"skill_thunderfall", "DA_Skill_Lune_Thunderfall"},
     {"skill_electrify", "DA_Skill_Lune_Electrify"},
     {"skill_thermal_transfer", "DA_Skill_Lune_ThermalTransfer"},
+    {"skill_revitalization", "DA_Skill_Lune_Revitalization"},
     {"skill_mayhem", "DA_Skill_Lune_Mayhem"},
     {"skill_earth_rising", "DA_Skill_Lune_EarthQuake"},
     {"skill_crippling_tsunami", "DA_Skill_Lune_CripplingTsunami"},

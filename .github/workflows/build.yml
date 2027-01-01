@@ -24,7 +24,7 @@ jobs:
         run: cmake --build build_tools
       - name: Unit tests
         run: ctest --test-dir build_tools --output-on-failure
-      - name: The startup crash on purpose, as it was before D72 (only shown), then with the pause
+      - name: The startup crash on purpose, as it was before D75 (only shown), then with the pause
         run: |
           build_tools/test_live_patch.exe unsafe
           "exit code 0x{0:X8}" -f $LASTEXITCODE

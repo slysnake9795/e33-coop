@@ -1,4 +1,4 @@
-# PolyHook (fetched by RE-UE4SS) overwrites running code without stopping the threads in it: see common/live_patch.hpp and D72.
+# PolyHook (fetched by RE-UE4SS) overwrites running code without stopping the threads in it: see common/live_patch.hpp and D75.
 # Runs on each configure, on the sources in the deps cache: what is patched already stays as it is.
 function(e33_patch_polyhook source_dir include_dir)
     foreach(spec IN ITEMS
