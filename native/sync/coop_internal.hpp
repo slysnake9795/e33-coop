@@ -627,12 +627,13 @@ bool wait_for(const char* site, Cond cond, double timeout_s)
     return ok;
 }
 
+bool owns_all(uint8_t player);   // every hero of this fight
+
 } // namespace e33::coop::detail
 
 namespace e33::coop {
 using namespace detail;
 void force_end_tick();
-bool owns_all(uint8_t player);   // every hero of this fight
 void start_pending_battle();
 bool replay_free_aim(const std::pair<uint32_t, int>& key, UObject* hero);
 void run_remote_action();
