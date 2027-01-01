@@ -127,6 +127,16 @@ inline std::string usual_name(const std::string& enemy)
     return enemy;
 }
 
+// The name for the lines in a fight: SM_Boss_Eveque_ShieldTutorial is "Eveque", SM_Portier_AlternativA "Portier".
+inline std::string shown_name(const std::string& enemy)
+{
+    std::string name = usual_name(enemy);
+    if (const size_t at = name.find('_'); at != std::string::npos && at <= 3) name.erase(0, at + 1);
+    if (name.starts_with("Boss_")) name.erase(0, 5);
+    for (char& c : name) if (c == '_') c = ' ';
+    return name;
+}
+
 // Kinds of enemies that share one rule, "" for the others. Wards use them too (ward.hpp).
 // "chromatic": an enemy of Act 1's areas as a Chromatic one, wherever it stands. Not the Endless Tower's (..._CleaTower), not the three Chevalieres (one fight, a later area),
 // and not the Sakapatates (AS_), which are one-hero duels in the hidden arena of a later act.
