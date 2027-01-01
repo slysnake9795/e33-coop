@@ -2,6 +2,7 @@
 #include "coop_internal.hpp"
 #include "armor.hpp"
 #include "frost.hpp"
+#include "bleed.hpp"
 #include "hero_skills.hpp"
 
 namespace e33::coop {
@@ -345,6 +346,7 @@ void tick(double dt)
     { prof::Scope p("hero_skills"); hero_skills::tick(); }
     { prof::Scope p("armor"); armor::tick(); }
     { prof::Scope p("frost"); frost::tick(); }
+    { prof::Scope p("bleed"); bleed::tick(); }
     { prof::Scope p("enemy_hooks"); enemy_ai_hooks_tick(); }   // avant le choix de l'ennemi (≈ 0,8 s après son début de tour)
     if (s.battle.active && !s.battle.hold && !explore::remote_paused() && !explore::local_paused() && !game::pause_menu_visible()) s.battle.timer_elapsed += dt;
     if (s.battle.active && !s.input_enabled) enforce_input_block();

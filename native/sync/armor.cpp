@@ -6,6 +6,7 @@
 // The limit per attack needs the finished damage (critical hits, weakness, statuses), so it is applied where the game takes the health (ReduceHP).
 // Damage that skips the multiplier (Burn and the like) gets its plates there too. One attack: everything that hits an enemy within one turn, a counterattack counts on its own.
 // A Break (the enemy's yellow bar) takes a plate off, whoever causes it. Until the enemy recovers (any enemy, with plates or not) its other plates are ignored, physical hits do more, and the limit is higher.
+// Against Sciel's own hits in Twilight only half of the plates count, for the block and for the limit. Bleed (bleed.cpp) goes past both.
 // So does a list in the rules (common/armor.hpp): some skills, and Maelle's counterattack. Once per use, when it lands or, if what it needs is only
 // spent later, at the end of the turn. A piercing skill goes past plates and limit, but only when it cashes in what it builds up.
 // Both PCs work this out from the same hits, so nothing is sent; what the host has at the start of a turn wins (shared_fields).
@@ -24,6 +25,7 @@
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
 #include "balance.hpp"
+#include "bleed.hpp"
 #include "coop_internal.hpp"
 #include "hero_skills.hpp"
 
@@ -59,7 +61,7 @@ struct Blow {
     UObject* target = nullptr;
     UObject* builder = nullptr;
     double had = 0, times = 1, hp = 0, allowed = -1;
-    bool enemy = false, physical = false, armored = false, plates_done = false, reduced = false, cut = false, pierced = false, open = false;
+    bool enemy = false, physical = false, armored = false, plates_done = false, reduced = false, cut = false, pierced = false, open = false, half = false;
     double attack = 0, defense = 0, power = 0;
     int element = 0, plates = 0;
     int64_t bar = 0;
@@ -141,12 +143,14 @@ bool is_broken(UObject* stats)
     return it != g.broken.end() && (it->second == g.number || ue::get_bool(stats, STR("IsStun")));
 }
 
+double counted(int plates, bool half) { return half ? plates * numbers().twilight_plates / 100 : plates; }   // half: Sciel in Twilight
+
 // The attack that is hitting this enemy now. Its limit is set by the first hit and stays, also when the last plate goes on the way. nullptr: no limit.
-Attack* attack_on(UObject* stats, UObject* enemy)
+Attack* attack_on(UObject* stats, UObject* enemy, bool half = false)
 {
     const bool counter = countering();
     Attack& a = g.attacks[stats];
-    const int plates = plates_of(stats, enemy).left;
+    const double plates = counted(plates_of(stats, enemy).left, half);
     if (a.number != g.number || a.counter != counter) {
         a = {};
         a.number = g.number;
@@ -155,7 +159,7 @@ Attack* attack_on(UObject* stats, UObject* enemy)
     }
     if (!a.open && a.left >= 0 && is_broken(stats)) {   // also in the middle of the attack that broke it
         a.open = true;
-        const double most = broken_attack_limit(numbers(), std::max(1, plates), game::max_hp(enemy));
+        const double most = broken_attack_limit(numbers(), std::max(counted(1, half), plates), game::max_hp(enemy));
         a.left = most < 0 ? -1 : std::max(0.0, most - (a.whole - a.left));
         a.whole = most;
     }
@@ -172,10 +176,11 @@ bool built_up(UObject* stats)
     return g.skill == hero_skills::kOvercharge ? g.full_charge : hero_skills::parries_spent() || hero_skills::stain_spent() || (cards != g.foretold.end() && cards->second > 0);
 }
 
-void hit_on_enemy(Blow& b, UObject* enemy, UObject* hero)
+void hit_on_enemy(Blow& b, UObject* enemy, UObject* hero, HookCtx& ctx)
 {
     const Plates& p = plates_of(b.target, enemy);
-    const Attack* a = attack_on(b.target, enemy);
+    b.half = p.left > 0 && hero && hero_skills::own_twilight(hero) > 0 && !hero_skills::from_burn(ctx);
+    const Attack* a = attack_on(b.target, enemy, b.half);
     b.enemy = true;
     b.plates = p.left;
     b.allowed = a ? a->left : -1;
@@ -183,7 +188,7 @@ void hit_on_enemy(Blow& b, UObject* enemy, UObject* hero)
     if (b.pierced) b.allowed = -1;
     b.open = is_broken(b.target);
     if (b.had <= 0) return;
-    if (p.left > 0) { b.times = b.pierced || b.open ? 1 : plates_let_through(numbers(), p.left); b.plates_done = true; }
+    if (p.left > 0) { b.times = b.pierced || b.open ? 1 : plates_let_through(numbers(), counted(p.left, b.half)); b.plates_done = true; }
     if (b.open && b.physical) b.times *= 1 + numbers().broken_bonus / 100;
 }
 
@@ -270,7 +275,7 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
         UObject* by = damages ? ue::get_object(damages, STR("SourceCharacter")) : nullptr;
         o.add("by", by ? game::hardcoded_name(ue::component_owner(by)) : std::string()).add("attack", by ? stat(by, kAttackStat) : 0.0).add("power_mult", b.power).add("critical", damages && ue::get_bool(damages, STR("IsCriticalHit")));
     }
-    if (b.enemy) o.add("plates", b.plates).add("pierced", b.pierced).add("broken", b.open).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("bar_before", b.bar).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
+    if (b.enemy) o.add("plates", b.plates).add("pierced", b.pierced).add("half", b.half).add("broken", b.open).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("bar_before", b.bar).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
     else {
         const auto it = g.armor.find(game::spot(who));
         o.add("armored", b.armored).add("armor", it == g.armor.end() ? 0 : it->second).add("attack", b.attack).add("defense", b.defense).add("power", b.power)
@@ -392,7 +397,7 @@ void init(HookBus& bus)
         }
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (!on()) return;
+        if (bleed::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         if (!who || !builder) return;
@@ -411,7 +416,7 @@ void init(HookBus& bus)
         else {
             UObject* by = game::damage_source_character(builder);
             b.power = ue::get_double(builder, STR("AttackPowerMultiplier"), 1);
-            hit_on_enemy(b, who, by ? ue::component_owner(by) : nullptr);
+            hit_on_enemy(b, who, by ? ue::component_owner(by) : nullptr, ctx);
         }
         if (b.times != 1) ue::set_double(builder, STR("FinalDamageMultiplier"), b.had * b.times);
         g_blows.push_back(b);
@@ -425,11 +430,11 @@ void init(HookBus& bus)
         g.broken[ctx.Context] = g.number;
     });
     bus.pre(fn(game::path::Stats, L"ReduceHP"), [](HookCtx& ctx, UFunction* f) {
-        if (!on()) return;
+        if (bleed::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         if (!who || game::is_player(who)) return;
         Blow* b = !g_blows.empty() && g_blows.back().target == ctx.Context ? &g_blows.back() : nullptr;
-        Attack* a = attack_on(ctx.Context, who);
+        Attack* a = attack_on(ctx.Context, who, b && b->half);
         if (!a || (b && b->pierced)) return;
         int size = 0;
         auto* amount = static_cast<double*>(ue::param_address(ctx, f, STR("Amount"), &size));
@@ -440,14 +445,14 @@ void init(HookBus& bus)
         }
         if (*amount <= 0) return;
         const double asked = *amount;
-        if ((!b || !b->plates_done) && !is_broken(ctx.Context)) *amount = std::round(*amount * plates_let_through(numbers(), plates_of(ctx.Context, who).left));
+        if ((!b || !b->plates_done) && !is_broken(ctx.Context)) *amount = std::round(*amount * plates_let_through(numbers(), counted(plates_of(ctx.Context, who).left, b && b->half)));
         *amount = std::min(*amount, a->left);
         a->left -= *amount;
         if (b) { b->reduced = true; b->cut = b->cut || *amount < asked; }
         log().write("armor_reduce", JsonObj().add("enemy", game::hardcoded_name(who)).add("asked", asked).add("taken", *amount).add("left", a->left).add("in_hit", b != nullptr), turn());
     });
     bus.post_first(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (g_blows.empty() || g_blows.back().target != ctx.Context) return;
+        if (bleed::paying() || g_blows.empty() || g_blows.back().target != ctx.Context) return;
         const Blow b = g_blows.back();
         g_blows.pop_back();
         if (b.times != 1) ue::set_double(b.builder, STR("FinalDamageMultiplier"), b.had);

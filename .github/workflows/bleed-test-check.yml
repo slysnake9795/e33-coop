@@ -1,0 +1,21 @@
+name: bleed-test script
+
+on:
+  push:
+    paths:
+      - "tools/dev/bleed-test.ps1"
+      - "tools/dev/simulate-bleed-test.ps1"
+      - ".github/workflows/bleed-test-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Play it through without the game (PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\dev\simulate-bleed-test.ps1; exit $LASTEXITCODE

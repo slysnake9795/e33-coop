@@ -125,6 +125,33 @@ static void test_balance()
         const Rules q = from_host(text(parse("breaker immolation = 0, 1\nbreaker Spark = 1, 1\nbreaker UnleashCharge = 0, 0\npierce Percee off\npierce Spark on", defaults(), &bad)));
         CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 1 && breaks(q.breakers, "UnleashCharge") == Breaks{} && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
     }
+    {   // Sciel in Twilight: half of the plates, and bleed
+        using namespace e33::bleed;
+        const Numbers n;
+        auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
+        const e33::armor::Numbers a;
+        CHECK(near(e33::armor::plates_let_through(a, 1.5), 0.8575) && near(e33::armor::plates_let_through(a, 0.5), 0.9525) && e33::armor::attack_limit(a, 1.0, 1000) == 200 && e33::armor::attack_limit(a, 0.5, 1200) == 250);
+        CHECK(r.bleed_on && sent.bleed_on && sent.bleed_numbers == n && sent.armor_numbers.twilight_plates == 50 && !from_host("boss 1 1 1").bleed_on && !from_host(text(parse("bleed off", defaults()))).bleed_on && text(r).size() < 3000);
+        bad.clear();
+        const Rules o = from_host(text(parse("bleed = 12.5, 4, 20\nharvest 6 40 3 0 50\nend_slice 150\nbleeds SealedFate 50\nbleeds DarkCleansing = 25\ntwilight_plates 100\nbleed 1 2\nharvest 1\nbleeds X 101\ntwilight_plates 200", defaults(), &bad)));
+        CHECK(bad.size() == 4 && (o.bleed_numbers == Numbers{12.5, 4, 20, 6, 40, 3, 0, 50, 150}) && o.armor_numbers.twilight_plates == 100);
+        CHECK(weight(o.bleeds, "sealedfate") == 50 && weight(o.bleeds, "DarkCleansing") == 25 && weight({}, "SealedFate") == 100 && weight({}, "Grimprediction") == 100 && weight({}, "DarkWave") == 50 && weight({}, "SpeedUp") == 0);
+        CHECK(weight({{"harvest", 100}}, "Harvest") == 0 && weight({}, "EndSlice") == 0 && drinks("Harvest") && !drinks("PlentifulHarvest") && rips("EndSlice"));
+        CHECK(stacks_for(2, 100) == 2 && stacks_for(5, 100) == 5 && stacks_for(3, 50) == 2 && stacks_for(4, 50) == 2 && stacks_for(4, 0) == 0);
+        CHECK((wound(n, 300, 3, 100) == Group{1000, 3, 3}) && wound(n, 0, 3, 100) == Group{} && wound(n, 300, 3, 0) == Group{});
+        // Two skills: every stack keeps its own damage and its own turns.
+        State s = add({}, wound(n, 300, 2, 100), n);
+        CHECK(s.stacks() == 2 && near(s.left(), 60) && pay(s) == 20 && near(s.left(), 40));
+        s = add(s, wound(n, 100, 4, 100), n);
+        CHECK(s.stacks() == 6 && s.groups.size() == 2 && pay(s) == 33 && pay(s) == 33 && s.stacks() == 4 && pay(s) == 13 && s.stacks() == 0 && pay(s) == 0);
+        s = {};
+        for (int i = 0; i < 3; ++i) s = add(s, wound(n, 100 + 100 * (i % 2), 5, 100), n);   // 15 stacks: three of the weakest go
+        CHECK(s.stacks() == 12 && s.groups.size() == 3 && s.groups[0].stacks == 2 && s.groups[1].stacks == 5);
+        for (const Group& g : s.groups) CHECK(unpacked(packed(g)) == g);
+        CHECK(unpacked(-5) == Group{} && unpacked(300) == Group{});
+        CHECK(near(heal_share(n, 2), 0.1) && near(heal_share(n, 12), 0.3) && raises(n, 3, 2) == 0 && raises(n, 4, 2) == 1 && raises(n, 4, 0) == 0 && raises(n, 8, 3) == 3 && raises(o.bleed_numbers, 12, 3) == 1 && burst(n, 60.4) == 121);
+        CHECK(e33::skill_text::in_first_paragraph("Deals X. 1 hit.\r\nMore.", "T.") == "Deals X. 1 hit. T.\r\nMore." && e33::skill_text::in_first_paragraph("Deals X.", "T.") == "Deals X. T.");
+    }
     {   // frost and freezing
         using namespace e33::frost;
         const Numbers n;
@@ -374,7 +401,7 @@ static void test_hero_skills()
     CHECK(omen_plants(kMarkingCard, false, true, true, false, false) == 5 && omen_plants(kMarkingCard, true, true, false, false, false) == 1 && omen_plants(kMarkingCard, true, false, true, false, false) == 1);
     CHECK(omen_plants(kSearingBond, true, true, false, true, false) == 2 && omen_plants(kSearingBond, true, true, false, false, true) == 1 && omen_plants(kSpectralSweep, true, false, false, false, true) == 3 && omen_plants("BadOmen", true, true, false, true, true) == 1);
     CHECK(twilight_share(2) == 0.5 && twilight_share(3) == 0.75 && twilight_share(4) == 1 && twilight_share(9) == 1 && twilight_share(0) == kTwilightDefault);
-    CHECK(missing_card(0, 0) == "Sun" && missing_card(1, 0) == "Moon" && missing_card(0, 2) == "Sun" && missing_card(1, 1) == "Sun");
+    CHECK(held_card(0, 0) == "Sun" && held_card(1, 0) == "Sun" && held_card(0, 2) == "Moon" && held_card(1, 1) == "Sun" && held_card(1, 2) == "Moon");
 }
 
 void test_pictos()

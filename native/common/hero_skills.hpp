@@ -280,7 +280,7 @@ inline int random_ally(const std::vector<Hero>& team, int self, double u)
     return spots[std::min(spots.size() - 1, static_cast<size_t>(at))];
 }
 
-// The card Sciel lacks: Moon only when she has a Sun and no Moon.
-inline std::string_view missing_card(int sun, int moon) { return sun > 0 && moon <= 0 ? "Moon" : "Sun"; }
+// One more of the card that Sciel holds (Dan, 2026-12-31). Of both: the one there is more of. None, or as many of each: Sun.
+inline std::string_view held_card(int sun, int moon) { return moon > sun ? "Moon" : "Sun"; }
 
 } // namespace e33::hero_skills

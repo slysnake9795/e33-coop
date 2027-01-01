@@ -105,6 +105,8 @@ bool reintegrate_hero(int spot, const std::string& cls, std::string& how);
 std::string function_signature(UObject* o, const std::string& name);   // "Nom(Type Param, out Type Param)"
 // Sciel's component: gives her one card, "Sun" or "Moon", as the game does. info: what was found and done, for the log.
 bool add_card(UObject* component, const std::string& card, std::string& info);
+// A fixed amount of damage through the game's own ReceiveDamage, as its Burn does it. source: the hero it comes from. info: what was found, for the log.
+bool fixed_damage(UObject* stats, UObject* source, double amount, std::string& info);
 // A parameter of a hooked function as text, for the log.
 std::string param_text(RC::Unreal::UnrealScriptFunctionCallableContext& ctx, RC::Unreal::UFunction* fn, const wchar_t* name);
 // Cibles par défaut d'une action (même règle partout : test runner, hôte pour le faux client).
