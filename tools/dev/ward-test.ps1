@@ -83,7 +83,7 @@ $expect = @{   # plates, Wards
 function New-Act1Scenario($fight) {
     $where = @{ lusters = @("GO_Cruler*1Luster*2Bruler*1", 8, 8, 5, 1); cultists = @("SC_CultistDualSword*1HeavyCultist*1", 19, 20, 10, 1); lampmaster = @("SC_LampMaster", 19, 20, 10, 0) }[$fight]   # encounter, its level, the heroes', their weapons', Lune's target
     $sc = New-Scenario
-    $sc.name = "ward_$fight"; $sc.encounter = $where[0]; $sc.enemy_level = $where[1]; $sc.Remove("prep"); $sc.max_turns = 30
+    $sc.name = "ward_$fight"; $sc.encounter = $where[0]; $sc.enemy_level = $where[1]; $sc.Remove("prep"); $sc.max_turns = 30; $sc.enemy_hp_x = 3   # nobody dies to one hit
     foreach ($h in $sc.party) { $sc.builds[$h].level = $where[2]; $sc.builds[$h].weapon = $where[3] }
     $combo = Skill "Frey" "Combo1_Gustave"; $combo.target = "enemy:0"
     $elec = Skill "Lune" "Electrify"; $elec.target = "enemy:$($where[4])"; $ice = Skill "Lune" "IceGust"; $ice.target = $elec.target
