@@ -180,7 +180,7 @@ void subscribe()
     bus.post(L"/Game/Gameplay/CinematicSystem/BP_CinematicSystem.BP_CinematicSystem_C:OnSequenceFinished", [](HookCtx&, UFunction*) {
         sequence_over();
     });
-    bus.post(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:PlayNextDialogueLine", [](HookCtx&, UFunction*) { line_began(); });
+    bus.post(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:TryStartTimerToWaitToAutoSkipLines", [](HookCtx&, UFunction*) { line_began(); });   // once for each line that is shown; PlayNextDialogueLine also runs when a line is left
     bus.post(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:EndDialogue", [](HookCtx&, UFunction*) { s.choice_pending = false; s.pick_open = false; lines_over(); });
     // A dialogue that asks for a hero (arena fights): only the leader picks, the pick is made on the other side too (hero_pick_tick), so
     // both dialogues start the fight and go on after it.

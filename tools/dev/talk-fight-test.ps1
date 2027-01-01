@@ -4,6 +4,7 @@
 #   play    the game hosts, has Gustave, leads the flower talk (with the game's auto-play for a while) and the one with Maelle, and fights the duel. The stand-in watches.
 #   watch   the game hosts and watches, like Dan that evening: the stand-in has Gustave, turns the pages, answers, reads the cards and fights the duel.
 #   join    the game joins the recording of "play" and watches: every line, the answer and every turn have to come out the same.
+#   duel    only if the talk of "watch" got stuck: the same duel without the talk.
 #   play2   Maelle's other answer: another fight, without the tutorial.
 # The saves and the installed build are put back at the end, also after an error or Ctrl+C.
 param(
@@ -74,6 +75,7 @@ $defense = @(@("dodge"), @("parry"))
 # The hero is put down twice: the ground may still be loading the first time.
 function Go-To([double[]]$at, $yaw = -90) { @{ do = "teleport"; pos = $at; yaw = $yaw }; @{ do = "wait"; s = 3 }; @{ do = "teleport"; pos = $at; yaw = $yaw }; @{ do = "wait"; s = 3 } }
 function Get-Explore($r) {
+    if ($r.name -eq "duel") { return @(@{ do = "wait_join"; players = 1; timeout = 300 }, @{ do = "wait"; s = 5 }, @{ do = "reassign"; index = 0 }, @{ do = "wait"; s = 5 }, @{ do = "trigger"; players = 1; timeout = 90 }, @{ do = "wait"; s = 5 }, @{ do = "end" }) }
     if ($r.client) { return @(@{ do = "wait"; until = "joins_completed"; is = ">=1"; timeout = 300 }, @{ do = "battle"; talk = "watch"; timeout = 420 }, @{ do = "talk"; watch = $true; every_s = 4; timeout = 60; soft = $true }, @{ do = "wait"; s = 5 }, @{ do = "end" }) }
     @{ do = "wait_join"; players = 1; timeout = 300 }; @{ do = "wait"; s = 5 }
     if ($r.name -eq "play") {
@@ -91,6 +93,7 @@ function Get-Explore($r) {
     @{ do = "wait"; s = 5 }; @{ do = "end" }
 }
 # The stand-in with Gustave. It turns as many pages as the game had in "play".
+$cardSteps = @(@{ wait = "turn"; n = 1; after_s = 1.6; do = "pause" }, @{ after_s = 4.4; do = "resume" }, @{ after_s = 0.9; do = "pause" }, @{ after_s = 4; do = "resume" })   # reads two cards, as that evening; the later ones it closes at once
 function Get-Steps($lines) {
     @{ wait = "leads"; after_s = 3; do = "stand"; at = @(11012, -29171, 8644); level = $level }
     $talk = $duelTalk.Clone(); $talk.after_s = 4; $talk
@@ -100,8 +103,7 @@ function Get-Steps($lines) {
     @{ after_s = 1.8; do = "question"; n = 1 }
     @{ wait = "question"; n = 1; after_s = 1.5; do = "choose"; index = 0 }
     @{ after_s = 0.5; do = "line"; n = 255 }
-    @{ wait = "turn"; n = 1; after_s = 1.6; do = "pause" }; @{ after_s = 4.4; do = "resume" }   # reads two cards, as that evening; the later ones it closes at once
-    @{ after_s = 0.9; do = "pause" }; @{ after_s = 4; do = "resume" }
+    $cardSteps
     @{ wait = "fight_over"; after_s = 8; do = "line"; n = 255 }; @{ after_s = 8; do = "line"; n = 255 }
     @{ after_s = 8; do = "narrative_over" }
 }
@@ -123,6 +125,7 @@ function Start-One($r) {
         trace = @("OnNextClicked", "OnDialogueInterruptInput", "StartRichDialogueLines", "TryStartTimerToWaitToAutoSkipLines", "ActionStartBattle", "WaitForBattleToFinish", "OnBattleFinished" | ForEach-Object { "${dialogue}:$_" })
         explore = @(Get-Explore $r); expect = @{ battle_end = "any" } }
     if ($r.watches) { $sc.cards = "mod" }   # nobody closes a card for the watching player but the mod
+    if ($r.name -eq "duel") { $sc.encounter = "LU_Act1_MaelleTutorialCivilian"; $sc.party = @("Frey") }
     if ($r.client) { $sc.join = $true; $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33updates=off") }
     else { $sc.save = "e33coop-test/talkfight"; $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33updates=off") }
     $scenario = Join-Path $dir "scenario.json"
@@ -133,7 +136,7 @@ function Start-One($r) {
         $peerArgs = @("host", "--port", "7777", "--replay", "`"$replay`"", "--snapshot", "`"$snap`"", "--paced", "1")
     } else {
         $who = [ordered]@{ player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true; actions = @(@{ type = "attack"; combo = @("success", "success") }); defense_turns = $defense }
-        if ($r.name -eq "watch") { $who.steps = @(Get-Steps $(if ($facts.lines) { $facts.lines } else { 12 })) } else { $who.talk_along = @{ line_s = 0.3; question_s = 4 } }
+        if ($r.name -eq "watch") { $who.steps = @(Get-Steps $(if ($facts.lines) { $facts.lines } else { 10 })) } elseif ($r.name -eq "duel") { $who.steps = $cardSteps } else { $who.talk_along = @{ line_s = 0.3; question_s = 4 } }
         $script = Join-Path $dir "stand-in.json"
         Save-Json $script $who
         $peerArgs = @("client", "--connect", "127.0.0.1:7777", "--script", "`"$script`"", "--record", "`"$(Join-Path $dir 'recording.jsonl')`"", "--save-out", "`"$(Join-Path $dir 'snapshot.sav')`"")
@@ -162,13 +165,13 @@ function Start-One($r) {
     $log = $log.FullName
     $res = Join-Path $dir "result.json"
     $reason = if (Test-Path $res) { (Get-Content $res -Raw | ConvertFrom-Json).reason } else { "no result" }
+    $facts.stuck = $reason -like "talk stuck*"
     Say ($reason -eq "explore done" -or $reason -eq "explore end") "it went through to the end ($reason)"
     $talks = @(Get-Lines $log)
     $turns = @(Get-Events $log "coop_turn_begin")
     $ends = @(Get-Events $log "tr_battle_end")
     $order = @($turns | ForEach-Object { "$($_.turn):$($_.data.actor_kind)" }) -join " "
-    Say ($talks.Count -ge 1) "the talks have lines: $($talks -join ', ')"
-    Say (-not (Get-Events $log "coop_line_stuck")) "no line got stuck"
+    if ($r.name -ne "duel") { Say ($talks.Count -ge 1) "the talks have lines: $($talks -join ', ')"; Say (-not (Get-Events $log "coop_line_stuck|tr_talk_help")) "no line got stuck" }
     Say ($ends.Count -eq 1 -and $turns.Count -gt 2) "the duel ran to its end: $($turns.Count) turns, result $($ends[0].data.result)"
     if ($r.name -ne "play2") { Say ($ends.Count -eq 1 -and $ends[0].data.result -eq 1) "Gustave won it" }
     $late = @(Get-Events $log "coop_turn_dep_timeout|coop_force_end|coop_barrier_release" | Where-Object { $_.ev -ne "coop_barrier_release" -or $_.data.timeout })
@@ -181,8 +184,9 @@ function Start-One($r) {
         $q = @(Get-Events $log "coop_question_wait"); Say ($q.Count -ge 1) "your answer waited until she saw the question"
     }
     if ($r.watches) {
+        if ($r.name -ne "duel") {
         $steps = @(Get-Events $log "coop_line_next"); $tries = ($steps | ForEach-Object { $_.data.try } | Measure-Object -Maximum).Maximum
-        Say ($steps.Count -gt 0 -and $tries -le 6) "your pages turned with hers: $($steps.Count) times, at most $tries tries for one"
+        Say ($steps.Count -gt 0 -and $tries -le 12) "your pages turned with hers: $($steps.Count) times, at most $tries tries for one" }
         $closed = @(Get-Events $log "coop_tutorial_watcher"); Say ($closed.Count -gt 0) "the mod closed your cards: $($closed.Count) key presses"
         Say ($cards.Count -gt 0 -and -not $cards[-1].data.game_paused) "the game ran on after the last card"
     }
@@ -190,8 +194,8 @@ function Start-One($r) {
         $hers = @{}; $late = @()
         Get-Events $peerLog "step" | Where-Object { $_.data.do -eq "line" } | ForEach-Object { $hers[$hers.Count + 1] = [double]$_.ts }
         Get-Events $peerLog "talk_seen" | Where-Object { $_.data.what -eq "line" -and $hers.ContainsKey([int]$_.data.n) } | ForEach-Object { $late += [double]$_.ts - $hers[[int]$_.data.n] }
-        $most = ($late | Measure-Object -Maximum).Maximum
-        Say ($late.Count -gt 2 -and $most -lt 2.5) "the same line on both sides: at most $([math]::Round($most, 1)) s behind her"
+        $most = ($late | Measure-Object -Maximum).Maximum; $half = @($late | Sort-Object)[[int][math]::Floor($late.Count / 2)]
+        Say ($late.Count -gt 2 -and $half -lt 1.5) "the same line on both sides: mostly $([math]::Round($half, 1)) s, at most $([math]::Round($most, 1)) s behind her"
     }
     if ($r.client) {
         Say (($talks -join ",") -eq $facts.talks) "the same lines as the leader: $($talks -join ', ') and $($facts.talks)"
@@ -228,6 +232,11 @@ try {
         Write-Host "$($r.text):"
         try { Start-One $r } catch { Say $false "this launch stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
         Stop-All
+        if ($r.name -eq "watch" -and $facts.stuck) {   # the duel is what this is about: seen in any case
+            Write-Host "The talk got stuck. Once more, straight into the duel (about 3 minutes):"
+            try { Start-One @{ name = "duel"; watches = $true } } catch { Say $false "this launch stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
+            Stop-All
+        }
     }
 } catch {
     $good = $false

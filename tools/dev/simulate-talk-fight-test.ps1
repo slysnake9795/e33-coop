@@ -14,10 +14,10 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 $stage = $sc.name -replace "talkfight_", ""
-$client = $stage -eq "join"; $watches = $client -or $stage -eq "watch"
+$client = $stage -eq "join"; $watches = $client -or $stage -in "watch", "duel"
 $do = @($sc.explore | ForEach-Object { $_.do })
-if ([bool]$sc.join -ne $client -or ($sc.cards -eq "mod") -ne $watches -or $do[-1] -ne "end" -or $do -notcontains "battle" -or ($stage -eq "play" -and $do -notcontains "interact") -or
-    ($stage -eq "watch") -ne ($do -contains "reassign") -or $sc.defense_turns.Count -ne 2 -or $sc.defense_turns[0][0] -ne "dodge" -or $sc.trace.Count -ne 7 -or
+if ([bool]$sc.join -ne $client -or ($sc.cards -eq "mod") -ne $watches -or $do[-1] -ne "end" -or ($do -notcontains "battle" -and $stage -ne "duel") -or ($stage -eq "play" -and $do -notcontains "interact") -or
+    ($stage -in "watch", "duel") -ne ($do -contains "reassign") -or $sc.defense_turns.Count -ne 2 -or $sc.defense_turns[0][0] -ne "dodge" -or $sc.trace.Count -ne 7 -or
     ($sc.explore | Where-Object { $_.do -eq "teleport" -and $_.pos.Count -ne 3 }) -or (-not $client -and -not (Test-Path (Join-Path $env:SIM_SAVES "$($sc.save).sav")))) { throw "scenario $stage" }
 Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
 $bad = $env:SIM_BAD -eq "1" -and $watches   # what happened that evening: a card never lets the game go on
@@ -25,7 +25,7 @@ $l = New-Object Collections.ArrayList
 function E($ts, $ev, $data, $turn = -1) { [void]$l.Add((@{ ts = $ts; ev = $ev; turn = $turn; data = $data } | ConvertTo-Json -Compress -Depth 5)) }
 E 1 "tr_step" @{ do = "wait_join" }
 if ($stage -eq "play" -or $client) { 1..3 | ForEach-Object { E (1 + $_) "coop_line" @{ n = $_ } }; if (-not $client) { E 5 "tr_talk_state" @{ when = "space" }; E 9 "coop_line" @{ n = 4 }} else { E 9 "coop_line" @{ n = 4 } } }
-1..14 | ForEach-Object { E (100 + $_) "coop_line" @{ n = $_ }; if ($watches -and $_ -gt 1) { E (99.5 + $_) "coop_line_next" @{ try = 1 } } }
+if ($stage -ne "duel") { 1..14 | ForEach-Object { E (100 + $_) "coop_line" @{ n = $_ }; if ($watches -and $_ -gt 1) { E (99.5 + $_) "coop_line_next" @{ try = 1 } } } }
 E 116 "coop_choice_asked" @{}; E 118 "coop_line" @{ n = 15 }
 if ($stage -eq "play") { E 116 "coop_question_wait" @{ on = $true } }
 if ($bad) { E 116 "coop_line_stuck" @{ here = 3 } }
@@ -33,7 +33,7 @@ foreach ($t in 1..$(if ($bad) { 1 } else { 5 })) { E (120 + 10 * $t) "coop_turn_
 foreach ($c in 1..3) { E (130 + $c) "coop_tutorial" @{ open = $true }; if ($watches) { E (130.5 + $c) "coop_tutorial_watcher" @{ try = 1 } }; E (130.8 + $c) "coop_tutorial" @{ open = $false; game_paused = ($bad -and $c -eq 3) } }
 if (-not $bad) { E 180 "tr_battle_end" @{ result = 1 } 5 } else { E 150 "coop_force_end" @{ step = 1 } }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
-Set-Content (Join-Path $dir "result.json") $(if ($bad) { '{"status":"fail","reason":"timeout in phase battle"}' } else { '{"status":"pass","reason":"explore end"}' })
+Set-Content (Join-Path $dir "result.json") $(if ($bad) { '{"status":"fail","reason":"talk stuck at line 7, game paused"}' } else { '{"status":"pass","reason":"explore end"}' })
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "8", "127.0.0.1" -WindowStyle Hidden
 '@ | Set-Content $fake
 # The stand-in player: writes the files of the real one.
@@ -50,7 +50,7 @@ class P {
             string o = "";
             if (s.Contains("\"steps\"")) {
                 int lines = s.Split(new string[] { "\"line\"" }, StringSplitOptions.None).Length - 1;
-                if (lines < 15) return;   // 14 pages as in the first launch (12 without it), and three times "no more lines"
+                if (lines < 13) return;   // 14 pages as in the first launch (10 without it), and three times "no more lines"
                 for (int n = 1; n <= 14; n++) { o += "{\"ts\":" + n + ",\"ev\":\"step\",\"data\":{\"do\":\"line\"}}\n{\"ts\":" + n + ".6,\"ev\":\"talk_seen\",\"data\":{\"what\":\"line\",\"n\":" + n + "}}\n"; }
             }
             File.WriteAllText(log, o);
@@ -80,7 +80,7 @@ try {
     $env:SIM_BAD = "1"
     $out = Run-It
     Write-Host $out
-    Check ($out.TrimEnd().EndsWith("False") -and ([regex]::Matches($out, "(?m)^\s+BAD ")).Count -ge 10) "the evening that broke ends with False"
+    Check ($out.TrimEnd().EndsWith("False") -and ([regex]::Matches($out, "(?m)^\s+BAD ")).Count -ge 10 -and $out -match "straight into the duel") "the evening that broke ends with False"
     Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back again"
 } finally { Stop-Process -Id $steam.Id -Force -ErrorAction SilentlyContinue }
 exit $wrong

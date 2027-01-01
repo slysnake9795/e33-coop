@@ -2241,8 +2241,23 @@ void run_explore_step(float dt)
         }
         // "talk": the lines between the answer and the fight; "watch": only looks.
         const std::string talk = st["talk"].as_string("");
-        static double next = 0;
-        if (first) next = 2;
+        static double next = 0, moved = 0;
+        static int line = -1, helps = 0;
+        if (first) { next = 2; moved = 0; line = -1; helps = 0; }
+        // The pages have to turn by themselves for who watches. If they don't, the test turns them, so that the fight is still seen; if that fails too, it ends.
+        if (talk == "watch") {
+            const int now = explore::choice_pending() ? 1000 : explore::talk_line();
+            if (now != line || !game::in_dialogue() || game::in_battle()) { line = now; moved = g.step_t; }
+            if (g.step_t - moved > 15) {
+                if (++helps > 6 || explore::choice_pending() || game::is_game_paused()) {
+                    log_talk("stuck");
+                    fail(std::string("talk stuck at line ") + std::to_string(now) + (game::is_game_paused() ? ", game paused" : ""));
+                    return;
+                }
+                moved = g.step_t - 10;
+                log().write("tr_talk_help", JsonObj().add("line", now).add("help", helps).add("ok", game::next_dialogue_line()));
+            }
+        }
         if (!talk.empty() && g.step_t >= next && game::in_dialogue() && !game::in_battle()) {
             next = g.step_t + (talk == "watch" ? 4 : 1.5);
             if (talk == "watch") log_talk("watch");

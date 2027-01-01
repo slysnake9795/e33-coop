@@ -509,6 +509,7 @@ void set_share_tutorial(bool on) { s.share_tutorial = on; }
 
 bool local_paused() { return s.active && !s.ended && s.local_pause; }
 
+int talk_line() { return s.lines; }
 bool others_in_scene() { return s.active && !s.ended && others_in_narrative(); }
 
 bool free_paused_game() { return s.active && s.pause_reasons.empty() && !s.tutorial_open && !game::pause_menu_visible() && game::is_game_paused() && game::set_game_paused(false); }

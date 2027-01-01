@@ -356,7 +356,7 @@ void on_reached(const proto::Reached& r)
 // whose lines ran on by themselves (two-PC session of 2026-12-31). n = 255: no more lines for now, the talk is over or its fight begins.
 namespace {
 
-constexpr double kLineMax = 120.0;   // s that somebody who is ahead waits for the leader's next line
+constexpr double kLineMax = 30.0;   // s that somebody who is ahead waits for the leader's next line
 Still g_line{"line_ahead"};
 int g_tries = 0, g_tried_line = -1;  // presses for the same line
 constexpr int kTries = 25;
@@ -380,7 +380,10 @@ void line_tick()
     const bool led = !battle && lines_led();
     if (led != shown) { shown = led; if (led) ui::set_status("talk", "talk_led", {s.net.name_of(static_cast<uint8_t>(s.pilot))}); else ui::clear_status("talk"); }
     const auto* at = led ? leaders_line() : nullptr;
-    const bool ahead = at && at->n != 255 && at->n < s.lines && !s.choice_pending;
+    const bool question = at && ahead_at_question(static_cast<uint8_t>(s.pilot));
+    // Only while the line stands there: between two lines the talk needs the game to run, and a held game never got to the next one (test of build 178).
+    const bool stands = at && ue::get_bool(game::dialogue_system(), STR("IsWaitingForDialogInput"));
+    const bool ahead = at && !question && at->n != 255 && at->n < s.lines && !s.choice_pending && (stands || g_line.on());
     if (!ahead) ahead_since = -1; else if (ahead_since < 0) ahead_since = s.now;
     const bool hold = ahead && s.now - ahead_since > 1.0 && s.now - ahead_since < kLineMax;
     if (hold != g_line.on()) {
@@ -388,13 +391,14 @@ void line_tick()
         log().write("coop_line_wait", JsonObj().add("on", hold).add("here", s.lines).add("leader", at ? static_cast<int>(at->n) : -1));
     }
     if (!at || s.choice_pending || s.pick_open) return;
-    if (at->n <= s.lines && !ahead_at_question(static_cast<uint8_t>(s.pilot))) return;   // 255 is always more
-    if (s.now - s.line_at < 0.25 || s.now - tried < 0.4 || g_tries >= kTries) return;
+    if (at->n <= s.lines && !question) return;   // 255 is always more
+    if (g_line.on() || game::is_game_paused() || g_tries >= kTries) return;
+    if (stands ? s.now - s.line_at < 0.25 || s.now - tried < 0.4 : s.now - s.line_at < 3.0 || s.now - tried < 1.0) return;
     tried = s.now;
     ++g_tries;
     const bool ok = game::next_dialogue_line();
     bump("lines_followed");
-    log().write("coop_line_next", JsonObj().add("here", s.lines).add("leader", static_cast<int>(at->n)).add("try", g_tries).add("ok", ok));
+    log().write("coop_line_next", JsonObj().add("here", s.lines).add("leader", static_cast<int>(at->n)).add("try", g_tries).add("stands", stands).add("ok", ok));
     if (g_tries == kTries) { bump("lines_stuck"); log().write("coop_line_stuck", JsonObj().add("here", s.lines)); }   // this player's own keys work again
 }
 

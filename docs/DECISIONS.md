@@ -943,10 +943,13 @@ for the host's fight, which never ended. In the talk before it F did nothing for
 talk's own keys (that this swallowed F is a conclusion). The lines ran at each player's own pace, 22 s apart at the question.
 **Decision**:
 1. A watching player's card is closed by the key press that a player uses (`game::press_space`), half a second after the other player has finished reading.
-2. In every talk the leader turns the pages (`Reached` with `Line`): who is behind goes on by the game's own `OnNextClicked`, who is ahead waits. The follower's keys for the talk are off
+2. In every talk the leader turns the pages (`Reached` with `Line`): who is behind goes on by the game's own `OnNextClicked`, who is ahead (auto-play) waits. The follower's keys for the talk are off
    meanwhile, and the screen says who turns the pages. Auto-play therefore only counts for the leader. If the pages don't turn after 25 tries, the follower's own keys work again.
 3. A fight that a talk starts waits up to 30 s for the other player while they are still in the talk (`talk_fight`).
 4. Safety net: when the player who has all heroes has finished the fight, the other PC's copy is closed after 15 s (`force_end_tick`, before only for the joining PC).
 
-**Test**: `tools/dev/talk-fight-test.ps1` (one PC, four launches by itself, with the save of that evening). **Open**: not run in the game yet; talks with merchants and in arenas use
+**Test**: `tools/dev/talk-fight-test.ps1` (one PC, four launches by itself, with the save of that evening). **Seen** (build 178, stand-in as the leader): `OnNextClicked` turns the page every time. But the talk stood still before Maelle's question: `PlayNextDialogueLine` runs twice for each line, so the
+count was off, the mod took the host for being ahead and held its game, and a held game never gets to the next line. Now a line counts when it is shown
+(`TryStartTimerToWaitToAutoSkipLines`), only a line that stands there is held, and nobody is held once the leader is at the question.
+**Open**: the duel itself hasn't run with this; talks with merchants and in arenas use
 the same code but aren't in the test; two real PCs.
