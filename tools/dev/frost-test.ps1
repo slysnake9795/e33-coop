@@ -113,7 +113,7 @@ function New-Scenario($stage) {
     $sc.prep = @{ Frey = @(, @{ freeze = @("E1") }); Maelle = @(@{ freeze = @("H3") }, @{ freeze = @("H2") }); Lune = @(@{}, @{}, @{}, @{}, @{ freeze = @("E0") }) }
     $sc.done = @{ Lune = $(if ($stage -eq "host") { 6 } else { 5 }) }
     $sc.max_turns = $MaxTurns + $(if ($stage -eq "host") { 3 } else { 0 })   # the host goes further, so that the recording never ends first
-    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=extra=off;normal=200,10,10", "-e33platescard=6") }
+    if ($stage -eq "host") { $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=$Seed", "-e33updates=off", "-e33rules=extra=off;normal=100,10,10", "-e33platescard=6") }
     else { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off", "-e33platescard=6") }
     $sc
 }

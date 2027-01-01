@@ -219,7 +219,7 @@ constexpr const char* kTemplate =
     "# armor off\r\n"
     "# Frost: percent of an enemy's usual speed that each frost takes, frost of an ice hit, one more for this many percent of the health it takes, and the most\r\n"
     "# that one hit can give, in percent of what freezes that target:\r\n"
-    "# frost = 5, 1, 3, 40\r\n"
+    "# frost = 5, 1, 3, 70\r\n"
     "# Frozen at this many percent of its own speed, turns it misses, percent less physical damage, percent more fire damage from the skill that thaws it:\r\n"
     "# freeze = 50, 1, 75, 50\r\n"
     "# After a freeze that nobody thawed: turns, percent slower, percent more physical and earth damage. No frost during those turns:\r\n"

@@ -8,7 +8,7 @@
 // "broken 20 25": while it is broken, percent more physical damage, and percent of its health that one attack can take (0: no limit).
 // "break_plates 1": plates that go when the enemy is broken. "breakers off": only that takes plates off, no skill of the list.
 // "hero_armor off": heroes without armor, Defense against every hit as in the game; plates stay.
-// "frost 5 1 3 40": percent of the usual speed that one frost takes, frost of an ice hit, percent of health for one more, most of what freezes that one hit can give in percent.
+// "frost 5 1 3 70": percent of the usual speed that one frost takes, frost of an ice hit, percent of health for one more, most of what freezes that one hit can give in percent.
 // "freeze 50 1 75 50": frozen at this percent of its own speed, turns missed, percent less physical and more fire damage. "after_freeze 3 25 25": turns, slower, more physical and earth damage.
 // "thaw any on": an ally's fire skill thaws (any, next, off), and a fire skill of the other side that hits (on, off). "frost off": none of that.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
