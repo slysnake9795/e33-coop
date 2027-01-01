@@ -4,6 +4,7 @@
 
 #include <Helpers/String.hpp>
 #include <mutex>
+#include <utility>
 #include <set>
 #include <unordered_map>
 
@@ -170,6 +171,26 @@ UObject* get_object(UObject* o, const wchar_t* name)
 {
     auto* v = value_ptr<UObject*>(o, name);
     return v ? *v : nullptr;
+}
+
+// An object begins with a function table inside the game's own exe and has its class at 0x10 (UE 5.4), which is an object as well. A reference that isn't
+// loaded yet has its lowest bit set, and a field can also hold something that is no object at all.
+bool is_object(const void* p)
+{
+    static const auto [from, to] = [] {
+        const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+        return std::pair<uintptr_t, uintptr_t>(base, base + nt->OptionalHeader.SizeOfImage);
+    }();
+    uintptr_t at = reinterpret_cast<uintptr_t>(p);
+    for (int i = 0; i < 2; ++i) {   // the object, then its class
+        uintptr_t head[3]{};
+        SIZE_T got = 0;
+        if (at < 0x10000 || at % 8 != 0 || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(at), head, sizeof head, &got) || got != sizeof head) return false;
+        if (head[0] < from || head[0] >= to) return false;
+        at = head[2];
+    }
+    return true;
 }
 
 std::vector<UObject*> get_object_array(UObject* o, const wchar_t* name)

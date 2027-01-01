@@ -917,6 +917,7 @@ for the real place. The mod doesn't move them; it opens their angle for a fourth
 fight, real ones too, the log says when scenery stood between the camera and the attacker or half of the heroes (`fight_camera`, `fight_camera_sum`,
 `camera_watch.cpp`). Only if that shows it in real arenas: move the blocked camera forward, past the scenery.
 **Open**: neither has run in the game yet. Rocks without a collision shape for visibility would not be noticed.
+**Crash, builds 165 to 167**: the first Portier fight crashed at its start, twice. By the crash file the look for the enemy's own bar followed a field that held no object. Now only fields made for a UserWidget are read, and every address is checked first (`ue::is_object`; the log says `plates_no_object`). Before the fix: launch option `-e33platesui=0`. Not yet seen working in the game.
 
 ## D54 — Heroes change hands during a fight (2026-12-31, Dan's question about the first fight with a second hero)
 
@@ -929,7 +930,8 @@ fight, real ones too, the log says when scenery stood between the camera and the
 3. If somebody fights who isn't in the host's team, the second PC gets the list of who fights (`coop_battle_party_more`).
 
 **Test**: `tools/dev/hero-fight-test.ps1` (one PC, three launches by itself), also tries `SM_EvequeLuneScript*1` to see when Lune comes in. `coop_turn_begin` logs each turn's owners.
-**Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet.
+**Seen** (build 165, one PC with a stand-in, both sides): 1 and 2 work, 15 turns alike, no correction. `SM_EvequeLuneScript*1` with Gustave alone ran 26 turns without Lune.
+**Open**: which fight of the story first has a second hero, and whether that hero comes in midway, isn't known yet. 3 has not run.
 
 ## D55 — Frost and freezing (2026-12-31, Dan's design)
 
