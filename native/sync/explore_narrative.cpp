@@ -352,12 +352,12 @@ void tutorial_tick(bool battle)
         const bool reading = s.remote_pause[static_cast<uint8_t>(s.net.sole_player())];
         read = read || reading;
         // Not heard of a reader yet: that fight may be a little behind this one.
-        if (!reading && s.now - s.tutorial_since > (read ? 0.5 : 2.0) && s.now - tried > 0.7 && tries < 40) {
+        if (!reading && s.now - s.tutorial_since > (read ? 0.5 : 2.0) && s.now - tried > 0.5 && tries < 60) {
             tried = s.now;
             ++tries;
-            const bool ok = game::press_space();
+            const std::string key = game::close_card_key(tries);
             bump("tutorials_closed_for_watcher");
-            log().write("coop_tutorial_watcher", JsonObj().add("sent", ok).add("try", tries).add("read", read).add("after_s", s.now - s.tutorial_since));
+            log().write("coop_tutorial_watcher", JsonObj().add("key", key).add("try", tries).add("read", read).add("after_s", s.now - s.tutorial_since));
         }
     }
     if (open == s.tutorial_open) return;

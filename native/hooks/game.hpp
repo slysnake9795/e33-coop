@@ -268,6 +268,7 @@ UObject* tutorial_card();
 // The game's own closing of that card: a press of Space, as from the player, whether the window is in front or not. It has to come this way. The widget's
 // DeactivateWidget only takes the card away: the game stays paused and the tutorial doesn't go on (two-PC session of 2026-12-31).
 bool press_space();
+std::string close_card_key(int attempt);   // presses a key that may close the open tutorial card, another one with each attempt; the key's name
 // Level sequences that are playing now, and where each one is, in seconds. Goes through all objects: only for a single look.
 std::map<UObject*, double> playing_sequences();
 double world_seconds();            // UGameplayStatics::GetTimeSeconds : n'avance pas quand le jeu est en pause

@@ -942,7 +942,9 @@ the card away but skips the game's own "card closed" code, so the game stayed pa
 for the host's fight, which never ended. In the talk before it F did nothing for the host: the mod gave `IMC_UI_Exploration` back when the talk began, in front of the
 talk's own keys (that this swallowed F is a conclusion). The lines ran at each player's own pace, 22 s apart at the question.
 **Decision**:
-1. A watching player's card is closed by the key press that a player uses (`game::press_space`), half a second after the other player has finished reading.
+1. A watching player's card is closed by the key press that a player uses (`game::close_card_key`), half a second after the other player has finished reading. Space closes most cards; the
+   "Dodge" card in the middle of an enemy's attack closes only with the dodge key, so after Space come the keys that the game has for dodge, parry and the other defenses.
+   The watching player's own dodge that may follow isn't counted (`coop_stray_defense`).
 2. In every talk the leader turns the pages (`Reached` with `Line`): who is behind goes on by the game's own `OnNextClicked`, who is ahead (auto-play) waits. The follower's keys for the talk are off
    meanwhile, and the screen says who turns the pages. Auto-play therefore only counts for the leader. If the pages don't turn after 25 tries, the follower's own keys work again.
 3. A fight that a talk starts waits up to 30 s for the other player while they are still in the talk (`talk_fight`).
@@ -951,5 +953,7 @@ talk's own keys (that this swallowed F is a conclusion). The lines ran at each p
 **Test**: `tools/dev/talk-fight-test.ps1` (one PC, four launches by itself, with the save of that evening). **Seen** (build 178, stand-in as the leader): `OnNextClicked` turns the page every time. But the talk stood still before Maelle's question: `PlayNextDialogueLine` runs twice for each line, so the
 count was off, the mod took the host for being ahead and held its game, and a held game never gets to the next line. Now a line counts when it is shown
 (`TryStartTimerToWaitToAutoSkipLines`), only a line that stands there is held, and nobody is held once the leader is at the question.
-**Open**: the duel itself hasn't run with this; talks with merchants and in arenas use
+Build 180: the talk, the question and the duel (8 turns) ran to the end, no safety net needed. But the "Dodge" card in each of Maelle's turns stayed until Dan pressed Q
+(5 to 45 s), since the mod only pressed Space; the test now reports a slow card.
+**Open**: the other keys for those cards haven't run in the game; the game playing the duel itself, and joining; talks with merchants and in arenas use
 the same code but aren't in the test; two real PCs.

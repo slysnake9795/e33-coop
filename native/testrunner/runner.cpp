@@ -889,7 +889,7 @@ void give_pictos(UObject* hero, const char* when)
 }
 
 // Carte de tutoriel (premier effet de statut jamais vu par la save…) : elle attend un appui et bloque le combat du test.
-// Fermée comme par un joueur (game::press_space).
+// Fermée comme par un joueur (game::close_card_key).
 void tick_tutorial_card()
 {
     static double since = -1, tried_at = -1;
@@ -906,12 +906,12 @@ void tick_tutorial_card()
         for (auto& [n, sec] : g.sc.tutorial_hold) if (n == seen) hold = sec;
         log().write("tr_tutorial_open", JsonObj().add("n", seen).add("hold_s", hold), g.turn);
     }
-    if (g.t - since < hold || (tried_at >= 0 && g.t - tried_at < 1.5) || tries >= 12) return;
+    if (g.t - since < hold || (tried_at >= 0 && g.t - tried_at < 0.6) || tries >= 40) return;
     tried_at = g.t;
     ++tries;
-    const bool ok = game::press_space();
+    const std::string key = game::close_card_key(tries);
     ++g.metrics["tutorial_cards_closed"];
-    log().write("tr_tutorial_card", JsonObj().add("sent", ok).add("try", tries).add("shown_s", g.t - since), g.turn);
+    log().write("tr_tutorial_card", JsonObj().add("key", key).add("try", tries).add("shown_s", g.t - since), g.turn);
 }
 
 UObject* unit_by_key(const std::string& key)   // "H2" : héros de l'emplacement 2, "E0" : ennemi

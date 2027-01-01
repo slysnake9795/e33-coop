@@ -30,7 +30,7 @@ E 116 "coop_choice_asked" @{}; E 118 "coop_line" @{ n = 15 }
 if ($stage -eq "play") { E 116 "coop_question_wait" @{ on = $true } }
 if ($bad) { E 116 "coop_line_stuck" @{ here = 3 } }
 foreach ($t in 1..$(if ($bad) { 1 } else { 5 })) { E (120 + 10 * $t) "coop_turn_begin" @{ actor_kind = 1 - $t % 2 } $t }
-foreach ($c in 1..3) { E (130 + $c) "coop_tutorial" @{ open = $true }; if ($watches) { E (130.5 + $c) "coop_tutorial_watcher" @{ try = 1 } }; E (130.8 + $c) "coop_tutorial" @{ open = $false; game_paused = ($bad -and $c -eq 3) } }
+foreach ($c in 1..3) { E (130 + $c) "coop_tutorial" @{ open = $true }; if ($watches) { E (130.5 + $c) "coop_tutorial_watcher" @{ try = 1; key = "SpaceBar" } }; E (130.8 + $c) "coop_tutorial" @{ open = $false; read_s = 0.8; game_paused = ($bad -and $c -eq 3) } }
 if (-not $bad) { E 180 "tr_battle_end" @{ result = 1 } 5 } else { E 150 "coop_force_end" @{ step = 1 } }
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Set-Content (Join-Path $dir "result.json") $(if ($bad) { '{"status":"fail","reason":"talk stuck at line 7, game paused"}' } else { '{"status":"pass","reason":"explore end"}' })

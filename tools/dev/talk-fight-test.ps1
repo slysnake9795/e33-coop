@@ -177,7 +177,10 @@ function Start-One($r) {
     $late = @(Get-Events $log "coop_turn_dep_timeout|coop_force_end|coop_barrier_release" | Where-Object { $_.ev -ne "coop_barrier_release" -or $_.data.timeout })
     Say (-not $late) "nobody waited in vain and no fight had to be closed: $(@($late | ForEach-Object { $_.ev }) -join ' ')"
     $cards = @(Get-Events $log "coop_tutorial"); $open = @($cards | Where-Object { $_.data.open }); $shut = @($cards | Where-Object { -not $_.data.open })
-    if ($r.name -ne "play2") { Say ($open.Count -gt 0 -and $open.Count -eq $shut.Count) "tutorial cards opened $($open.Count), closed $($shut.Count)" }
+    if ($r.name -ne "play2") {
+        $slow = [double]($shut | ForEach-Object { $_.data.read_s } | Measure-Object -Maximum).Maximum   # a hand on the keyboard can hide a card that the mod can't close
+        Say ($open.Count -gt 0 -and $open.Count -eq $shut.Count -and $slow -lt 10) "tutorial cards opened $($open.Count), closed $($shut.Count), the slowest after $([math]::Round($slow, 1)) s"
+    }
     if ($r.name -eq "play") {
         $asked = @(Get-Events $log "coop_choice_asked")[-1]   # Maelle's question; the lines after the answer aren't hers to turn in "watch"
         $facts.lines = @(Get-Events $log "coop_line" | Where-Object { $asked -and $_.ts -lt $asked.ts } | ForEach-Object { [int]$_.data.n })[-1]; $facts.talks = $talks -join ","; $facts.order = $order
@@ -187,7 +190,8 @@ function Start-One($r) {
         if ($r.name -ne "duel") {
         $steps = @(Get-Events $log "coop_line_next"); $tries = ($steps | ForEach-Object { $_.data.try } | Measure-Object -Maximum).Maximum
         Say ($steps.Count -gt 0 -and $tries -le 12) "your pages turned with hers: $($steps.Count) times, at most $tries tries for one" }
-        $closed = @(Get-Events $log "coop_tutorial_watcher"); Say ($closed.Count -gt 0) "the mod closed your cards: $($closed.Count) key presses"
+        $closed = @(Get-Events $log "coop_tutorial_watcher"); $most = ($closed | ForEach-Object { $_.data.try } | Measure-Object -Maximum).Maximum
+        Say ($closed.Count -gt 0 -and $most -le 8) "the mod closed your cards: $($closed.Count) key presses, at most $most for one, keys $(@($closed | ForEach-Object { $_.data.key } | Select-Object -Unique) -join ' ')"
         Say ($cards.Count -gt 0 -and -not $cards[-1].data.game_paused) "the game ran on after the last card"
     }
     if ($r.name -eq "watch" -and (Test-Path $peerLog)) {
