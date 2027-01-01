@@ -164,6 +164,8 @@ constexpr Entry kTexts[] = {
     {"skill_thunderfall_line", "Consommer une Tache de Feu : chaque coup critique donne 1 <keyword id=\"APShard\">PA</> à tous les héros.", "Consuming a Fire Stain gives all heroes 1 <keyword id=\"APShard\">AP</> per Critical Hit."},
     {"skill_electrify_word", "Consomme", "Consumes"},
     {"skill_electrify_join", "et donner 1 <keyword id=\"APShard\">PA</> à tous les héros par coup critique", "and give all heroes 1 <keyword id=\"APShard\">AP</> per Critical Hit"},
+    {"skill_electrify_from", "to generate one Light Stain<img id=\"Stain_Light\"/>", "to generate one Light Stain<img id=\"Stain_Light\"/>"},
+    {"skill_electrify_to", "to gain one <img id=\"Stain_Light\"/>", "to gain one <img id=\"Stain_Light\"/>"},
     {"skill_electrify_line", "Consommer une Tache de Feu : chaque coup critique donne 1 <keyword id=\"APShard\">PA</> à tous les héros.", "Consuming a Fire Stain gives all heroes 1 <keyword id=\"APShard\">AP</> per Critical Hit."},
     {"skill_earth_rising_word", "Consomme", "Consumes"},
     {"skill_earth_rising_join", "et donner <keyword id=\"Buff_Shell\">Carapace</> à un allié au hasard pendant 3 tours", "and give <keyword id=\"Buff_Shell\">Shell</> to a random ally for 3 turns"},

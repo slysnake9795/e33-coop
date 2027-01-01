@@ -4,9 +4,11 @@
 #   turn 2   the second one, a Lightning Stain too: Conductive Shock, that Stain is spent
 #   turn 3   the third one burns and is one stack short: Overloaded, with Rush
 #   turn 4   Immolation on the third one: fire hurts it 25 percent more
+#   -Stage long: Conductive Shock on the Portier on turn 1 (a Volester in the air dodges skills, so it stayed unseen in the first run), two Immolations whose damage jumps, then Thunderfall.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
+    [ValidateSet("first", "long")][string]$Stage = "first",
     [int]$SettleSec = 8,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -57,8 +59,8 @@ function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill;
 function New-Scenario {
     $elec = { param($n) $x = Skill "Lune" "Electrify"; $x.target = "enemy:$n"; $x }
     $fire = Skill "Lune" "Immolation"; $fire.target = "enemy:2"
-    [ordered]@{
-        name = "shock_first"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = @("Lune"); encounter = "SM_Portier*1Lancelier*1Volester*1"; enemy_level = 6
+    $sc = [ordered]@{
+        name = "shock_$Stage"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = @("Lune"); encounter = "SM_Portier*1Lancelier*1Volester*1"; enemy_level = 6
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{ Lune = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
         pictos = @{ Lune = @("CritChanceOnBurn") }; learn = @(, (Asset "Lune" "Electrify"))
         close_pause = $true; action_delay_s = 3; combo_auto_success = 0; timeout_s = 560; hero_ap = 9
@@ -69,6 +71,11 @@ function New-Scenario {
         actions = @((& $elec 0), (& $elec 1), (& $elec 2), $fire)
         done = @{ Lune = 4 }; max_turns = 26; launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
     }
+    if ($Stage -eq "long") {
+        $fire.target = "enemy:0"; $sc.learn = @((Asset "Lune" "Electrify"), (Asset "Lune" "Thunderfall")); $sc.sure_crits = @("Electrify", "ThunderFall"); $sc.prep = @{}
+        $sc.lune_stains = @(@(2, 4), @(, 3), @(, 3), @(2, 4)); $sc.actions = @((& $elec 0), $fire, $fire, (Skill "Lune" "ThunderFall"))
+    }
+    $sc
 }
 # Each turn in a line, then the answers.
 function Show-Shock($ev) {
@@ -82,7 +89,7 @@ function Show-Shock($ev) {
             "shock_jump" { "   $([math]::Round(100 * $d.share)) percent of $([math]::Round($d.lost)) jumps from $($d.from) to $($d.to): took $([math]::Round($d.took)), plates and limit leave $([math]::Round($d.wanted))" }
             "shock_ui" { "   shown at the health bar: $($d.text)" }
             "shock_conductive" { "   CONDUCTIVE on $($d.spot), $($d.turns) turns" }
-            "hs_second_stain" { "   second Stain spent $($d.how): $($d.before) -> $($d.after)" }
+            "hs_second_stain" { "   second Stain spent: $($d.before) -> $($d.after)" }
             "shock_overload" { "   OVERLOADED: $($d.spot)" }
             "shock_gone" { "   shock over on $($d.spot)" }
             "shock_over_hit" { "   hit on the overloaded one, element $($d.final_element), times $($d.times)" }
@@ -98,8 +105,12 @@ function Show-Shock($ev) {
     $fixed = @($all | Where-Object { $_.ev -like "fixed_hit_*" }); Say (-not $fixed) "jumps that the game changed or refused: $($fixed.Count)"
     $ui = @(& $of "shock_ui"); Say ($ui.Count -and -not @($ui | Where-Object { -not $_.data.icon }).Count) "shown at a health bar: $($ui.Count) times"
     $gone = @(& $of "shock_gone"); Say ($gone.Count) "shock that ended by itself: $($gone.Count)"
-    $cond = @(& $of "shock_conductive"); $cond += @($gain | Where-Object { $_.data.conductive }); Say ($cond.Count) "Conductive Shock: $($cond.Count)"
-    $stain = @(& $of "hs_second_stain"); Say ($stain.Count -and -not @($stain | Where-Object { -not $_.data.ok }).Count) "second Stain spent: $($stain.Count) ($(@($stain | ForEach-Object { $_.data.how }) -join ', '))"
+    $cond = @(& $of "shock_conductive"); $cond += @($gain | Where-Object { $_.data.conductive }); Say ($cond.Count -or $Stage -eq "first") "Conductive Shock: $($cond.Count)"
+    $stain = @(& $of "hs_second_stain"); Say ($stain.Count -and -not @($stain | Where-Object { -not $_.data.ok }).Count) "second Stain spent: $($stain.Count) "
+    if ($Stage -eq "long") {
+        $fire = @($jump | Where-Object { $_.turn -gt $gain[0].turn }); Say ($fire.Count) "jumps on later turns, which plain shock wouldn't have: $($fire.Count)"
+        return
+    }
     $over = @(& $of "shock_overload"); $rush = @(& $of "shock_rush"); Say ($over.Count) "Overloaded: $($over.Count)"; Say ($rush.Count -ge $over.Count -and $rush.Count) "Rush with it: $($rush.Count)"
     $more = @((@(& $of "shock_over_hit")) | Where-Object { $_.data.element -gt 1 -and [math]::Abs($_.data.times - 1.25) -lt 0.001 }); Say ($more.Count) "elemental hits on an overloaded one, 25 percent more: $($more.Count)"
     $crit = @(& $of "pi_burn_crit"); Say ($crit.Count -and -not @($crit | Where-Object { [math]::Abs($_.data.extra_damage - $_.data.extra_damage_before - 0.25) -gt 0.001 }).Count) "Critical Burn, 25 percent more critical damage: $($crit.Count) hits"
@@ -115,7 +126,7 @@ try {
     Copy-Item $new $dll -Force
     New-Item -ItemType Directory -Force $gamePics | Out-Null
     Copy-Item (Join-Path $Build "$pics\*") $gamePics -Force
-    $dir = Join-Path $batch "first"
+    $dir = Join-Path $batch $Stage
     New-Item -ItemType Directory -Force $dir | Out-Null
     $scenario = Join-Path $dir "scenario.json"
     Save-Json $scenario (New-Scenario)
@@ -134,7 +145,7 @@ try {
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
     Start-Sleep $SettleSec
     $res = Join-Path $dir "result.json"
-    if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail") "ended: $($r.reason)" }
+    if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail" -or $r.reason -eq "everything planned was played") "ended: $($r.reason)" }
     else {
         $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
         $dmp | ForEach-Object { Copy-Item $_.FullName $dir }
