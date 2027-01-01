@@ -1,6 +1,6 @@
-# Shock, Conductive Shock and Overloaded, and the picto Critical Burn, see docs/DECISIONS.md D62. One fight by itself, one launch, four turns of Lune's, 18 turns at most.
-# Only Lune, against three Portiers at level 4. Electrify every time, its first three hits are critical for sure. Lune wears Critical Burn.
-#   turn 1   the first Portier, one Fire Stain: shock, and it jumps to the ones beside it
+# Shock, Conductive Shock and Overloaded, and the picto Critical Burn, see docs/DECISIONS.md D62. One fight by itself, one launch, four turns of Lune's, 26 turns at most.
+# Only Lune, against a Portier, a Lancelier and a Volester, at level 6 so that Electrify doesn't kill them. Electrify every time, its first three hits are critical for sure. Lune wears Critical Burn.
+#   turn 1   the first enemy, one Fire Stain: shock, and it jumps to the ones beside it
 #   turn 2   the second one, a Lightning Stain too: Conductive Shock, that Stain is spent
 #   turn 3   the third one burns and is one stack short: Overloaded, with Rush
 #   turn 4   Immolation on the third one: fire hurts it 25 percent more
@@ -58,7 +58,7 @@ function New-Scenario {
     $elec = { param($n) $x = Skill "Lune" "Electrify"; $x.target = "enemy:$n"; $x }
     $fire = Skill "Lune" "Immolation"; $fire.target = "enemy:2"
     [ordered]@{
-        name = "shock_first"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = @("Lune"); encounter = "SM_Portier*3"; enemy_level = 4
+        name = "shock_first"; save = "e33coop-test/REPEAT"; add_heroes = @("Maelle", "Sciel"); party = @("Lune"); encounter = "SM_Portier*1Lancelier*1Volester*1"; enemy_level = 6
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{ Lune = @{ level = 4; weapon = 2; attributes = "mixed"; pictos = @(); picto_level = 1 } }
         pictos = @{ Lune = @("CritChanceOnBurn") }; learn = @(, (Asset "Lune" "Electrify"))
         close_pause = $true; action_delay_s = 3; combo_auto_success = 0; timeout_s = 560; hero_ap = 9
@@ -67,16 +67,17 @@ function New-Scenario {
         lune_stains = @(@(, 2), @(2, 4), @(, 2), @(, 3))
         prep = @{ Lune = @(@{}, @{}, @{ shock = @(, "E2"); statuses = @(, @{ unit = "E2"; buff = "Burn"; stacks = 3; turns = 3 }) }, @{}) }
         actions = @((& $elec 0), (& $elec 1), (& $elec 2), $fire)
-        done = @{ Lune = 4 }; max_turns = 18; launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
+        done = @{ Lune = 4 }; max_turns = 26; launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
     }
 }
 # Each turn in a line, then the answers.
 function Show-Shock($ev) {
-    $all = @(& $ev '"ev":"(tr_turn|balance_rules|shock_[a-z_]+|hs_second_stain|hs_take_params|pi_burn_[a-z]+|fixed_hit_[a-z]+)"')
+    $all = @(& $ev '"ev":"(tr_turn|tr_action_fallback|balance_rules|shock_[a-z_]+|hs_second_stain|hs_take_params|pi_burn_[a-z]+|fixed_hit_[a-z]+)"')
     foreach ($e in $all) {
         $d = $e.data
         $line = switch ($e.ev) {
             "tr_turn" { "turn $($e.turn): $($d.actor)" }
+            "tr_action_fallback" { "   COULD NOT do $($d.secondary): $($d.why)" }
             "shock_gain" { "   critical lightning hit on $($d.spot) took $([math]::Round($d.lost)), +$($d.got) shock: $($d.stacks) of $($d.needs)$(if ($d.conductive) { ', conductive' })" }
             "shock_jump" { "   $([math]::Round(100 * $d.share)) percent of $([math]::Round($d.lost)) jumps from $($d.from) to $($d.to): took $([math]::Round($d.took)), plates and limit leave $([math]::Round($d.wanted))" }
             "shock_ui" { "   shown at the health bar: $($d.text)" }
@@ -89,6 +90,7 @@ function Show-Shock($ev) {
         if ($line) { Write-Host "      $line" }
     }
     $of = { param($n) @($all | Where-Object { $_.ev -eq $n }) }
+    $first = @(& $ev '"ev":"tr_turn"')[0]; $foes = @($first.data.state.enemies).Count; Say ($foes -eq 3) "enemies in the fight: $foes"
     $rules = @(& $of "balance_rules"); Say ($rules.Count -and "$($rules[0].data.rules)" -match 'shock on;shock 1 ') "shock is on: $([regex]::Match("$($rules[0].data.rules)", 'shock on.*?overload [\d. ]+').Value)"
     $gain = @(& $of "shock_gain"); Say ($gain.Count) "critical lightning hits that gave shock: $($gain.Count)"
     $jump = @(& $of "shock_jump"); $wrong = @($jump | Where-Object { -not $_.data.ok -or ([math]::Abs($_.data.took - $_.data.wanted) -gt 1.5 -and -not $_.data.dead) })
@@ -132,7 +134,7 @@ try {
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
     Start-Sleep $SettleSec
     $res = Join-Path $dir "result.json"
-    if (Test-Path $res) { Write-Host "   ended: $((Get-Content $res -Raw | ConvertFrom-Json).reason)" }
+    if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail") "ended: $($r.reason)" }
     else {
         $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
         $dmp | ForEach-Object { Copy-Item $_.FullName $dir }

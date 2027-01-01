@@ -17,11 +17,13 @@ $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", "
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry.
 if ($sc.lune_stains.Count -ne 4 -or $sc.lune_stains[0] -isnot [array] -or $sc.prep.Lune.Count -ne 4 -or $sc.prep.Lune[2].shock -isnot [array] -or $sc.prep.Lune[2].statuses -isnot [array] -or $sc.learn -isnot [array] -or $sc.sure_crits -isnot [array] -or $sc.pictos.Lune -isnot [array] -or $sc.actions[1].target -ne "enemy:1") { exit 1 }
+# A lineup that the game doesn't have gives a fight without enemies (first run, build 210).
+if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + '",') -Quiet)) { exit 1 }
 $spoil = $env:SPOIL
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
 Add "balance_rules" 0 '{"rules":"frost on;shock on;shock 1 3 50 1 3;overload 3 13 30 3 25;extra x y","unreadable":""}'
-foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A"}' }
+foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A","state":{"enemies":[1,2,3]}}' }
 Add "shock_gain" 1 '{"spot":0,"lost":60,"max_hp":700,"got":3,"stacks":3,"needs":13,"conductive":false}'
 Add "shock_jump" 1 ('{"from":0,"to":1,"lost":60,"share":0.1154,"asked":7,"wanted":7,"took":' + $(if ($spoil) { 60 } else { 7 }) + ',"dead":false,"ok":true}')
 if (-not $spoil) { Add "shock_ui" 1 '{"spot":0,"text":"SHOCK 3/13","icon":true}' }
@@ -37,6 +39,7 @@ Add "pi_burn_chance" 7 ('{"before":0,"game":0.25,"now":0,"ok":' + $(if ($spoil) 
 Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"done"}'
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
 '@ | Set-Content $fake
+$env:LINEUPS = Join-Path $PSScriptRoot "..\..\native\common\lineups.hpp"
 $bad = 0
 function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) $text"; if (-not $ok) { $script:bad++ } }
 try {
