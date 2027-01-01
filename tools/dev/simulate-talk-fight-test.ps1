@@ -16,7 +16,12 @@ $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 $stage = $sc.name -replace "talkfight_", ""
 $client = $stage -eq "join"; $watches = $client -or $stage -in "watch", "duel"
 $do = @($sc.explore | ForEach-Object { $_.do })
-if ([bool]$sc.join -ne $client -or ($sc.cards -eq "mod") -ne $watches -or $do[-1] -ne "end" -or ($do -notcontains "battle" -and $stage -ne "duel") -or ($stage -eq "play" -and $do -notcontains "interact") -or
+if ($client -and -not (Test-Path (Join-Path $env:SIM_SAVES "..\closed-once"))) {   # as in the test of build 183: a launch that closes itself before the mod is loaded
+    Set-Content (Join-Path $env:SIM_SAVES "..\closed-once") "x"
+    Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
+    exit
+}
+if ([bool]$sc.join -ne $client -or ($sc.cards -eq "mod") -ne $watches -or $do[-1] -ne "end" -or ($do -notcontains "battle" -and $stage -ne "duel") -or (-not $watches -and $do -notcontains "interact") -or
     ($stage -in "watch", "duel") -ne ($do -contains "reassign") -or $sc.defense_turns.Count -ne 2 -or $sc.defense_turns[0][0] -ne "dodge" -or $sc.trace.Count -ne 7 -or
     ($sc.explore | Where-Object { $_.do -eq "teleport" -and $_.pos.Count -ne 3 }) -or (-not $client -and -not (Test-Path (Join-Path $env:SIM_SAVES "$($sc.save).sav")))) { throw "scenario $stage" }
 Set-Content (Join-Path $env:SIM_SAVES "123\EXPEDITION_0.sav") "changed by the game"
@@ -70,6 +75,7 @@ try {
     Check ($out -notmatch "BAD|STOP") "a good run has no BAD line"
     Check ($out.TrimEnd().EndsWith("True")) "ends with True"
     Check (([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 37) "all 37 looks are there: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count)"
+    Check ($out -match "closed itself after \d+ s") "a launch that closes itself is done again"
     Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back"
     Check ((Get-Content (Join-Path $saves "123\EXPEDITION_0.sav")) -eq "prologue" -and -not (Test-Path (Join-Path $saves "e33coop-test\talkfight.sav"))) "the saves are back, without the test's own"
     Check (@(Get-ChildItem $work -Filter "*-talkfight.zip").Count -eq 1) "one zip"
@@ -77,6 +83,9 @@ try {
     $out = Run-It "watch"
     Write-Host $out
     Check ($out.TrimEnd().EndsWith("True") -and $out -match "starts 1 time" -and ([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 11) "the launch that matters first, alone"
+    $out = Run-It "join,play2"
+    Write-Host $out
+    Check ($out.TrimEnd().EndsWith("True") -and $out -notmatch "BAD" -and $out -match "with the recording of \d+" -and $out -match "the same turns as the leader") "the last two alone, with the recording of the run before"
     $env:SIM_BAD = "1"
     $out = Run-It
     Write-Host $out

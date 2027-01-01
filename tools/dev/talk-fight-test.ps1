@@ -78,7 +78,7 @@ function Get-Explore($r) {
     if ($r.name -eq "duel") { return @(@{ do = "wait_join"; players = 1; timeout = 300 }, @{ do = "wait"; s = 5 }, @{ do = "reassign"; index = 0 }, @{ do = "wait"; s = 5 }, @{ do = "trigger"; players = 1; timeout = 90 }, @{ do = "wait"; s = 5 }, @{ do = "end" }) }
     if ($r.client) { return @(@{ do = "wait"; until = "joins_completed"; is = ">=1"; timeout = 300 }, @{ do = "battle"; talk = "watch"; timeout = 420 }, @{ do = "talk"; watch = $true; every_s = 4; timeout = 60; soft = $true }, @{ do = "wait"; s = 5 }, @{ do = "end" }) }
     @{ do = "wait_join"; players = 1; timeout = 300 }; @{ do = "wait"; s = 5 }
-    if ($r.name -eq "play") {
+    if (-not $r.watches) {   # Maelle's talk only starts after the one with the flowers; in "watch" the stand-in starts it
         Go-To 15561, 632, 7300 180
         @{ do = "interact"; actor = "BP_NPC_Dialogue_Empty_Gardens_GustaveFlower_C" }
         @{ do = "talk"; space_at = 3; timeout = 150 }; @{ do = "choose"; index = 0; timeout = 60 }; @{ do = "talk"; timeout = 12; soft = $true }; @{ do = "wait_dialogue_end"; timeout = 60 }; @{ do = "wait"; s = 4 }
@@ -113,11 +113,18 @@ function Get-Lines($log) {   # lines of each talk: name of the talk's start, num
     $out = @(foreach ($e in (Get-Events $log "coop_line")) { if ($e.data.n -le $n) { $n }; $n = [int]$e.data.n })
     @($out + $n | Where-Object { $_ -gt 0 })
 }
+function Get-Order($log) { @(Get-Events $log "coop_turn_begin" | ForEach-Object { "$($_.turn):$($_.data.actor_kind)" }) -join " " }
+function Set-Facts($dir, $log) {   # what "play" gave for the launches after it
+    $facts.play = $dir
+    $asked = @(Get-Events $log "coop_choice_asked")[-1]   # Maelle's question; the lines after the answer aren't hers to turn in "watch"
+    $facts.lines = @(Get-Events $log "coop_line" | Where-Object { $asked -and $_.ts -lt $asked.ts } | ForEach-Object { [int]$_.data.n })[-1]
+    $facts.talks = @(Get-Lines $log) -join ","; $facts.order = Get-Order $log
+}
 function Start-One($r) {
     $t0 = Get-Date
     $dir = Join-Path $batch $r.name
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $rec = Join-Path $batch "play\recording.jsonl"; $snap = Join-Path $batch "play\snapshot.sav"
+    $rec = Join-Path $facts.play "recording.jsonl"; $snap = Join-Path $facts.play "snapshot.sav"
     if ($r.client -and -not ((Test-Path $rec) -and (Test-Path $snap))) { Say $false "skipped: no recording of 'play'"; return }
     Copy-Item $start (Join-Path $Saves "e33coop-test\talkfight.sav") -Force
     $sc = [ordered]@{ name = "talkfight_$($r.name)"; timeout_s = $TimeoutSec; max_turns = 40; close_pause = $true; action_delay_s = 1.5; combo_auto_success = 0
@@ -145,17 +152,27 @@ function Start-One($r) {
     $peerArgs += @("--timeout", "$TimeoutSec", "--log", "`"$peerLog`"")
     $joined = [bool]$r.client
     if ($joined) { $script:peers += Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden }
-    & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
-    $game = $null
-    while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-    if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
-    $log = $null; $shot = Get-Date
-    while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 90) {
-        Start-Sleep 1
+    $log = $null
+    for ($launch = 1; $launch -le 3; $launch++) {   # build 183: one launch closed itself within seconds, before the mod was loaded
+        Start-Sleep 10   # lets Steam notice that the last one is closed
+        $t0 = Get-Date
+        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
+        $game = $null
+        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 1; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
+        if (-not $game) { throw "the game did not start in 2 minutes. Is Steam asking you to confirm something?" }
+        $shot = Get-Date; $crashed = $false
+        while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec + 90) {
+            Start-Sleep 1
+            if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
+            if (-not $joined -and $log -and (Select-String -LiteralPath $log.FullName -Pattern '"ev":"tr_step"' -Quiet)) { $script:peers += Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; $joined = $true }
+            if (((Get-Date) - $shot).TotalSeconds -ge 4) { Save-Picture $dir; $shot = Get-Date }
+            if (Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }) { $crashed = $true; Start-Sleep 5; break }
+        }
         if (-not $log) { $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1 }
-        if (-not $joined -and $log -and (Select-String -LiteralPath $log.FullName -Pattern '"ev":"tr_step"' -Quiet)) { $script:peers += Start-Process $FakePeer -ArgumentList $peerArgs -PassThru -WindowStyle Hidden; $joined = $true }
-        if (((Get-Date) - $shot).TotalSeconds -ge 4) { Save-Picture $dir; $shot = Get-Date }
-        if (Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }) { Start-Sleep 5; break }
+        if ($log -or $crashed -or (Get-Process $proc -ErrorAction SilentlyContinue)) { break }
+        Note "the game closed itself after $([int]((Get-Date) - $t0).TotalSeconds) s, before the mod was loaded (launch $launch)"
+        $ue = Join-Path $Win64 "ue4ss\UE4SS.log"
+        if (Test-Path $ue) { Copy-Item $ue (Join-Path $dir "UE4SS-launch$launch.log") }
     }
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Say $false "the game was still open (crash or stuck), closed it" }
     Stop-All
@@ -170,7 +187,7 @@ function Start-One($r) {
     $talks = @(Get-Lines $log)
     $turns = @(Get-Events $log "coop_turn_begin")
     $ends = @(Get-Events $log "tr_battle_end")
-    $order = @($turns | ForEach-Object { "$($_.turn):$($_.data.actor_kind)" }) -join " "
+    $order = Get-Order $log
     if ($r.name -ne "duel") { Say ($talks.Count -ge 1) "the talks have lines: $($talks -join ', ')"; Say (-not (Get-Events $log "coop_line_stuck|tr_talk_help")) "no line got stuck" }
     Say ($ends.Count -eq 1 -and $turns.Count -gt 2) "the duel ran to its end: $($turns.Count) turns, result $($ends[0].data.result)"
     if ($r.name -ne "play2") { Say ($ends.Count -eq 1 -and $ends[0].data.result -eq 1) "Gustave won it" }
@@ -182,8 +199,7 @@ function Start-One($r) {
         Say ($open.Count -gt 0 -and $open.Count -eq $shut.Count -and $slow -lt 10) "tutorial cards opened $($open.Count), closed $($shut.Count), the slowest after $([math]::Round($slow, 1)) s"
     }
     if ($r.name -eq "play") {
-        $asked = @(Get-Events $log "coop_choice_asked")[-1]   # Maelle's question; the lines after the answer aren't hers to turn in "watch"
-        $facts.lines = @(Get-Events $log "coop_line" | Where-Object { $asked -and $_.ts -lt $asked.ts } | ForEach-Object { [int]$_.data.n })[-1]; $facts.talks = $talks -join ","; $facts.order = $order
+        Set-Facts $dir $log
         $q = @(Get-Events $log "coop_question_wait"); Say ($q.Count -ge 1) "your answer waited until she saw the question"
     }
     if ($r.watches) {
@@ -233,6 +249,11 @@ try {
         @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" })
     $runs = @($Stages.Split(",") | ForEach-Object { $n = $_; $all | Where-Object { $_.name -eq $n } })   # in the order asked for; "join" compares with "play", so that comes before it
     Write-Host "The game starts $(@($runs).Count) time(s) and plays by itself. Hands off for about $(@($runs).Count * 5) minutes."
+    $facts.play = Join-Path $batch "play"
+    if (@($runs | Where-Object { $_.client }) -and -not @($runs | Where-Object { $_.name -eq "play" })) {   # the newest recording of an earlier test
+        $old = Get-ChildItem $Work -Directory -Filter "*-talkfight" | Where-Object { Test-Path (Join-Path $_.FullName "play\recording.jsonl") } | Sort-Object Name | Select-Object -Last 1
+        if ($old) { Set-Facts (Join-Path $old.FullName "play") (Get-ChildItem (Join-Path $old.FullName "play") -Filter "e33coop-*.jsonl" | Select-Object -First 1).FullName; Note "with the recording of $($old.Name)" }
+    }
     foreach ($r in $runs) {
         Write-Host "$($r.text):"
         try { Start-One $r } catch { Say $false "this launch stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }

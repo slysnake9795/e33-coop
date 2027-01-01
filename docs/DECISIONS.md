@@ -970,5 +970,6 @@ count was off, the mod took the host for being ahead and held its game, and a he
 (`TryStartTimerToWaitToAutoSkipLines`), only a line that stands there is held, and nobody is held once the leader is at the question.
 Build 180: the talk, the question and the duel (8 turns) ran to the end, no safety net needed. But the "Dodge" card in each of Maelle's turns stayed until Dan pressed Q
 (5 to 45 s), since the mod only pressed Space; the test now reports a slow card.
-**Open**: the other keys for those cards haven't run in the game; the game playing the duel itself, and joining; talks with merchants and in arenas use
+Build 183: hosting, watching and playing both ran to the end by themselves (9 and 17 turns, 15 and 26 cards, none open longer than 4.8 s; Space and Q closed them all).
+**Open**: joining and watching, and Maelle's other answer (that launch skipped the talk with the flowers, without which Maelle's doesn't start); talks with merchants and in arenas use
 the same code but aren't in the test; two real PCs.
