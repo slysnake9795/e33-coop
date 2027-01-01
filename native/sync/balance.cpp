@@ -248,6 +248,11 @@ constexpr const char* kTemplate =
     "# overload = 3, 13, 30, 3, 25\r\n"
     "# No shock, lightning as in the game:\r\n"
     "# shock off\r\n"
+    "# Wards of an enemy at the start of a fight, 0 to 10 (also: wards boss, wards normal). While one is up, no frost and no shock:\r\n"
+    "# wards SM_Boss_Eveque = 1\r\n"
+    "# Elemental damage that each Ward takes, in percent of an ordinary enemy's health at that level, and Wards that a boss gets back after a freeze or Overloaded:\r\n"
+    "# ward = 35, 1\r\n"
+    "# wards off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 

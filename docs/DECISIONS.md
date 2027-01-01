@@ -1166,3 +1166,14 @@ taken, the mod takes it. 4. the host sends the early notice with the seed for ev
 **Limit**: a fight from a scene doesn't wait for the host's pictos at the start, as that would freeze the image for about 2 s; the first turn checks them.
 **Open**: the gold markers beside Upgrade Attributes and Learn Skills stay on with all points spent. `coop_unspent_points` now logs each hero's points when a menu opens and closes.
 **Test**: none of this seen in the game yet. Log: `coop_battle_notice` with "scene", `coop_setup_late_notice`, `coop_item_use_settled`.
+
+## D69 — Wards: enemies' shield against frost and Shock (2027-01-01, Dan: "something like plates that shields an enemy from taking those kind of thresholds unless they are removed first", "I like the look. go for it.")
+**Rules**: while a Ward is up, its owner takes no frost and no shock. Damage of any element wears it down and hurts as usual; physical hits don't touch it, and bleed ignores it. Each hit of a skill counts by itself, and what is more than a Ward can take
+goes on to the next one. The hit that breaks the last Ward gives no frost or shock yet, the next one does. Gone for the fight; a boss gets one back once it comes out of a freeze (also by a thaw) and once Overloaded is over, never more than it began with.
+**Numbers** (`common/ward.hpp`, `balance.txt`: `wards <enemy> = 1`, `ward = 35, 1`, `wards off`): a Ward takes 35 % of an ordinary enemy's health at the fight's level on Hard (level 3: 81, 8: 273, 12: 507, 16: 845, 19: about 1180), which is about one good
+elemental hit of Lune's all through Act 1. Plates / Wards: Évêque 3/1, Goblu 3/2, Ultimate Sakapatate 3/2, François 3/1, Lampmaster 4/3. The names are found as for plates (`armor::plates_for`), also under the story's other names. The Curator has plates but no Wards: not asked yet.
+**How**: `sync/ward.cpp` counts the health that a hit took, after plates and limit, the number that the player sees. Burn and what jumps from a shocked neighbor don't count, as for frost. It looks at a hit after `frost.cpp` and `shock.cpp`, which ask it before they give anything,
+so that they still see the Ward that breaks. Shock that is there already goes on jumping when a Ward comes back. `Coop.Wards` and `Coop.WardWorn` are compared between the PCs each turn.
+**Look** (approved by Dan): blue gems right of the plates, `ward_*.png` from `assets/plates/draw.js`; the light drains out as one wears down, it shatters, a dashed outline stays.
+**Not in yet**: normal enemies (the list for Act 1 is made, at most one each, none in the meadows), and enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
+**Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.

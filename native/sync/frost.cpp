@@ -23,6 +23,7 @@
 #include "balance.hpp"
 #include "coop_internal.hpp"
 #include "hero_skills.hpp"
+#include "ward.hpp"
 
 using namespace RC;
 using namespace RC::Unreal;
@@ -169,6 +170,7 @@ void melt(UObject* stats, UObject* who, Unit& u, const char* why)
     thaw(u.s);
     put_speed(stats, u);
     tell(why, who, u);
+    ward::give_back(stats, "freeze");
     ui::toast("frozen_thawed", {label(who)}, 3.0);
     changed(stats, who, u);
 }
@@ -207,6 +209,7 @@ void own_turn_ends(UObject* stats, UObject* who, Unit& u)
     const State before = u.s;
     if (turn_ends(numbers(), u.s)) {
         tell("frost_out", who, u);
+        ward::give_back(stats, "freeze");
         if (u.s.after > 0) ui::toast("brittle_start", {label(who), std::to_string(u.s.after)}, 4.0);
     } else if (before.after > 0 && u.s.after == 0) tell("frost_over", who, u);
     changed(stats, who, u);
@@ -248,6 +251,7 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
         }
     }
     if (element != Ice || b.burn || !landed || !other_side || dead || lost <= 0) return;
+    if (ward::up(b.target)) { log().write("frost_warded", JsonObj().add("spot", game::spot(who)).add("lost", lost), turn()); return; }
     Unit& u = unit(b.target);
     if (u.s.frozen > 0 || u.s.after > 0) { log().write("frost_immune", JsonObj().add("spot", game::spot(who)).add("enemy", !game::is_player(who)).add("lost", lost), turn()); return; }
     const int n = gained(numbers(), lost, max_hp);

@@ -17,6 +17,8 @@
 // "shock 1 3 50 1 3": stacks of a critical lightning hit, percent of health for one more, percent of a hit that jumps to each neighbor at most, turns, turns of Conductive Shock.
 // "overload 3 13 30 3 25": a Break bar's percent of health divided by this is what an enemy takes, heroes and enemies without such a bar, such bosses, turns, percent more elemental damage.
 // "shock off": none of that.
+// "wards <enemy> 2": that enemy starts with two Wards (also "wards boss 1"). "ward 35 1": damage that each one takes, in percent of an ordinary enemy's health at that level, and how many
+// a boss gets back after a freeze or an Overload (common/ward.hpp). "wards off": none.
 // "landed 3 1 1 25 20": what the enemies of Spring Meadows and their variants gain when their attack lands (common/landed.hpp). "landed off": nothing.
 // "armor off": no plates and no armor, Defense as in the game. "off" anywhere: no change at all.
 #pragma once
@@ -35,6 +37,7 @@
 #include "landed.hpp"
 #include "lineups.hpp"
 #include "shock.hpp"
+#include "ward.hpp"
 
 namespace e33::balance {
 
@@ -65,11 +68,14 @@ struct Rules {
     shock::Numbers shock_numbers;
     bool landed_on = false;                     // what an enemy gains when its attack lands (sync/landed.cpp)
     landed::Numbers landed_numbers;
+    bool wards_on = false;                      // enemies' shield against frost and shock (sync/ward.cpp)
+    std::map<std::string, int> wards;
+    ward::Numbers ward_numbers;
 };
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}, true, {}, true, {}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}, true, {}, true, {}, true, ward::default_wards(), {}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -97,6 +103,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
         if (w.size() == 2 && w[0] == "frost" && (w[1] == "on" || w[1] == "off")) { base.frost_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "bleed" && (w[1] == "on" || w[1] == "off")) { base.bleed_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "shock" && (w[1] == "on" || w[1] == "off")) { base.shock_on = w[1] == "on"; continue; }
+        if (w.size() == 2 && w[0] == "wards" && (w[1] == "on" || w[1] == "off")) { base.wards_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "landed" && (w[1] == "on" || w[1] == "off")) { base.landed_on = w[1] == "on"; continue; }
         if (w.size() == 2 && w[0] == "hero_armor" && (w[1] == "on" || w[1] == "off")) { base.hero_armor = w[1] == "on"; continue; }
         if (w.size() == 3 && w[0] == "pierce" && w[1].size() <= 60 && (w[2] == "on" || w[2] == "off")) {
@@ -137,6 +144,13 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             if (!ok) { if (bad) bad->push_back(line.substr(0, 100)); continue; }
             if (first) { n.per_hit = std::floor(v[0]); n.share = v[1]; n.mirror = v[2]; n.turns = std::floor(v[3]); n.long_turns = std::floor(v[4]); }
             else { n.bar = v[0]; n.usual = std::floor(v[1]); n.boss = std::floor(v[2]); n.over_turns = std::floor(v[3]); n.weak = v[4]; }
+            continue;
+        }
+        if (w[0] == "ward" || w[0] == "wards") {
+            double a = 0, b = 0;
+            if (w[0] == "wards" && w.size() == 3 && w[1].size() <= 100 && number(2, ward::kMaxWards, a)) base.wards[w[1]] = static_cast<int>(a);
+            else if (w[0] == "ward" && w.size() == 3 && number(1, 1000, a) && number(2, ward::kMaxWards, b)) base.ward_numbers = {a, std::floor(b)};
+            else if (bad) bad->push_back(line.substr(0, 100));
             continue;
         }
         if (w[0] == "landed") {
@@ -227,6 +241,8 @@ inline std::string text(const Rules& r)
          + ";overload " + num(s.bar) + " " + num(s.usual) + " " + num(s.boss) + " " + num(s.over_turns) + " " + num(s.weak);
     const auto& h = r.landed_numbers;
     out += std::string(r.landed_on ? ";landed on" : ";landed off") + ";landed " + num(h.shell) + " " + num(h.shields) + " " + num(h.ap) + " " + num(h.leech) + " " + num(h.heal);
+    out += std::string(r.wards_on ? ";wards on" : ";wards off") + ";ward " + num(r.ward_numbers.share) + " " + num(r.ward_numbers.back);
+    for (const auto& [n, c] : r.wards) out += ";wards " + n + " " + std::to_string(c);
     for (const auto& [enc, e] : r.extra_by_encounter) out += ";extra " + enc + " " + e;
     return out;
 }

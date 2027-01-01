@@ -18,6 +18,7 @@ add_library(${TARGET} SHARED
     ../sync/bleed.cpp
     ../sync/fixed_hit.cpp
     ../sync/shock.cpp
+    ../sync/ward.cpp
     ../sync/duel.cpp
     ../sync/coop_turns.cpp
     ../sync/coop_defense.cpp

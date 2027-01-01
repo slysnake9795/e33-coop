@@ -229,6 +229,26 @@ static void test_balance()
         using e33::hero_skills::second_stain;
         CHECK(second_stain({2, 4}, {2}) == 4 && second_stain({2, 7}, {2}) == 7 && second_stain({7}, {7}) == 0 && second_stain({7, 7}, {7}) == 7 && second_stain({2, 5}, {2}) == 0 && second_stain({2, 7, 4}, {2}) == 4);
     }
+    {   // Wards (sync/ward.cpp): no frost and no shock until elemental hits have broken them
+        using namespace e33::ward;
+        const Numbers n;
+        bad.clear();
+        const Rules o = from_host(text(parse("ward = 50, 2\nwards GO_Goblu = 4\nward 1\nwards maybe\nwards GO_Goblu 11", defaults(), &bad)));
+        CHECK(defaults().wards_on && o.wards_on && bad.size() == 3 && (o.ward_numbers == Numbers{50, 2}) && o.wards.at("GO_Goblu") == 4 && o.wards.at("SC_LampMaster") == 3);
+        CHECK(!from_host(text(parse("wards off", defaults()))).wards_on && !from_host("boss 1 1 1").wards_on);
+        auto count = [](const char* who) { return e33::armor::plates_for(default_wards(), who, true); };
+        CHECK(count("SM_Boss_Eveque") == 1 && count("SM_Boss_Eveque_ShieldTutorial") == 1 && count("GO_Goblu") == 2 && count("AS_PotatoBag_Boss") == 2 && count("EN_Francois") == 1 && count("SM_Portier") == 0);
+        for (const auto& [who, c] : default_wards()) CHECK(c > 0 && defaults().plates.count(who));   // the same names as the plates', so that a wrong one shows
+        CHECK(strength(n, 3) == 81 && strength(n, 8) == 273 && strength(n, 12) == 507 && strength(n, 16) == 845 && strength(n, 0) == 0 && strength(n, 19) > 1140 && strength(n, 19) < 1215);
+        State s{3, 3, 0};
+        CHECK(wear(s, 100, 60) == 0 && s.left == 3 && s.worn == 60 && look(s, 100) == 2);
+        CHECK(wear(s, 100, 60) == 1 && s.left == 2 && s.worn == 20 && look(s, 100) == 1);   // the rest goes on to the next one
+        CHECK(wear(s, 100, 0) == 0 && wear(s, 0, 50) == 0 && wear(s, 100, 500) == 2 && s.left == 0 && s.worn == 0 && wear(s, 100, 500) == 0 && look(s, 100) == 0);
+        CHECK(give_back(n, s) && s.left == 1 && s.worn == 0);
+        s = {1, 1, 40};
+        CHECK(!give_back(n, s) && s.left == 1 && s.worn == 40 && !give_back(Numbers{35, 0}, s = {2, 0, 0}) && look({1, 1, 90}, 100) == 3);
+        CHECK(!wears(0) && !wears(1) && wears(2) && wears(7));
+    }
     {   // what an enemy of Spring Meadows gains when its attack lands (sync/landed.cpp)
         using namespace e33::landed;
         const Numbers n;

@@ -62,6 +62,7 @@
 #include "frost.hpp"
 #include "pictos.hpp"
 #include "shock.hpp"
+#include "ward.hpp"
 #include "balance.hpp"
 #include "coop_internal.hpp"
 
@@ -1463,6 +1464,7 @@ std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
     for (auto& f : frost::shared_fields(character)) out.push_back(std::move(f));
     for (auto& f : bleed::shared_fields(character)) out.push_back(std::move(f));
     for (auto& f : shock::shared_fields(character)) out.push_back(std::move(f));
+    for (auto& f : ward::shared_fields(character)) out.push_back(std::move(f));
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -1474,6 +1476,7 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
     frost::set_shared(character, wanted);
     bleed::set_shared(character, wanted);
     shock::set_shared(character, wanted);
+    ward::set_shared(character, wanted);
     if (g.id != coop::s.battle.id || coop::s.battle.turn < g.turn) { g = {}; g.id = coop::s.battle.id; }
     auto value = [&](const char* name) { for (const auto& [n, v] : wanted) if (n == name) return static_cast<int>(v); return 0; };
     const int spot = game::spot(character);
