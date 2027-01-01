@@ -1086,3 +1086,4 @@ Heroes and enemies follow the same rules. The numbers are first guesses and stan
 **Critical Burn** (picto): 25 % more critical damage on a burning enemy instead of 25 % more critical chance, as a nerf, since many skills play off critical hits now. Immolation's own +25 % chance stays.
 **Shared with bleed**: damage that is a fixed number and no hit is now in `sync/fixed_hit.cpp`.
 **Test**: `tools/dev/shock-test.ps1`, one short fight. Not seen in the game yet: all of it, above all how the second Stain is spent (`hs_second_stain`) and whether the picto's chance is really taken off (`pi_burn_chance`).
+**First run** (build 210): a fight without enemies, because the script asked for `SM_Portier*3`, which the game doesn't have; nothing of shock was tested. Only the picto's new text was seen to be put in. The dry run now checks the lineup against `native/common/lineups.hpp`.
