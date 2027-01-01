@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -311,6 +312,7 @@ struct State {
         double next = 0;
         std::vector<std::string> party;                    // host: the team and the players of the last look
         std::vector<uint8_t> players;
+        std::string chosen;                                // host: the hero last given to a player in the menu of F5
         std::vector<std::string> host_party;               // second player: the host's team, in its order (empty: not told yet)
         double other_since = -1;
         int tries = 0;
@@ -549,6 +551,7 @@ void offturn_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string
 std::vector<std::wstring> party_wide(const std::vector<std::string>& v);
 uint8_t default_owner(int spot, const std::string& name);
 uint8_t fight_owner(int spot, const std::string& name, const std::map<int, uint8_t>& others);   // host: whose a hero of the fight that begins, or who joins it, is
+void share_fight_heroes(const std::vector<std::pair<int, std::string>>& order, std::map<int, uint8_t>& owners);   // host, at a fight's start: nobody without a hero while another has two
 void set_fight_owners(const proto::Owners& ow);          // now, or from its turn on
 void begin_turn_common(UObject* actor);
 void align_begin(uint32_t turn, const char* how);

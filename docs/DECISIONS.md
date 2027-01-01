@@ -1133,3 +1133,11 @@ Lines about frost, shock and plates go away when `balance.txt` turns those off, 
 **Gustave, Maelle and Sciel** (same day): 39 of their skills have whole texts in the same file, in English; a French game keeps its own words with our sentences added. New in them: thawing on fire skills, 25 % more on Brittle targets for skills that the game
 calls Physical, Shock on Gustave's Memory, the plate that a Break takes off, Overcharge's own plate, Percée going past plates, and which of Sciel's skills are Sun (allies' skills add Foretell and heal) or Moon (they use it up for 20 % more damage).
 The others were right already, so are the ten changed pictos. Skills with the weapon's element say nothing about frost, fire or shock, since that depends on the weapon. All fit six lines by the same measure.
+
+## D66 — Nobody starts a fight without a hero (2027-01-01, first session on two real PCs with build 226)
+**What happened**: before the first Portier, Gustave was alone in the team and the host gave that hero to the second player with F5. Lune was noted as that player's too. Lune joins the team in the scene
+right before the fight, which began 0.2 s after it, so `host_heroes_tick`, which looks once a second and not in fights, came too late. `fight_owner` leaves the heroes of the team alone. The second player had both for all 8 turns.
+**Decision**: as a fight begins, the host looks once more (`share_fight_heroes`): while a player has no hero and another has two or more, one of those changes hands, the last one in the team's order. The hero
+last given away with F5 stays where it was put, unless there is no other. The look outside fights chooses the same way now. Nothing changes while both have a hero, and F5 during a fight still does what it says.
+**Limit**: a player who gives all heroes away on purpose gets one back at the next fight.
+**Test**: `tools/dev/hero-fight-test.ps1 -Stages late`, one launch, six turns, this very case. Log: `coop_hero_shared`. Not seen in the game yet.

@@ -2775,6 +2775,25 @@ void tick(float dt)
         }
         if (coop::connected_players() < g.sc.wait_players) break;
         if (cmdline::arg(L"e33solo") == L"1" && !coop::active() && g.phase_t < 30.0) break;   // the mod turns itself on once the save is loaded
+        if (g.sc.data["late_hero"].as_bool(false)) {   // as in the story before the first Portier: the hero given away in F5 was alone in the team, the other one joins right before the fight
+            static int step = 0;
+            static double next = 0;
+            const bool first = step == 0;
+            if (!first && g.t < next) break;
+            std::vector<std::string> names;
+            for (const auto& n : g.sc.party) names.push_back(ue::to_utf8(n));
+            std::string how;
+            auto team = [&](const std::vector<std::string>& t) { if (!game::set_party_names(t, err)) { fail("set_party: " + err); return false; } return true; };
+            auto press = [&](const char* k) { how += std::string(k) + (hero_menu::press(k) ? "+ " : "- "); };
+            ++step;
+            if (first) { next = g.t + 4; break; }                                          // both heroes get their player
+            if (step == 2) { if (!team({names.at(0)})) return; next = g.t + 3; break; }     // the second one isn't there yet
+            if (step == 3) { press("open"); press("right"); next = g.t + 4; }               // F5: the only hero goes to the other player
+            if (step == 4) { press("open"); next = g.t + 2; }
+            if (!how.empty()) { log().write("tr_give", JsonObj().add("keys", how)); break; }
+            coop::delay_heroes_check(5);   // the fight begins before the mod looks at the new team, as on 2027-01-01
+            if (!team(names)) return;
+        }
         if (!game::trigger_battle(g.sc.encounter, g.sc.battle_party.empty() ? g.sc.party : g.sc.battle_party, err)) { fail("trigger_battle: " + err); return; }
         set_phase(Phase::WaitBattle);
         break;

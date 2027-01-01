@@ -3,6 +3,8 @@
 #            story brings her in: she has to go to the second player. Then the host opens the menu of F5 in the fight and gives Gustave away, later Lune to itself.
 #   client   the game joins that recorded fight: every hero must have the same player at the same turn there, and nothing may need a correction.
 #   script   the game's own fight SM_EvequeLuneScript*1 with Gustave alone: shows whether and when Lune comes into it, and who gets her.
+#   late     only with -Stages late, one short launch: the fight of 2027-01-01 in which one player had nobody (D66). Gustave alone in the team is given to the second player
+#            with F5, Lune is noted as that player's too and joins the team right before the fight. Lune has to go to the host, Gustave has to stay. Six turns.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -74,6 +76,7 @@ function New-Scenario($stage) {
     }
     if ($stage -eq "client") { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off"); return $sc }
     $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off")
+    if ($stage -eq "late") { $sc.party = @("Frey", "Lune"); $sc.late_hero = $true; $sc.max_turns = 6; return $sc }
     if ($stage -eq "host") {
         $sc.battle_party = @("Frey", "Lune"); $sc.max_turns = 17   # goes further, so that the recording never ends first
         $sc.gives = @(@{ turn = 4; keys = "open,right" }, @{ turn = 6; keys = "open" }, @{ turn = 8; keys = "open,down,right" }, @{ turn = 10; keys = "open" })   # stays open for a turn or two, for the pictures
@@ -148,6 +151,16 @@ try {
             $seen = @($turns | Where-Object { "$($_.data.owners)".Split(",").Count -gt 1 })
             Write-Host "   $($turns.Count) turns, Lune $(if ($new1) { "came in for turn $([int]$new1[0].turn + 1) and went to player $($new1[0].data.player)" } elseif ($seen) { "was there" } else { "never came" })"
             Look ($turns.Count -ge 1) "the fight started"
+            continue
+        }
+        if ($stage -eq "late") {
+            $f5 = @(& $ev '"ev":"tr_give"'); Look ($f5.Count -eq 2 -and -not @($f5 | Where-Object { $_.data.keys -like "*-*" }).Count) "Gustave was given away with F5 before the fight"
+            $shared = @(& $ev '"ev":"coop_hero_shared"')
+            Look ($shared.Count -eq 1 -and $shared[0].data.hero -eq "Lune" -and $shared[0].data.player -eq 0) "at the fight's start Lune went to the player without a hero"
+            $first = if ($turns) { "$($turns[0].data.owners)" } else { "no turn" }
+            $of = @($first.Split(",") | ForEach-Object { $_.Split("=")[-1] } | Sort-Object)
+            Look ("$of" -eq "0 1") "each player has one hero from turn 1 on (place=player: $first)"
+            Look ($turns.Count -ge 5 -and -not @($turns | Where-Object { "$($_.data.owners)" -ne $first }).Count) "it stays that way, and nobody's turn got stuck ($($turns.Count) turns)"
             continue
         }
         if ($stage -eq "host") {

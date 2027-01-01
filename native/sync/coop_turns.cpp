@@ -132,6 +132,10 @@ void host_turn_start(UObject* actor)
             for (UObject* p : ps)
                 if (const std::string n = game::hardcoded_name(p); (std::find(team.begin(), team.end(), n) != team.end()) == known)
                     b.owner_by_spot[game::spot(p)] = fight_owner(game::spot(p), n, b.owner_by_spot);
+        std::vector<std::pair<int, std::string>> order;
+        for (UObject* p : ps) order.emplace_back(game::spot(p), game::hardcoded_name(p));
+        std::stable_sort(order.begin(), order.end(), [&](const auto& x, const auto& y) { return std::find(team.begin(), team.end(), x.second) < std::find(team.begin(), team.end(), y.second); });
+        share_fight_heroes(order, b.owner_by_spot);
         for (UObject* p : ps) bs.owners.push_back({static_cast<uint8_t>(game::spot(p)), game::char_class(p), b.owner_by_spot[game::spot(p)]});
         // Démarrage coordonné : personne ne commence un combat avant les autres. Les clients de la partie lancent le même
         // combat dès qu'ils peuvent (BattleStart) ; ce premier tour attend, jeu en pause, qu'ils y soient tous (BattleReady).
