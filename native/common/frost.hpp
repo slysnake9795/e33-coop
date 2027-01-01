@@ -17,7 +17,7 @@ struct Numbers {
     double step = 5;             // speed that one frost takes, in percent of the usual speed of an enemy of the fight's level
     double per_hit = 1;          // frost of an ice hit at least
     double share = 3;            // and one more for each time it takes this many percent of the target's health; 0: none
-    double most = 40;            // but one hit gives at most this many percent of the frost that freezes this target
+    double most = 70;            // but one hit gives at most this many percent of the frost that freezes this target
     double at = 50;              // frozen once the speed is down to this many percent of its own
     double turns = 1;            // own turns that it misses
     double physical = 75;        // while frozen: percent less physical damage
@@ -50,12 +50,6 @@ inline int needed(const Numbers& n, double own_speed, double step)
     return step > 0 ? std::max(1, static_cast<int>(std::ceil(own_speed * (1 - n.at / 100) / step - 1e-9))) : 0;
 }
 
-// The same with the speed as the game has it now: fewer while it is slowed. For what is shown.
-inline int needed_now(const Numbers& n, double game, double own_speed, double step)
-{
-    return step > 0 ? std::max(1, static_cast<int>(std::ceil((game - own_speed * n.at / 100) / step - 1e-9))) : 0;
-}
-
 // lost: health that the hit took.
 inline int gained(const Numbers& n, double lost, double max_hp, double own_speed, double step)
 {
@@ -79,10 +73,10 @@ inline double speed(const Numbers& n, const State& s, double game, double step)
     return std::max(1.0, game - s.frost * step);
 }
 
-// Any loss of speed counts, also the game's own Slow, but there has to be frost.
-inline bool freezes(const Numbers& n, const State& s, double game, double own, double step)
+// Only what frost took counts, not the game's own Slow: Ice Lance brings one along and would freeze a target all by itself.
+inline bool freezes(const Numbers& n, const State& s, double own, double step)
 {
-    return s.frost > 0 && !s.frozen && !s.after && n.turns >= 1 && own > 0 && speed(n, s, game, step) <= own * n.at / 100 + 1e-6;
+    return s.frost > 0 && !s.frozen && !s.after && n.turns >= 1 && own > 0 && step > 0 && s.frost >= needed(n, own, step);
 }
 
 inline void freeze(const Numbers& n, State& s) { s.frozen = static_cast<int>(n.turns); s.begun = false; }

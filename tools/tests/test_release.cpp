@@ -165,18 +165,17 @@ static void test_balance()
         const double step = step_of(n, 3, 177);   // Spring Meadows: the faster, the more frost
         CHECK(near(step, 11.05) && needed(n, 177, step) == 9 && needed(n, 287, step) == 13 && needed(n, 380, step) == 18 && needed(n, 221, step) == 10 && near(step_of(n, 0, 100), 5) && needed(n, 100, 5) == 10);
         CHECK(needed(n, 70, 3.5) == 10 && needed(n, 70, 5) == 7 && needed(n, 150, 5) == 15);   // Dan's example
-        CHECK(gained(n, 10, 696, 177, step) == 1 && gained(n, 50, 696, 177, step) == 3 && gained(n, 600, 696, 177, step) == 3 && gained(n, 600, 696, 380, step) == 7 && gained(n, 0, 696, 177, step) == 0);
+        CHECK(gained(n, 10, 696, 177, step) == 1 && gained(n, 50, 696, 177, step) == 3 && gained(n, 165, 978, 184, 11.55) == 5 && gained(n, 600, 696, 177, step) == 6 && gained(n, 600, 696, 380, step) == 12 && gained(n, 0, 696, 177, step) == 0);
         State s;
-        for (int i = 0; i < 8; ++i) { ++s.frost; CHECK(!freezes(n, s, 177, 177, step)); }
-        CHECK(freezes(n, State{6}, 133, 177, step) == true && !freezes(n, State{}, 60, 177, step));   // with the game's Slow fewer do, without frost none
-        CHECK(needed_now(n, 202, 202, 11.55) == 9 && needed_now(n, 152, 202, 11.55) == 5 && needed(n, 202, 11.55) == 9);   // the game's Slow makes it fewer
+        for (int i = 0; i < 8; ++i) { ++s.frost; CHECK(!freezes(n, s, 177, step)); }
+        CHECK(!freezes(n, State{}, 177, step));
         ++s.frost;
-        CHECK(freezes(n, s, 177, 177, step) && !freezes(n, s, 230, 177, step));
+        CHECK(freezes(n, s, 177, step));
         freeze(n, s);
-        CHECK(s.frozen == 1 && !freezes(n, s, 177, 177, step) && near(hit_times(n, s, Physical, false), 0.25) && hit_times(n, s, Earth, false) == 1 && hit_times(n, s, Fire, false) == 1 && near(hit_times(n, s, Fire, true), 1.5));
+        CHECK(s.frozen == 1 && !freezes(n, s, 177, step) && near(hit_times(n, s, Physical, false), 0.25) && hit_times(n, s, Earth, false) == 1 && hit_times(n, s, Fire, false) == 1 && near(hit_times(n, s, Fire, true), 1.5));
         CHECK(!turn_ends(n, s) && s.frozen == 1);   // frozen in the middle of its own turn: that one doesn't count
         turn_begins(s);
-        CHECK(turn_ends(n, s) && s.frost == 0 && s.frozen == 0 && s.after == 3 && near(speed(n, s, 200, step), 150) && !freezes(n, s, 60, 177, step));
+        CHECK(turn_ends(n, s) && s.frost == 0 && s.frozen == 0 && s.after == 3 && near(speed(n, s, 200, step), 150) && !freezes(n, s, 177, step));
         CHECK(near(hit_times(n, s, Physical, false), 1.25) && near(hit_times(n, s, Earth, false), 1.25) && hit_times(n, s, Ice, false) == 1);
         for (int i = 0; i < 3; ++i) { CHECK(s.after == 3 - i); turn_begins(s); CHECK(!turn_ends(n, s)); }
         CHECK(!s.any() && !turn_ends(n, s) && speed(n, s, 200, step) == 200 && hit_times(n, s, Physical, false) == 1);
