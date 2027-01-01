@@ -120,6 +120,13 @@ function Set-Facts($dir, $log) {   # what "play" gave for the launches after it
     $facts.lines = @(Get-Events $log "coop_line" | Where-Object { $asked -and $_.ts -lt $asked.ts } | ForEach-Object { [int]$_.data.n })[-1]
     $facts.talks = @(Get-Lines $log) -join ","; $facts.order = Get-Order $log
 }
+# What the game and UE4SS wrote about crashes since then.
+function Save-Crashes($since, $to) {
+    $own = Join-Path (Split-Path $Saves) "Crashes"
+    $new = @(if (Test-Path $own) { Get-ChildItem $own -Directory }) + @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue) | Where-Object { $_ -and $_.LastWriteTime -gt $since }
+    foreach ($c in $new) { New-Item -ItemType Directory -Force $to | Out-Null; Copy-Item $c.FullName $to -Recurse -Force }
+    if ($new) { Note "crash reports copied: $(@($new).Count)" }
+}
 function Start-One($r) {
     $t0 = Get-Date
     $dir = Join-Path $batch $r.name
@@ -173,6 +180,8 @@ function Start-One($r) {
         Note "the game closed itself after $([int]((Get-Date) - $t0).TotalSeconds) s, before the mod was loaded (launch $launch)"
         $ue = Join-Path $Win64 "ue4ss\UE4SS.log"
         if (Test-Path $ue) { Copy-Item $ue (Join-Path $dir "UE4SS-launch$launch.log") }
+        Start-Sleep 5   # a crash report may still be written
+        Save-Crashes $t0 (Join-Path $dir "crash-launch$launch")
     }
     if (Get-Process $proc -ErrorAction SilentlyContinue) { Say $false "the game was still open (crash or stuck), closed it" }
     Stop-All
@@ -249,6 +258,8 @@ try {
         @{ name = "play2"; text = "Maelle's other answer, the fight without the tutorial" })
     $runs = @($Stages.Split(",") | ForEach-Object { $n = $_; $all | Where-Object { $_.name -eq $n } })   # in the order asked for; "join" compares with "play", so that comes before it
     Write-Host "The game starts $(@($runs).Count) time(s) and plays by itself. Hands off for about $(@($runs).Count * 5) minutes."
+    $last = Get-ChildItem $Work -Directory -Filter "*-talkfight" | Where-Object { $_.FullName -ne $batch } | Sort-Object Name | Select-Object -Last 1
+    if ($last) { Save-Crashes $last.CreationTime (Join-Path $batch "earlier-crashes") }   # what the test before this one missed
     $facts.play = Join-Path $batch "play"
     if (@($runs | Where-Object { $_.client }) -and -not @($runs | Where-Object { $_.name -eq "play" })) {   # the newest recording of an earlier test
         $old = Get-ChildItem $Work -Directory -Filter "*-talkfight" | Where-Object { Test-Path (Join-Path $_.FullName "play\recording.jsonl") } | Sort-Object Name | Select-Object -Last 1

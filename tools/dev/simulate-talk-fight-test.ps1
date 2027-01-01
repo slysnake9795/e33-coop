@@ -18,6 +18,8 @@ $client = $stage -eq "join"; $watches = $client -or $stage -in "watch", "duel"
 $do = @($sc.explore | ForEach-Object { $_.do })
 if ($client -and -not (Test-Path (Join-Path $env:SIM_SAVES "..\closed-once"))) {   # as in the test of build 183: a launch that closes itself before the mod is loaded
     Set-Content (Join-Path $env:SIM_SAVES "..\closed-once") "x"
+    New-Item -ItemType Directory -Force (Join-Path $env:SIM_SAVES "..\Crashes\UECC-1") | Out-Null
+    Set-Content (Join-Path $env:SIM_SAVES "..\Crashes\UECC-1\CrashContext.runtime-xml") "x"
     Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
     exit
 }
@@ -75,7 +77,7 @@ try {
     Check ($out -notmatch "BAD|STOP") "a good run has no BAD line"
     Check ($out.TrimEnd().EndsWith("True")) "ends with True"
     Check (([regex]::Matches($out, "(?m)^\s+OK ")).Count -eq 37) "all 37 looks are there: $(([regex]::Matches($out, '(?m)^\s+OK ')).Count)"
-    Check ($out -match "closed itself after \d+ s") "a launch that closes itself is done again"
+    Check ($out -match "closed itself after \d+ s" -and $out -match "crash reports copied: 1") "a launch that closes itself is done again"
     Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back"
     Check ((Get-Content (Join-Path $saves "123\EXPEDITION_0.sav")) -eq "prologue" -and -not (Test-Path (Join-Path $saves "e33coop-test\talkfight.sav"))) "the saves are back, without the test's own"
     Check (@(Get-ChildItem $work -Filter "*-talkfight.zip").Count -eq 1) "one zip"
