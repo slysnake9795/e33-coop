@@ -50,6 +50,12 @@ inline int needed(const Numbers& n, double own_speed, double step)
     return step > 0 ? std::max(1, static_cast<int>(std::ceil(own_speed * (1 - n.at / 100) / step - 1e-9))) : 0;
 }
 
+// The same with the speed as the game has it now: fewer while it is slowed. For what is shown.
+inline int needed_now(const Numbers& n, double game, double own_speed, double step)
+{
+    return step > 0 ? std::max(1, static_cast<int>(std::ceil((game - own_speed * n.at / 100) / step - 1e-9))) : 0;
+}
+
 // lost: health that the hit took.
 inline int gained(const Numbers& n, double lost, double max_hp, double own_speed, double step)
 {

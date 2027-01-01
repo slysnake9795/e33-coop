@@ -43,10 +43,10 @@ function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) 
 try {
     foreach ($spoil in "", "1") {
         $env:SPOIL = $spoil; $work = Join-Path $root "work$spoil"
-        & (Join-Path $PSScriptRoot "frost-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -NoWait -Work $work
+        & (Join-Path $PSScriptRoot "frost-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -Stages "first,host,client,look,play" -SettleSec 1 -NoWait -Work $work
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
-        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 4) "four fights"
+        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 5) "five fights"
         Check ($(if ($spoil) { $said.Count -eq 5 } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
