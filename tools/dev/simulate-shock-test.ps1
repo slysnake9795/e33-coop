@@ -1,5 +1,5 @@
 # Runs shock-test.ps1 from start to end without the game, in GitHub Actions: a stand-in for Steam writes the files that the game would.
-# Checks, for both stages: a valid scenario, a good run has no BAD line, planted faults are reported, the installed build comes back.
+# Checks, for all three stages: a valid scenario, a good run has no BAD line, planted faults are reported, the installed build comes back.
 $ErrorActionPreference = "Stop"
 $root = Join-Path $env:RUNNER_TEMP "sim"
 $win64 = Join-Path $root "game"; $build = Join-Path $root "build"; $saves = Join-Path $root "saves"
@@ -16,7 +16,10 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry.
-if ($sc.lune_stains.Count -ne 4 -or @($sc.lune_stains | Where-Object { $_ -isnot [array] }).Count -or $sc.learn -isnot [array] -or $sc.sure_crits -isnot [array] -or $sc.pictos.Lune -isnot [array]) { exit 1 }
+if ($sc.sure_crits -isnot [array] -or $sc.defense_turns[0] -isnot [array]) { exit 1 }
+$gus = $sc.name -eq "shock_gustave"
+if ($gus -and ($sc.party -isnot [array] -or $sc.prep.Frey -isnot [array] -or $sc.prep.Frey[0].shock -isnot [array] -or $sc.full_charge.Count -ne 2)) { exit 1 }
+if (-not $gus -and ($sc.lune_stains.Count -ne 4 -or @($sc.lune_stains | Where-Object { $_ -isnot [array] }).Count -or $sc.learn -isnot [array] -or $sc.pictos.Lune -isnot [array])) { exit 1 }
 if ($sc.name -eq "shock_first" -and ($sc.prep.Lune.Count -ne 4 -or $sc.prep.Lune[2].shock -isnot [array] -or $sc.prep.Lune[2].statuses -isnot [array] -or $sc.actions[1].target -ne "enemy:1")) { exit 1 }
 # A lineup that the game doesn't have gives a fight without enemies (first run, build 210).
 if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + '",') -Quiet)) { exit 1 }
@@ -25,14 +28,15 @@ $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
 Add "balance_rules" 0 '{"rules":"frost on;shock on;shock 1 3 50 1 3;overload 3 13 30 3 25;extra x y","unreadable":""}'
 foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A","state":{"enemies":[1,2,3]}}' }
-Add "shock_gain" 1 '{"spot":0,"lost":60,"max_hp":700,"got":3,"stacks":3,"needs":13,"conductive":false}'
+if ($gus) { Add "shock_overcharge" 1 ('{"spot":0,"stacks":12,"needs":13,"conductive":true,"turns":' + $(if ($spoil) { 1 } else { 3 }) + '}') }
+else { Add "shock_gain" 1 '{"spot":0,"lost":60,"max_hp":700,"got":3,"stacks":3,"needs":13,"conductive":false}' }
 Add "shock_jump" 1 ('{"from":0,"to":1,"lost":60,"share":0.1154,"asked":7,"wanted":7,"took":' + $(if ($spoil) { 60 } else { 7 }) + ',"dead":false,"ok":true}')
 if (-not $spoil) { Add "shock_jump" 2 '{"from":0,"to":1,"lost":60,"share":0.1154,"asked":7,"wanted":7,"took":7,"dead":false,"ok":true}' }
 if (-not $spoil) { Add "shock_ui" 1 '{"spot":0,"text":"SHOCK 3/13","icon":true}' }
 Add "shock_gone" 2 '{"spot":0}'
 Add "shock_conductive" 4 '{"spot":1,"turns":3}'
 Add "hs_second_stain" 4 ('{"before":"4 4","after":"4","ok":' + $(if ($spoil) { "false" } else { "true" }) + '}')
-Add "shock_overload" 7 '{"spot":2,"over":3}'
+if (-not $gus) { Add "shock_overload" 7 '{"spot":2,"over":3}' }
 if (-not $spoil) { Add "shock_rush" 7 '{}' }
 Add "shock_over_hit" 8 ('{"spot":2,"element":2,"final_element":2,"times":' + $(if ($spoil) { 1 } else { 1.25 }) + '}')
 Add "pi_burn_crit" 7 '{"extra_damage_before":0,"extra_damage":0.25}'
@@ -45,13 +49,13 @@ $env:LINEUPS = Join-Path $PSScriptRoot "..\..\native\common\lineups.hpp"
 $bad = 0
 function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) $text"; if (-not $ok) { $script:bad++ } }
 try {
-    foreach ($case in "first", "first 1", "long", "long 1") {
+    foreach ($case in "first", "first 1", "long", "long 1", "gustave", "gustave 1") {
         $stage, $spoil = $case.Split(" "); $env:SPOIL = $spoil; $work = Join-Path $root "work-$stage$spoil"
         & (Join-Path $PSScriptRoot "shock-test.ps1") -Build $build -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -Work $work -Stage $stage
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 1) "one fight"
-        Check ($(if ($spoil) { $said.Count -eq $(if ($stage -eq "long") { 4 } else { 6 }) } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
+        Check ($(if ($spoil) { $said.Count -eq $(if ($stage -eq "first") { 6 } else { 4 }) } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
         Check (Test-Path "$run.zip") "zip written"

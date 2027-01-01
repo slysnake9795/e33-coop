@@ -168,6 +168,10 @@ std::string coop_ours(const Entry& e, std::string game)
     if (balance::shock_planned() && key == "skill_mayhem") skill_text::replace(line, ui::text("skill_mayhem_shock_from"), ui::text("skill_mayhem_shock_to"));
     // Four skills reach more heroes than the game's text says. In From Fire's and Sciel's Rush that is all there is to say.
     const bool other = (key == "skill_powerful" || key == "skill_from_fire" || key == "skill_guard_up" || key == "skill_sciel_rush") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
+    if (key == "skill_overcharge" && balance::shock_planned()) {   // one line more, so two short ones of the game's become one
+        skill_text::replace(game, ui::text("skill_overcharge_from"), ui::text("skill_overcharge_to"));
+        line += "\n" + ui::text("skill_overcharge_shock", {std::to_string(static_cast<int>(balance::planned().shock_numbers.long_turns))});
+    }
     return other && (key == "skill_from_fire" || key == "skill_sciel_rush") ? game : key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
 }
 
