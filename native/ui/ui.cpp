@@ -176,6 +176,8 @@ constexpr Entry kTexts[] = {
     {"ward_broken", "Un sceau est brisé, encore {0}", "Ward broken, {0} left"},
     {"wards_gone", "Plus de sceaux : givre et choc prennent", "All Wards broken: frost and Shock work now"},
     {"ward_back", "Un sceau est revenu, sceaux : {0}", "A Ward is back, Wards: {0}"},
+    {"menu_armor", "Armure", "Armor"},
+    {"menu_magic_defense", "Défense magique", "Magic Defense"},
     {"armor_line", "Armure : {0}", "Armor: {0}"},
     {"shock_line", "{0} : choc {1}/{2}", "{0}: shock {1}/{2}"},
     {"shock_mark", "CHOC {0}/{1}", "SHOCK {0}/{1}"},

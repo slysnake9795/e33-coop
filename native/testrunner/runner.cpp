@@ -41,6 +41,7 @@
 #include "../ui/plates_ui.hpp"
 #include "../ui/hero_menu.hpp"
 #include "../ui/menu_lock.hpp"
+#include "../ui/armor_menu.hpp"
 #include "../ui/skill_texts.hpp"
 #include "../ui/ui.hpp"
 
@@ -947,7 +948,7 @@ void apply_status(const Scenario::Status& k)
         // Class not loaded yet: the folder it was seen in (host states in the logs of 2026-12-28 and 29).
         static const std::map<std::string, std::string> dirs = {
             {"Burn", "GenericBuff/"}, {"Marked", "GenericBuff/"}, {"Slow", "ParentClasses/"}, {"Inverted", ""},
-            {"Powerless", "StatsBuffs/"}, {"Defenseless", "StatsBuffs/"}};
+            {"Powerless", "StatsBuffs/"}, {"Defenseless", "StatsBuffs/"}, {"Defense15", "StatsBuffs/"}};
         if (auto it = dirs.find(k.buff); it != dirs.end())
             game::note_class_path(cls, "/Game/Gameplay/Buffs/" + it->second + "BP_BattleBuff_" + k.buff + "." + cls);
         ok = game::add_buff(st, cls, k.stacks, k.turns, false, err, source);
@@ -1543,6 +1544,7 @@ void subscribe()
             }
         apply_sustain(ch);
         measure::on_turn(ch, counter, g.turn);
+        if (const auto& m = g.sc.data["show_armor"]; g.turn == 2 && m.is_object()) armor_menu::sample(m["hero"].as_string("Frey"), m["picto"].as_string(""), m["seconds"].as_number(14));
         apply_prep(ch, counter);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.done_turn == 0 && prep_done()) {

@@ -44,6 +44,7 @@
 #include "../../ui/plates_ui.hpp"
 #include "../../ui/hero_menu.hpp"
 #include "../../ui/menu_lock.hpp"
+#include "../../ui/armor_menu.hpp"
 #include "../../ui/skill_texts.hpp"
 
 using namespace RC;
@@ -179,6 +180,7 @@ private:
             { e33::prof::Scope p("frozen_look"); e33::frozen_look::tick(dt); }
             { e33::prof::Scope p("hero_menu"); e33::hero_menu::tick(dt); }
             { e33::prof::Scope p("menu_lock"); e33::menu_lock::tick(dt); }
+            { e33::prof::Scope p("armor_menu"); e33::armor_menu::tick(dt); }
             { e33::prof::Scope p("skill_texts"); e33::ui::skill_texts::tick(dt); }
             { e33::prof::Scope p("testrunner"); e33::testrunner::tick(dt); }
             { e33::prof::Scope p("remote"); e33::remote::tick(dt); }

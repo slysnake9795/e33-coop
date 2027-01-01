@@ -69,6 +69,7 @@ add_library(${TARGET} SHARED
     ../ui/frozen_look.cpp
     ../ui/hero_menu.cpp
     ../ui/menu_lock.cpp
+    ../ui/armor_menu.cpp
     ../ui/skill_texts.cpp
     ../ui/joinbutton.cpp
     ../common/version_name.cpp

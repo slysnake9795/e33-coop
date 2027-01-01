@@ -2236,6 +2236,19 @@ std::string unspent_points()
     return out;
 }
 
+bool worn_of(UObject* cd, Worn& worn)
+{
+    ue::Call c(cd, STR("SaveCharacterState"));
+    if (!c || !c.invoke()) return false;
+    FProperty* p = c.param_property(STR("OutState"));
+    void* v = c.param_ptr(STR("OutState"));
+    if (!p || !v) return false;
+    worn = worn_in(p, v);
+    p->DestroyValue(v);   // copies, as in character_build
+    if (FProperty* p2 = c.param_property(STR("StructOut"))) p2->DestroyValue(c.param_ptr(STR("StructOut")));
+    return true;
+}
+
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary, Worn* worn, reflect::Leaves* leaves)
 {
     UObject* cd = character_data(name);
