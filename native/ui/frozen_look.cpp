@@ -48,8 +48,8 @@ constexpr const char* kShock = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/
 constexpr const char* kConductive =        // the game's outline of a body, with four times the sparks (Dan liked it, 2027-01-01)
     "surface|/Game/FX/FX_Leo/Materials/M_MimeFXOverlay.M_MimeFXOverlay||1,0.8,0.15\n"
     "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||4";
-constexpr const char* kOverloaded =        // the lightning Eveque's metal and four times the sparks (Dan liked it, 2027-01-01), and one burst as it happens
-    "skin|/Game/Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha.MI_Eveque_Metal_Lightning_Alpha\n"
+constexpr const char* kOverloaded =        // the lightning Eveque's bright surface and four times the sparks (look 23; Dan liked 19, the dark metal, which a Portier only looks burnt in), and one burst as it happens
+    "skin|/Game/Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Wood_Lightning_Alpha.MI_Eveque_Wood_Lightning_Alpha\n"
     "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning.FX_PermeateLightning|||||4\n"
     "+effect|/Game/FX/FX_Leo/FX/ElementalFX/Lightning/FX_ExplosionLightning.FX_ExplosionLightning|||0.6||once";
 constexpr int kSpread = 5;                 // how many of a "spread" effect
@@ -263,21 +263,43 @@ int fill(UObject* who)
     return std::clamp(static_cast<int>(std::lround(std::max(half[0], half[1]) * half[2] / (60.0 * 95.0))), 1, 4);   // about a hero's, in cm
 }
 
-// What an effect lets the mod change, by name ("User.Color"). Only its list of names is read, the rest of that structure is the engine's own business.
-const std::vector<std::string>& knobs(UObject* system)
+// What an effect lets the mod change, by name ("User.Color"), and the value that it has in the game where that is a single number (0: none, or something else). Only its list of names and
+// the numbers behind them are read, the rest of that structure is the engine's own business.
+struct Knob { std::string name; float value = 0; };
+const std::vector<Knob>& knobs(UObject* system)
 {
-    static std::map<std::string, std::vector<std::string>> known;
+    static std::map<std::string, std::vector<Knob>> known;
     const std::string name = ue::full_name(system);
     if (const auto it = known.find(name); it != known.end()) return it->second;
-    std::vector<std::string>& out = known[name];
+    std::vector<Knob>& out = known[name];
     auto* store = CastField<FStructProperty>(system->GetPropertyByNameInChain(L"ExposedParameters"));
-    FProperty* list = nullptr;   // it belongs to the structure that this one comes from, which ue::struct_member doesn't look through
-    if (store) for (FProperty* p : TFieldRange<FProperty>(store->GetStruct(), EFieldIterationFlags::IncludeSuper)) if (p->GetName() == L"SortedParameterOffsets") list = p;
+    FProperty *list = nullptr, *numbers = nullptr;   // it belongs to the structure that this one comes from, which ue::struct_member doesn't look through
+    if (store) for (FProperty* p : TFieldRange<FProperty>(store->GetStruct(), EFieldIterationFlags::IncludeSuper)) {
+        if (p->GetName() == L"SortedParameterOffsets") list = p;
+        if (p->GetName() == L"ParameterData") numbers = p;
+    }
     if (!list) { log().write("look_effect", JsonObj().add("name", name).add("knobs", "").add("bad", store ? "no list" : "no parameters")); return out; }
     reflect::Leaves all;
-    reflect::flatten(list, list->ContainerPtrToValuePtr<void>(store->ContainerPtrToValuePtr<void>(system)), "", all);
+    void* in = store->ContainerPtrToValuePtr<void>(system);
+    reflect::flatten(list, list->ContainerPtrToValuePtr<void>(in), "", all);
+    struct Bytes { const uint8_t* data; int32_t count, room; } bytes{};   // an array of bytes
+    if (numbers && numbers->GetSize() == sizeof bytes) std::memcpy(&bytes, numbers->ContainerPtrToValuePtr<void>(in), sizeof bytes);
+    std::map<std::string, int> starts;   // by the entry in the list: where its value begins
+    for (const auto& [path, value] : all) if (path.ends_with(".Offset")) starts[path.substr(0, path.size() - 7)] = std::atoi(value.c_str());
     std::string line;
-    for (const auto& [path, value] : all) if (path.ends_with(".Name")) { out.push_back(value); line += value + "; "; }
+    for (const auto& [path, value] : all) {
+        if (!path.ends_with(".Name")) continue;
+        Knob k{value};
+        if (const auto at = starts.find(path.substr(0, path.size() - 5)); at != starts.end() && bytes.data && at->second >= 0) {
+            int end = bytes.count;
+            for (const auto& [entry, start] : starts) if (start > at->second && start % 4 == 0) end = std::min(end, start);
+            float x = 0;
+            if (end - at->second == 4) std::memcpy(&x, bytes.data + at->second, 4);   // a single number takes four bytes up to the next one
+            if (std::isfinite(x) && x > 0.0001f && x < 1e6f) k.value = x;
+        }
+        line += value + (k.value ? "=" + std::to_string(k.value) : "") + "; ";
+        out.push_back(k);
+    }
     log().write("look_effect", JsonObj().add("name", name).add("knobs", line));
     return out;
 }
@@ -302,10 +324,24 @@ int show_effect(UObject* who, Layer& l, UObject* system, const Part& p)
     if (p.size != 1) set_vec(made, L"SetWorldScale3D", L"NewScale", p.size, p.size, p.size);
     if (ue::Call fast(made, L"SetCustomTimeDilation"); p.speed != 1 && fast) fast.set_real(L"Dilation", p.speed).invoke();
     int colors = 0;
-    if (!old && p.colored) for (const std::string& name : knobs(system)) {
+    if (!old && p.colored) for (const auto& [name, value] : knobs(system)) {
         if (!is_color(name)) continue;
         ue::Call v(made, L"SetVariableLinearColor");
         if (v && v.param_size(L"InValue") == sizeof p.color) { v.set_fname(L"InVariableName", ue::from_utf8(name).c_str()).set_raw(L"InValue", p.color).invoke(); ++colors; }
+    }
+    // On a large enemy a hero's sparks are specks (Portier, build 225): as much larger as it is taller, and more of them.
+    if (!old && (p.more || p.count > 1) && !game::is_player(who) && bounds(who, mid, half)) {
+        const double tall = std::clamp(half[2] / 95, 1.0, 3.0);
+        std::string set;
+        if (tall > 1.1) for (const auto& [name, value] : knobs(system)) {
+            const bool size = name.ends_with("Size"), rate = name.ends_with("SpawnRate");
+            ue::Call v(made, L"SetVariableFloat");
+            if (!value || !(size || rate) || !v || v.param_size(L"InValue") != 4) continue;
+            const float more = static_cast<float>(value * (size ? tall : std::min(tall, 2.0)));
+            v.set_fname(L"InVariableName", ue::from_utf8(name).c_str()).set_raw(L"InValue", &more).invoke();
+            set += name + "=" + std::to_string(more) + "; ";
+        }
+        if (l.made.size() == 1) log().write("look_larger", JsonObj().add("who", game::char_class(who)).add("tall", tall).add("set", set));
     }
     return colors;
 }

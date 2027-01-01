@@ -89,10 +89,13 @@ skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Ligh
 +effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||more
 effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|Lightning sparks in blue|0.1,0.35,1|||more
 effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_BallLightning|Ball lightning in blue|0.1,0.35,1|0.45
-skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Overloaded as it is now
+skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Metal_Lightning_Alpha|Overloaded, dark
 +effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||4
 skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Wood_Lightning_Alpha|Overloaded, brighter
 +effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||4
+skin|Characters/Enemies/SpringMeadows/Eveque_Boss/Alpha_Mat/MI_Eveque_Wood_Lightning_Alpha|Overloaded, brighter with ball lightning
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_PermeateLightning|||||4
++effect|FX/FX_Leo/FX/ElementalFX/Lightning/FX_BallLightning|||0.45||2
 '@
 function Write-Looks($path) {
     $lines = $looks -split "\r?\n" | Where-Object { $_ } | ForEach-Object { $f = $_ -split "\|"; $f[1] = "/Game/$($f[1]).$(($f[1] -split '/')[-1])"; $f -join "|" }
@@ -145,6 +148,7 @@ function Show-Look($ev) {
     $blue = @($shown | Where-Object { $_.data.words -match 'in blue' }); $colors = @(& $ev '"ev":"frozen_dress"' | Where-Object { $_.data.colors -and $_.data.made })
     Say (-not $blue -or $colors.Count) "effects recolored: $($colors.Count)"
     foreach ($x in $shown) { Write-Host "      $($x.data.number) at $([DateTimeOffset]::FromUnixTimeMilliseconds([long](1000 * $x.ts)).LocalDateTime.ToString('HHmmss')) $($x.data.words): $(if ($x.data.bodies) { "on $($x.data.bodies)" } else { 'NOT shown' }) $($x.data.bad)" }
+    foreach ($x in @(& $ev '"ev":"look_larger"')) { Write-Host "      larger on $($x.data.who): $($x.data.tall) times, $($x.data.set)" }
     foreach ($x in @(& $ev '"ev":"look_effect"')) { Write-Host "      can be changed in $("$($x.data.name)" -replace '.*\.'): $($x.data.knobs)$($x.data.bad)" }
     foreach ($h in @(& $ev '"ev":"frame_hitch"' | Where-Object { $_.data.steps.frozen_look -gt 15 })) { Write-Host "      stutter of $($h.data.dt_ms) ms, $($h.data.steps.frozen_look) of them by the looks" }
 }
