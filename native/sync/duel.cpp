@@ -115,8 +115,37 @@ void duel_prepare(HookCtx& ctx, UFunction* f)
     wait_for_notice(encounter, heroes[0]);
 }
 
-void duel_notice()
+namespace { constexpr const char* kScene = "scene"; }
+
+bool scene_notice(const proto::BattleStart& n) { return n.battle_id == 0 && n.enemy_global_id == kScene; }
+
+// A scene that ends in a fight starts it on both PCs at the same moment. The second player's ran 0.2 s ahead of the host's first turn in the Volester's tutorial
+// fight and chose another target (two PCs, 2027-01-01). With the notice it has the seed and waits for the host at the first turn.
+void scene_fight_notice(HookCtx& ctx, UFunction* f)
 {
+    if (s.setup.from_notice || s.battle.active || !explore::shared()) return;   // enemies of the map, retries and asked-for duels have theirs
+    std::string encounter, id;
+    std::vector<std::string> heroes;
+    if (!game::start_params(ctx, f, encounter, id, heroes) || encounter.empty()) return;
+    g_notice.emplace();
+    g_notice->encounter = encounter;
+    g_notice->enemy_global_id = kScene;
+    g_notice->party = heroes.empty() ? game::party_names() : heroes;
+}
+
+// The notice came while this PC was already setting up that fight: its seed still counts, unless the game has drawn without it.
+void late_notice(const proto::BattleStart& n)
+{
+    auto& u = s.setup;
+    if (!scene_notice(n) || n.rng_seed == 0 || !u.open || !u.bm_started || u.seeded || s.now - u.opened_at > 30.0) return;
+    const bool ok = u.natural_logs == 0 && !s.battle.active;
+    if (ok) { u.seed = n.rng_seed; u.seeded = true; u.source = "late notice"; }
+    log().write("coop_setup_late_notice", JsonObj().add("encounter", n.encounter).add("after_s", s.now - u.opened_at).add("taken", ok));
+}
+
+void duel_notice(HookCtx& ctx, UFunction* f)
+{
+    if (!g_notice) scene_fight_notice(ctx, f);
     if (!g_notice) return;
     proto::BattleStart n = *g_notice;
     g_notice.reset();
@@ -125,7 +154,7 @@ void duel_notice()
     n.rng_seed = s.setup.seed;
     broadcast(n);
     bump("battle_notices_sent");
-    log().write("coop_battle_notice", JsonObj().add("enemy", "").add("why", "duel").add("encounter", n.encounter));
+    log().write("coop_battle_notice", JsonObj().add("enemy", "").add("why", scene_notice(n) ? "scene" : "duel").add("encounter", n.encounter));
 }
 
 bool duel_request(uint8_t player, const proto::BattleStart& rq)

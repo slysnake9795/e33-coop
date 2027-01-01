@@ -1148,3 +1148,15 @@ The mod knows nothing about a rest, and doesn't compare `TransientBattledEnemies
 **Decision**: a rest by either player heals all heroes and refills the healing items on both PCs, and the area is reset on both: beaten enemies come back as in the game alone,
 those that never come back (bosses, one-time fights) stay gone. A player who is in a fight, a scene or a menu at that moment gets it right afterwards.
 **Open**: the names of the game's functions behind it. `tools/dev/rest-test.ps1` finds them: one fight by itself, then a rest by hand. Runner steps `rest` (`native/testrunner/rest_watch.cpp`), only for this question: they go once it is answered.
+
+## D68 — Faults of the first whole area on two real PCs (2027-01-01, Spring Meadows, build 228)
+**Seen**: 18 fights, 209 turns, no crash, every turn alike after small repairs. Four things went wrong besides the rest (D67):
+1. The second player opened the pictos and character pages first. The game noted those tutorials as flags on that PC alone, the repair can't take a flag back, so that PC loaded the host's save again.
+2. A chest opened by the second player in the very frame of the economy reading was opened on the host as well as sent as an item: the host had it twice, and the repair then gave it to the other PC too.
+3. `HealParty` heals but doesn't take the item, the game's menu does. The replay on the other PC therefore kept it until the repair, about 30 s later.
+4. The Volester's tutorial fight starts from a scene, on both PCs by itself. The second player's reached its first turn 0.15 s before the host's `BattleStart` and chose another target.
+**Decision**: 1. flags with "Tutorial" in their name are left out of the comparison, the leader's are still mirrored. 2. an event up to 0.25 s before the last reading counts as after it. 3. after 4 s without the item being
+taken, the mod takes it. 4. the host sends the early notice with the seed for every fight that starts by itself, as for enemies of the map; the second player waits for the host at the first turn.
+**Limit**: a fight from a scene doesn't wait for the host's pictos at the start, as that would freeze the image for about 2 s; the first turn checks them.
+**Open**: the gold markers beside Upgrade Attributes and Learn Skills stay on with all points spent. `coop_unspent_points` now logs each hero's points when a menu opens and closes.
+**Test**: none of this seen in the game yet. Log: `coop_battle_notice` with "scene", `coop_setup_late_notice`, `coop_item_use_settled`.

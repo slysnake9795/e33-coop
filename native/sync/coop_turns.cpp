@@ -376,7 +376,8 @@ void give_start_pictos(UObject* hero, UObject* st)
 {
     if (s.role != Role::Client || !s.start_pictos || !s.accepted || s.ended || !hero || !st || !game::is_player(hero) || !on_game_thread()) return;
     if (!s.setup.open || !s.setup.bm_started || s.now - s.setup.opened_at > 120.0) return;   // héros arrivé en plein combat (réserve…)
-    const bool announced = s.pending_start || (s.early_start && s.now - s.early_start_at < 30.0)
+    // A fight that a scene starts: not held here, the image would freeze for about 2 s. The first turn checks the pictos.
+    const bool announced = s.pending_start || (s.early_start && s.now - s.early_start_at < 30.0 && !scene_notice(*s.early_start))
         || (s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && !s.battle.finalized);
     if (!announced) return;
     // BattleStart reçu : s.battle est celui de ce combat (remis à zéro). Avant, il est encore celui du combat précédent.

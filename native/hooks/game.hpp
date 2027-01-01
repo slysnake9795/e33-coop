@@ -301,6 +301,7 @@ void unequip_skill(const std::string& hero, const std::string& asset);   // test
 // Empreinte du build (SaveCharacterState sans PV/PM).
 // worn: weapon and pictos, (kind of place, its number) -> item, empty places left out. leaves: everything that counts for the fingerprint.
 using Worn = std::map<std::pair<int, int>, std::string>;
+std::string unspent_points();   // "Frey 0+2, Lune 1+0": attribute points and skill points that each known hero could still spend, for the log
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary = nullptr, Worn* worn = nullptr, reflect::Leaves* leaves = nullptr);
 // The hero wears exactly this afterwards (true) or the game refused (false, in the log as coop_build_equip).
 bool dress(const std::string& name, const Worn& want);

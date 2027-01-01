@@ -387,6 +387,7 @@ void menu_tick()
     if (open == s.menu) return;
     s.menu = open;
     s.menu_at = s.now;
+    log().write("coop_unspent_points", JsonObj().add("menu", open).add("points", game::unspent_points()));   // the gold markers at a flag stay on (2027-01-01)
     if (open) {
         if (s.have_baseline && s.net.sharing && s.net.sharing()) check_builds();
         s.menu_seen = true;
@@ -422,6 +423,8 @@ struct Use { std::string what, item; double at; bool refused = false; };
 std::vector<Use> g_uses;                       // utilisations d'ici dont la dépense n'est pas encore partie
 std::map<std::string, int64_t> g_expect;       // dépenses attendues ici après un rejeu (dépense différée par le jeu)
 double g_expect_at = -1;
+std::map<std::string, int64_t> g_expect_had;   // how many there were right after the replay
+constexpr double kSpendWait = 4.0;             // HealParty heals, but the game's menu takes the item, not that function: after this the mod takes it here
 
 std::string use_item_of(const std::string& what)
 {
@@ -451,7 +454,6 @@ void convert_uses(std::map<std::string, int64_t>& d)
 // Retire de d les dépenses faites ici par un rejeu (pas à renvoyer).
 void drop_expected(std::map<std::string, int64_t>& d)
 {
-    if (g_expect_at >= 0 && s.now - g_expect_at > 15.0) g_expect.clear();
     for (auto it = g_expect.begin(); it != g_expect.end();) {
         auto f = d.find(it->first);
         if (f != d.end() && f->second < 0) {
@@ -462,6 +464,16 @@ void drop_expected(std::map<std::string, int64_t>& d)
         }
         if (it->second == 0) it = g_expect.erase(it); else ++it;
     }
+    if (g_expect.empty() || g_expect_at < 0 || s.now - g_expect_at < kSpendWait) return;
+    for (auto& [k, v] : g_expect) {
+        const int64_t have = e.prev.count(k) ? e.prev[k] : 0;
+        std::string err = "already gone";
+        const bool ok = have >= g_expect_had[k] && have + v >= 0 && game::economy_apply(k, v, err);
+        if (ok) e.prev[k] += v;
+        log().write("coop_item_use_settled", JsonObj().add("item", k).add("taken", -v).add("ok", ok).add("err", err));
+    }
+    g_expect.clear();
+    g_expect_had.clear();
 }
 
 bool econ_apply(const std::vector<proto::EconomyPart>& parts, std::string& err)
@@ -478,7 +490,7 @@ bool econ_apply(const std::vector<proto::EconomyPart>& parts, std::string& err)
             game::economy_sample(after);
             const int64_t spent = (before.count(item) ? before[item] : 0) - (after.count(item) ? after[item] : 0);
             // Dépense pas encore faite par le jeu (animation ?) : à ne pas renvoyer quand elle arrivera.
-            if (spent < p.delta) { g_expect[item] -= p.delta - spent; g_expect_at = s.now; }
+            if (spent < p.delta) { g_expect[item] -= p.delta - spent; g_expect_at = s.now; g_expect_had[item] = after.count(item) ? after[item] : 0; }
             log().write("coop_item_use_replayed", JsonObj().add("what", what).add("count", p.delta).add("ok", one).add("spent", spent).add("err", e1));
             if (!one) { ok = false; err += (err.empty() ? "" : "; ") + p.key + ": " + e1; }
             continue;
@@ -526,7 +538,9 @@ void econ_tick()
     std::map<std::string, int64_t> cur;
     game::economy_sample(cur);
     // Premier relevé, ou un événement (coffre, combat, butin…) depuis le précédent : nouvelle référence, rien à envoyer.
-    if (e.prev_at < 0 || age < s.now - e.prev_at) { e.prev = cur; e.prev_at = s.now; return; }
+    // An event in the very frame of the last reading counts too: a chest opened then was sent as well as opened on the other PC, and the host had its item
+    // twice (two PCs, 2027-01-01).
+    if (e.prev_at < 0 || age < s.now - e.prev_at + 0.25) { e.prev = cur; e.prev_at = s.now; return; }
     auto d = econ_diff(cur, e.prev);
     e.prev = cur;
     e.prev_at = s.now;

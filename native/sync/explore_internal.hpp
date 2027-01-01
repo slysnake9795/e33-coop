@@ -573,6 +573,8 @@ void scene_tick();
 void poll_tick();
 reflect::Leaves inventory_leaves();
 reflect::Leaves interacted_leaves(reflect::Leaves in);
+// A flag of a tutorial ("NID_PictosTutorial"), plain or as a leaf of NamedIDsStates.
+inline bool tutorial_flag(const std::string& name) { return name.find("Tutorial") != std::string::npos; }
 std::vector<proto::HashPart> world_parts(std::map<std::string, reflect::Leaves>* leaves = nullptr);
 std::string leaves_line(const reflect::Leaves& l);
 std::vector<std::string> split_csv(const std::string& csv);

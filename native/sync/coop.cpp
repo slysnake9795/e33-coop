@@ -960,6 +960,7 @@ void handle(Peer& p, proto::Message& m)
             s.early_start = *bs;
             s.early_start_at = s.now;
             log().write("coop_battle_notice_received", JsonObj().add("enemy", bs->world_enemy).add("engage", static_cast<int>(bs->engage)));
+            late_notice(*bs);
             return;
         }
         s.pending_start = *bs;

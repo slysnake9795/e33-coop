@@ -53,7 +53,7 @@ void subscribe()
         // garde donc le dernier BattleStart tant que ce combat n'a pas commencé son premier tour.
         const proto::BattleStart* p = s.pending_start ? &*s.pending_start
                                     : (s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && !s.battle.finalized) ? &*s.last_start
-                                    : (s.early_start && s.now - s.early_start_at < 20.0) ? &*s.early_start
+                                    : (s.early_start && s.now - s.early_start_at < 20.0 && !scene_notice(*s.early_start)) ? &*s.early_start
                                     : nullptr;
         if (!p) {
             bump("world_battle_without_host_start");
@@ -111,7 +111,7 @@ void subscribe()
     // de la mise en place (D30), avant le BeginPlay des héros (roue de Monoco) et l'équipement de début de combat.
     bus.pre(fn(game::path::BattleMgr, L"StartBattleNEW"), [](HookCtx& ctx, UFunction* f) {
         duel_prepare(ctx, f);
-        if (s.role == Role::Host) { host_setup_open(false); duel_notice(); }
+        if (s.role == Role::Host) { host_setup_open(false); duel_notice(ctx, f); }
         else if (s.role == Role::Client) client_setup_open();
     });
 
