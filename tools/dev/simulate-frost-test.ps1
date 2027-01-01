@@ -19,7 +19,8 @@ $client = $sc.name -like "*client"; $spoil = $env:SPOIL -and $client
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
 Add "balance_rules" 0 '{"rules":"boss 25 15 15;frost on;frost 5 1 3 40;freeze 50 1 75 50;after_freeze 3 25 25;thaw any on;extra x y","unreadable":""}'
-Add "frozen_look" 1 '{"who":"SM_Portier","on":true,"meshes":2,"still":true}'; Add "frozen_look" 1 '{"who":"Gustave","on":true,"meshes":5,"still":true}'
+Add "frozen_look" 1 '{"who":"SM_Portier","on":true,"frozen":true,"meshes":2,"still":true}'; Add "frozen_look" 1 '{"who":"Gustave","on":true,"frozen":true,"meshes":5,"still":true}'
+Add "frozen_look" 1 '{"who":"SM_Portier","on":true,"frozen":false,"meshes":2,"still":false}'; Add "frozen_look" 9 '{"who":"SM_Portier","on":false}'; Add "frozen_dress" 1 '{"who":"SM_Portier","bad":""}'
 Add "frozen_still" 1 '{"who":"SM_Portier","still":true}'; Add "frost_portrait" 1 '{"spot":2,"text":"FROZEN"}'
 if ($sc.name -eq "frost_look") {   # the list of looks must be there, where the launch options say, with full names
     $at = "$($sc.launch_args | Where-Object { $_ -like '-e33icelooks=*' })" -replace "^-e33icelooks=", ""
@@ -50,10 +51,10 @@ function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) 
 try {
     foreach ($spoil in "", "1") {
         $env:SPOIL = $spoil; $work = Join-Path $root "work$spoil"
-        & (Join-Path $PSScriptRoot "frost-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -Stages "first,host,client,look,play" -SettleSec 1 -NoWait -Work $work
+        & (Join-Path $PSScriptRoot "frost-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -Stages "first,host,client,look,ice,play" -SettleSec 1 -NoWait -Work $work
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
-        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 5) "five fights"
+        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 6) "six fights"
         Check ($(if ($spoil) { $said.Count -eq 5 } else { $said.Count -eq 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"

@@ -999,9 +999,10 @@ the same code but aren't in the test; two real PCs.
 **Icons** (`assets/plates/icon_*.png`, drawn by `draw.js`): our own, with the number on them, in front of the enemy's health bar instead of the words; bleed's stands beside frost's. A hero's is at the
 portrait. Without the pictures the words come back.
 **Frozen body** (`ui/frozen_look.cpp`), heroes and enemies: it stands still and wears a look made of the game's own assets (Dan: use and change those). A look has one or more parts: another
-surface in place of its own (`skin`), a see-through one over it (`surface`), its own in blue (`own`), effects, pieces of ice at the feet. Frost has no effect on the body for now (Dan).
+surface in place of its own (`skin`), a see-through one over it (`surface`), its own in blue (`own`), effects, pieces of ice at the feet.
 Animations that run once (being hit, parrying, dying) still play, so that no turn waits for one that is stopped.
 **Limits**: the mod alone can't bring surfaces, 3D ice or particles of its own, that takes a file made with Unreal's editor. A surface must be marked for moving meshes, or a finished game shows its
 gray grid. Names of everything in the game: `tools/dev/list-game-files.ps1`. The icy enemies of Monoco's mountain (`MI_IceDanseuse`, `MI_IceStalact_*`) wear surfaces that should fit bodies.
-**Open**: nothing of it has run in the game. `frost-test.ps1 -Stages look` shows a numbered list of looks; until Dan picks one `kLook` is empty and frozen ones only stand still. Not in the two-PC
-install (build 183).
+**Trial** (build 189, 2026-12-31): 17 of 24 looks fitted, no crash, the own surfaces came back. Dan picked `MI_Ice_Eveque_Alpha` in place of the body's surface for frozen (`kFrozen`), and wants the
+"ice sparks" (`FX_PermeateIce`) while there is only frost (`kFrost`), which replaces "no effect for frost". None of the game's see-through ices is marked for moving meshes.
+**Open**: the two looks in a normal fight (`frost-test.ps1 -Stages ice`), on two PCs. Not in the two-PC install (build 183).

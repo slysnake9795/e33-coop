@@ -2,6 +2,7 @@
 #   first    by itself, a handful of turns, one launch: only Lune against a Portier, Ice Lance every turn. Does it give frost, and is that to be seen at the health bar?
 #   look     by itself, 16 turns at most, one launch: the icons and the frozen bodies. Lune's Ice Lance gives a Portier frost; on her second turn the test freezes it, Gustave and Lune
 #            herself. They stand still, and what the game has of ice is shown on them, 4 seconds each with a number on the screen (ice_show in the log). Last, the game's own Freeze.
+#   ice      by itself, 14 turns at most, one launch: the looks that Dan chose. Frost from Ice Lance, then the Portier and Gustave frozen, then out of the ice again.
 #   host     by itself, 32 turns at most: the game hosts, fakepeer.exe plays Lune and Sciel and records what the host sends. Two Lanceliers: Lune freezes the first one with Ice Lance,
 #            later it is frozen again and Immolation thaws it. The second one is frozen by the test, comes out by itself and is brittle. Maelle's Spark thaws Sciel, Gustave misses a turn.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must have the same frost at every moment.
@@ -144,6 +145,12 @@ function New-Scenario($stage) {
         $sc.done = @{ Lune = 5 }; $sc.max_turns = 16; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3", "-e33icelooks=$(Join-Path $dir "looks.txt")")
         return $sc
     }
+    if ($stage -eq "ice") {
+        $sc.encounter = "SM_Portier*1"; $sc.action_delay_s = 5; $sc.actions = @((Skill "Lune" "IceGust")) * 3
+        $sc.prep = @{ Lune = @(@{}, @{ freeze = @("E0", "H2") }) }
+        $sc.done = @{ Lune = 3 }; $sc.max_turns = 14; $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platescard=3")
+        return $sc
+    }
     $sc.learn = @((Asset "Frey" "PerfectBreak"), (Asset "Lune" "EarthSpike"), (Asset "Maelle" "FleuretFury")); $sc.actions = $acts
     # H2 Gustave, H3 Sciel. "freeze": the test gives just the frost that freezes them.
     # Two Lanceliers: Lune freezes the first one, the test the second one. So everything fits into 32 turns.
@@ -208,11 +215,21 @@ function Show-First($ev) {
     Say ($gain.Count) "Ice Lance gives frost: $($gain.Count) times"
     Say ($seen.Count) "frost shown at the health bar: $($seen.Count) times"
 }
+# The looks that were chosen: wisps while there is frost, ice while frozen, and the own body back afterwards.
+function Show-Ice($ev) {
+    $look = @(& $ev '"ev":"frozen_look"'); $dress = @(& $ev '"ev":"frozen_dress"')
+    $frost = @($look | Where-Object { $_.data.on -and -not $_.data.frozen }); $ice = @($look | Where-Object { $_.data.on -and $_.data.frozen }); $off = @($look | Where-Object { -not $_.data.on })
+    Say ($frost.Count) "effect while there is frost: $($frost.Count) ($(@($frost | ForEach-Object { "turn $($_.turn) $($_.data.who)" }) -join '; '))"
+    Say ($ice.Count -ge 2 -and -not @($ice | Where-Object { -not $_.data.still }).Count) "in the ice: $($ice.Count) ($(@($ice | ForEach-Object { $_.data.who }) -join '; '))"
+    Say ($off.Count) "own body back: $($off.Count)"
+    Say ($dress.Count -and -not @($dress | Where-Object { $_.data.bad }).Count) "looks put on: $($dress.Count) $(@($dress | Where-Object { $_.data.bad } | ForEach-Object { $_.data.bad }) -join ' ')"
+    foreach ($h in @(& $ev '"ev":"frame_hitch"' | Where-Object { $_.data.steps.frozen_look -gt 15 })) { Write-Host "      stutter of $($h.data.dt_ms) ms, $($h.data.steps.frozen_look) of them by the look" }
+}
 # The look: icons, portrait, bodies, and which surface was shown when (the pictures are named after the PC's clock).
 function Show-Look($ev) {
     $mark = @(& $ev '"ev":"frost_ui"'); Say ($mark.Count -and -not @($mark | Where-Object { -not $_.data.icon }).Count) "icons at the health bar: $($mark.Count) ($(@($mark | Select-Object -First 5 | ForEach-Object { $_.data.text }) -join ', '))"
     $head = @(& $ev '"ev":"frost_portrait"'); Say ($head.Count) "icons at a portrait: $($head.Count) ($(@($head | Select-Object -First 3 | ForEach-Object { $_.data.text }) -join ', '))"
-    $on = @(& $ev '"ev":"frozen_look"' | Where-Object { $_.data.on }); Say ($on.Count -ge 2 -and -not @($on | Where-Object { -not $_.data.still }).Count) "frozen bodies: $($on.Count) ($(@($on | ForEach-Object { "$($_.data.who), $($_.data.meshes) parts" }) -join '; '))"
+    $on = @(& $ev '"ev":"frozen_look"' | Where-Object { $_.data.on -and $_.data.frozen }); Say ($on.Count -ge 2 -and -not @($on | Where-Object { -not $_.data.still }).Count) "frozen bodies: $($on.Count) ($(@($on | ForEach-Object { "$($_.data.who), $($_.data.meshes) parts" }) -join '; '))"
     $still = @(& $ev '"ev":"frozen_still"'); Say (@($still | Where-Object { $_.data.still }).Count) "stood still: $(@($still | Where-Object { $_.data.still }).Count) times, moved for a hit or a parry: $(@($still | Where-Object { -not $_.data.still }).Count) times"
     $shown = @(& $ev '"ev":"ice_show"' | Where-Object { -not $_.data.over }); $seen = @($shown | Where-Object { $_.data.bodies }); Say ($seen.Count) "icy looks shown: $($seen.Count) of $($shown.Count)"
     Say (@(& $ev '"ev":"ice_show"' | Where-Object { $_.data.over }).Count) "the whole list was gone through"
@@ -268,7 +285,7 @@ try {
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
-            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } elseif ($stage -in "first", "look") { 2 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
+            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } elseif ($stage -in "first", "look") { 2 } elseif ($stage -eq "ice") { 1 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
         Start-Sleep $SettleSec
@@ -284,6 +301,7 @@ try {
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
         if ($stage -eq "first") { Show-First $ev; continue }
         if ($stage -eq "look") { Show-Look $ev; continue }
+        if ($stage -eq "ice") { Show-Ice $ev; continue }
         Show-Frost $ev $stage
         if ($stage -eq "play") { continue }
         $fight[$stage] = @{}

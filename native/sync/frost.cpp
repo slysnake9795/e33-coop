@@ -326,13 +326,6 @@ std::vector<Mark> marks(bool heroes)
     return out;
 }
 
-std::vector<UObject*> frozen()
-{
-    std::vector<UObject*> out;
-    for (const bool heroes : {false, true}) for (const Mark& m : marks(heroes)) if (m.frozen) out.push_back(m.enemy);
-    return out;
-}
-
 void tick()
 {
     static double next = 0;

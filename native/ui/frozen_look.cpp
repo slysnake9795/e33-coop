@@ -1,8 +1,8 @@
 // Standing still: the character's animations run at speed 0 (GlobalAnimRateScale), except while a single animation (a montage: being hit, parrying, dying) plays, so that the
 // fight never waits for one that doesn't end.
 // The ice: only what the game itself has, changed where that works (Dan, 2026-12-31): a second, see-through surface over the body (SetOverlayMaterial), another surface in place of its
-// own, its own ones in blue, effects at it, pieces of ice around its feet. Which of them is found out with -e33icelooks=<file> (frost-test.ps1 "look"), a list of looks that are shown one
-// after the other. Until one is chosen (kLook) a frozen character only stands still.
+// own, its own ones in blue, effects at it, pieces of ice around its feet. Dan picked them (kFrozen, kFrost) with -e33icelooks=<file> (frost-test.ps1 "look"), a list of looks that are shown one
+// after the other.
 #include "frozen_look.hpp"
 
 #include <algorithm>
@@ -37,8 +37,9 @@ using namespace RC::Unreal;
 
 namespace {
 
-// The look of a frozen one, in the same words as a line of the trial's list (see parse). Empty: none chosen yet, it only stands still.
-constexpr const char* kLook = "";
+// The looks, in the same words as a line of the trial's list (see parse). Empty: none chosen yet.
+constexpr const char* kFrozen = "skin|/Game/FX/FX_Leo/Materials/MI_Ice_Eveque_Alpha.MI_Ice_Eveque_Alpha";   // Dan's pick from the trial (2026-12-31)
+constexpr const char* kFrost = "effect|/Game/FX/FX_Leo/FX/ElementalFX/Ice/FX_PermeateIce.FX_PermeateIce||||0.6";   // while there is frost but no ice yet: cold wisps, slower than the game has them ("it went a little fast")
 constexpr double kEach = 4, kWait = 3;     // the trial: seconds per look, and before the first
 
 // One thing of a look.
@@ -52,9 +53,9 @@ struct Part {
 struct Look { std::string words; std::vector<Part> parts; };
 
 struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; double rate = 1; bool skeletal = false, hair = false; std::vector<UObject*> skins; };   // skins: its own, while others are on
-struct Body { std::vector<Mesh> meshes; std::vector<UObject*> made, effects; UObject* keeper = nullptr; bool still = false; };
+struct Body { std::vector<Mesh> meshes; std::vector<UObject*> made, effects; UObject* keeper = nullptr; bool still = false, frozen = false; };
 std::map<UObject*, Body> g_bodies;
-double g_now = 0, g_next = 0;
+double g_now = 0, g_next = 0, g_again = 0;
 
 struct Trial { bool read = false, done = false, again = false; double since = -1, shown = 0; int at = -1; std::vector<Look> looks; std::vector<UObject*> kept; };
 Trial g_trial;
@@ -320,15 +321,15 @@ std::string dress(UObject* who, Body& b, const Look& look)
     return bad;
 }
 
-const std::vector<Look>& chosen()
+const std::vector<Look>& chosen(bool frozen)
 {
-    static const std::vector<Look> looks = [] { std::istringstream s(kLook); return parse(s); }();
-    return looks;
+    static const std::vector<Look> both[2] = {[] { std::istringstream s(kFrost); return parse(s); }(), [] { std::istringstream s(kFrozen); return parse(s); }()};
+    return both[frozen];
 }
 
-void freeze(UObject* who)
+void look_at(UObject* who, Body& b)
 {
-    Body& b = g_bodies[who];
+    b.meshes.clear();
     ue::Call find(who, L"K2_GetComponentsByClass");
     if (find) { find.set_object(L"ComponentClass", ue::find_object(L"/Script/Engine.MeshComponent")); find.invoke(); }
     if (find) for (UObject* m : find.out_object_array(L"ReturnValue")) {
@@ -337,9 +338,6 @@ void freeze(UObject* who)
         if (!moves && !hair && !ue::is_a(m, L"StaticMeshComponent")) continue;   // a panel on a character counts as a mesh as well
         b.meshes.push_back({m, ue::get_object(m, L"OverlayMaterial"), ue::get_double(m, L"GlobalAnimRateScale", 1), moves, hair, {}});
     }
-    if (!chosen().empty()) dress(who, b, chosen().front());
-    log().write("frozen_look", JsonObj().add("who", game::char_class(who)).add("on", true).add("meshes", static_cast<int64_t>(b.meshes.size())).add("dressed", !chosen().empty())
-                                        .add("still", std::any_of(b.meshes.begin(), b.meshes.end(), [](const Mesh& m) { return m.skeletal && ue::prop(m.mesh, L"GlobalAnimRateScale"); })));
 }
 
 void pace(const Body& b, bool still)
@@ -358,10 +356,24 @@ bool in_one_animation(const Body& b)
     return false;
 }
 
-void thaw(UObject* who, Body& b)
+// From no effect to frost, from frost to ice, back out of it.
+void change(UObject* who, Body& b, bool frozen)
+{
+    if (b.still) pace(b, false);
+    b.still = false;
+    undress(b);
+    b.frozen = frozen;
+    look_at(who, b);   // anew: a weapon may have come or gone since the frost
+    const auto& looks = chosen(frozen);
+    if (!looks.empty()) dress(who, b, looks.front());
+    log().write("frozen_look", JsonObj().add("who", game::char_class(who)).add("on", true).add("frozen", frozen).add("meshes", static_cast<int64_t>(b.meshes.size())).add("dressed", !looks.empty())
+                                        .add("still", frozen && std::any_of(b.meshes.begin(), b.meshes.end(), [](const Mesh& m) { return m.skeletal && ue::prop(m.mesh, L"GlobalAnimRateScale"); })));
+}
+
+void over(UObject* who, Body& b)
 {
     if (!ue::is_object(who)) return;   // the fight is over, and its characters are gone
-    pace(b, false);
+    if (b.still) pace(b, false);
     undress(b);
     log().write("frozen_look", JsonObj().add("who", game::char_class(who)).add("on", false));
 }
@@ -413,9 +425,9 @@ void label(const std::string& s)
 void tick_trial()
 {
     Trial& t = g_trial;
-    if (t.done || g_bodies.empty()) return;
+    if (t.done || std::none_of(g_bodies.begin(), g_bodies.end(), [](const auto& x) { return x.second.frozen; })) return;
     if (t.since < 0) t.since = g_now;
-    for (const auto& [who, b] : g_bodies) if (std::find(t.kept.begin(), t.kept.end(), who) == t.kept.end()) t.kept.push_back(who);
+    for (const auto& [who, b] : g_bodies) if (b.frozen && std::find(t.kept.begin(), t.kept.end(), who) == t.kept.end()) t.kept.push_back(who);
     if (g_now - t.since < kWait) return;
     if (!t.read) {
         t.read = true;
@@ -440,6 +452,7 @@ void tick_trial()
     int good = 0;
     for (auto& [who, b] : g_bodies) {
         if (!ue::is_object(who)) continue;
+        if (!b.frozen) continue;
         const std::string x = over ? (undress(b), std::string()) : dress(who, b, look);
         if (x.empty() || look.parts.size() > 1) ++good;
         if (!x.empty()) bad = x;
@@ -465,19 +478,34 @@ void tick(double dt)
     g_next = g_now + 0.05;
     static const bool on = cmdline::arg(L"e33frozenlook") != L"0", trial = trial_on();
     if (!on) return;
-    std::vector<UObject*> now;
-    if (game::in_battle()) now = frost::frozen();
-    if (now.empty() && g_bodies.empty()) return;
     const bool fight = game::in_battle();
+    std::map<UObject*, bool> now;   // frozen, or only frost
+    if (fight) for (const bool heroes : {false, true}) for (const frost::Mark& m : frost::marks(heroes)) if (m.frozen || (m.frost && !chosen(false).empty())) now[m.enemy] = m.frozen > 0;
+    if (now.empty() && g_bodies.empty()) return;
     for (auto it = g_bodies.begin(); it != g_bodies.end();) {
         const bool kept = fight && ue::is_object(it->first) && std::find(g_trial.kept.begin(), g_trial.kept.end(), it->first) != g_trial.kept.end();
-        if (kept || std::find(now.begin(), now.end(), it->first) != now.end()) { ++it; continue; }
-        thaw(it->first, it->second);
+        if (kept) now[it->first] = true;
+        if (now.count(it->first)) { ++it; continue; }
+        over(it->first, it->second);
         it = g_bodies.erase(it);
     }
-    for (UObject* who : now) if (!g_bodies.count(who)) freeze(who);
+    for (const auto& [who, ice] : now) {
+        const auto it = g_bodies.find(who);
+        if (it == g_bodies.end() || it->second.frozen != ice) change(who, g_bodies[who], ice);
+    }
+    // An effect that is over starts again, as long as the character has its look.
+    if (g_now >= g_again && !(trial && showing())) {
+        g_again = g_now + 1;
+        for (auto& [who, b] : g_bodies) for (UObject* e : b.effects) {
+            if (!ue::is_object(e)) continue;
+            ue::Call c(e, L"IsActive");
+            if (!c || !c.invoke() || c.out_bool(L"ReturnValue")) continue;
+            ue::Call start(e, L"Activate");
+            if (start) start.set_bool(L"bReset", true).invoke();
+        }
+    }
     for (auto& [who, b] : g_bodies) {
-        const bool still = !in_one_animation(b);
+        const bool still = b.frozen && !in_one_animation(b);
         if (still == b.still) continue;
         b.still = still;
         pace(b, still);
