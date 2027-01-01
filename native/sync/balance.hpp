@@ -18,6 +18,7 @@ bool skills_planned();   // changed skills in a fight, or outside one by this PC
 bool skills_on();
 bool bleed_planned();    // the same for bleed
 bool shock_planned();    // and for shock
+bool frost_planned();    // and for frost
 const Rules& planned();  // this fight's rules, outside one this PC's own
 const Rules& now();      // this fight's rules
 int fight_level();        // level of the enemies, 0: not known

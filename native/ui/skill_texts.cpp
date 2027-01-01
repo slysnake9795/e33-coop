@@ -15,6 +15,7 @@
 #include <Unreal/Property/FStrProperty.hpp>
 
 #include "../common/jsonlog.hpp"
+#include "../common/lune_texts.hpp"
 #include "../common/pictos.hpp"
 #include "../common/prof.hpp"
 #include "../common/skill_text.hpp"
@@ -78,6 +79,7 @@ constexpr Entry kSkills[] = {
     {"skill_sciel_rush", "DA_Skill_Sciel_SpeedUp"},
     {"skill_intervention", "DA_Skill_Sciel_Intervention"},
     {"skill_fortunes_fury", "DA_Skill_Sciel_FortunesFury"},
+    // Lune's texts stand in common/lune_texts.hpp, found by the asset.
     {"skill_immolation", "DA_Skill_Lune_Immolation"},
     {"skill_wildfire", "DA_Skill_Lune_Wildfire"},
     {"skill_rockslide", "DA_Skill_Lune_EarthSpike"},
@@ -89,6 +91,18 @@ constexpr Entry kSkills[] = {
     {"skill_thermal_transfer", "DA_Skill_Lune_ThermalTransfer"},
     {"skill_mayhem", "DA_Skill_Lune_Mayhem"},
     {"skill_earth_rising", "DA_Skill_Lune_EarthQuake"},
+    {"skill_crippling_tsunami", "DA_Skill_Lune_CripplingTsunami"},
+    {"skill_typhoon", "DA_Skill_Lune_Typhoon"},
+    {"skill_lightning_dance", "DA_Skill_Lune_LightningDance"},
+    {"skill_storm_caller", "DA_Skill_Lune_StormCaller"},
+    {"skill_crustal_crush", "DA_Skill_Lune_CrustalCrush"},
+    {"skill_tremor", "DA_Skill_Lune_Tremor"},
+    {"skill_terraquake", "DA_Skill_Lune_Terraquake"},
+    {"skill_fire_rage", "DA_Skill_Lune_FireRage"},
+    {"skill_hell", "DA_Skill_Lune_Hell"},
+    {"skill_elemental_trick", "DA_Skill_Lune_ElementalTrick"},
+    {"skill_elemental_genesis", "DA_Skill_Lune_ElementalGenesis"},
+    {"skill_sky_break", "DA_Skill_Lune_SkyBreak"},
 };
 constexpr const wchar_t* kFields[] = {L"Description", L"ShortDescription"};
 
@@ -162,17 +176,15 @@ bool put(const std::string& name, uint8_t* at, size_t n, bool on, Ours ours)
 
 std::string coop_ours(const Entry& e, std::string game)
 {
-    // Mayhem's five effects and all of the game's own text don't fit the box in a fight, which shows the long text (build 72 pictures): ours says both, in six lines.
     const std::string key = e.key;
     std::string line = ui::text(key + "_line");
-    if (balance::shock_planned() && key == "skill_mayhem") skill_text::replace(line, ui::text("skill_mayhem_shock_from"), ui::text("skill_mayhem_shock_to"));
     // Four skills reach more heroes than the game's text says. In From Fire's and Sciel's Rush that is all there is to say.
     const bool other = (key == "skill_powerful" || key == "skill_from_fire" || key == "skill_guard_up" || key == "skill_sciel_rush") && skill_text::replace(game, ui::text(key + "_from"), ui::text(key + "_to"));
     if (key == "skill_overcharge" && balance::shock_planned()) {   // one line more, so two short ones of the game's become one
         skill_text::replace(game, ui::text("skill_overcharge_from"), ui::text("skill_overcharge_to"));
         line += "\n" + ui::text("skill_overcharge_shock", {std::to_string(static_cast<int>(balance::planned().shock_numbers.long_turns))});
     }
-    return other && (key == "skill_from_fire" || key == "skill_sciel_rush") ? game : key == "skill_mayhem" ? line : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
+    return other && (key == "skill_from_fire" || key == "skill_sciel_rush") ? game : skill_text::with_effect(game, ui::text(key + "_word"), ui::text(key + "_join"), line);
 }
 
 // How this skill leaves bleed or uses it up in Twilight, in percent of the usual stacks. 0: not at all
@@ -181,13 +193,11 @@ bool only_bleed(const Entry& e) { return std::string_view(e.key).starts_with("bl
 
 std::string skill_ours(const Entry& e, std::string game)
 {
+    const auto& rules = balance::planned();
+    auto whole = [](double v) { return static_cast<int>(std::lround(v)); };
+    if (std::string lune = lune_texts::of(e.asset, lang() == Lang::Fr, {balance::frost_planned(), balance::shock_planned(), whole(rules.frost_numbers.fire), whole(rules.frost_numbers.brittle),
+                                                                     whole(rules.shock_numbers.long_turns), rules.break_plates}); !lune.empty()) return lune;
     if (balance::skills_planned() && !only_bleed(e)) game = coop_ours(e, std::move(game));
-    const std::string_view key = e.key;
-    if (balance::shock_planned() && balance::skills_planned() && (key == "skill_thunderfall" || key == "skill_electrify")) {
-        if (key == "skill_electrify") skill_text::replace(game, ui::text("skill_electrify_from"), ui::text("skill_electrify_to"));   // or the new line falls out of the box
-        while (!game.empty() && (game.back() == '\n' || game.back() == '\r' || game.back() == ' ')) game.pop_back();
-        game += "\n" + ui::text("skill_conductive", {std::to_string(static_cast<int>(balance::planned().shock_numbers.long_turns))});
-    }
     const double w = bleed_weight(e);
     if (w <= 0) return game;
     const auto& n = balance::planned().bleed_numbers;
@@ -279,7 +289,7 @@ void tick(double dt)
 {
     static double now = 0, next = 0;
     static UObject* level = nullptr;
-    static bool was_on = false, was_bleed = false, was_shock = false, was_menu = false, was_battle = false;
+    static bool was_on = false, was_bleed = false, was_shock = false, was_frost = false, was_menu = false, was_battle = false;
     static const char* due = nullptr;   // why a look is needed
     now += dt;
     if (now < next) return;
@@ -290,13 +300,13 @@ void tick(double dt)
     // with a look twice a second, no text ever had to be put back after fights, trips to the camp or a save loaded again. A look at each of these moments
     // finds the skills of a new hero, and those the game loads anew after all ("again" and "moved" in the log line).
     const bool on = balance::skills_planned();   // also before the game is open for co-op (Dan's choice, 2026-12-29)
-    const bool bleeds = balance::bleed_planned(), shocks = balance::shock_planned();
+    const bool bleeds = balance::bleed_planned(), shocks = balance::shock_planned(), frosts = balance::frost_planned();
     const bool menu = game::pause_menu_visible(), battle = game::in_battle();
     if (controller != level) due = "level";
-    else if (on != was_on || bleeds != was_bleed || shocks != was_shock) due = "switch";
+    else if (on != was_on || bleeds != was_bleed || shocks != was_shock || frosts != was_frost) due = "switch";
     else if (battle != was_battle) due = "fight";
     else if (menu != was_menu) due = "menu";
-    level = controller; was_on = on; was_bleed = bleeds; was_shock = shocks; was_menu = menu; was_battle = battle;
+    level = controller; was_on = on; was_bleed = bleeds; was_shock = shocks; was_frost = frosts; was_menu = menu; was_battle = battle;
     if (!due || (!on && !bleeds && g_slots.empty())) { due = nullptr; return; }
     if (!prof::claim_heavy("skill_texts")) { next = now; return; }
     const auto t0 = std::chrono::steady_clock::now();

@@ -287,6 +287,7 @@ const Rules& planned() { return game::in_battle() ? g_now : g_mine; }
 int fight_level() { return g_level; }
 bool skills_on() { return g_now.on && g_now.skills; }
 bool shock_planned() { return planned().on && planned().shock_on; }
+bool frost_planned() { return planned().on && planned().frost_on; }
 bool bleed_planned() { return planned().on && planned().bleed_on; }
 bool skills_planned() { return game::in_battle() ? skills_on() : g_mine.on && g_mine.skills; }
 

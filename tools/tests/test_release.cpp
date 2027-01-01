@@ -10,6 +10,7 @@
 #include "../../native/common/hero_skills.hpp"
 #include "../../native/common/pictos.hpp"
 #include "../../native/common/plates_card.hpp"
+#include "../../native/common/lune_texts.hpp"
 #include "../../native/common/skill_text.hpp"
 #include "../../native/common/skills.hpp"
 #include "../../native/common/shock.hpp"
@@ -370,6 +371,24 @@ static void test_settings()
     CHECK(normalize_setting("turn_timer_s", "99999").empty());
 }
 
+static void test_lune_texts()
+{
+    using namespace e33::lune_texts;
+    auto count = [](const std::string& t, std::string_view what) { int n = 0; for (size_t at = t.find(what); at != std::string::npos; at = t.find(what, at + 1)) ++n; return n; };
+    for (const Text& t : kTexts)
+        for (bool french : {false, true})
+            for (int i = 0; i < 8; ++i) {
+                const std::string now = of(t.asset, french, {(i & 1) != 0, (i & 2) != 0, 50, 25, 3, i & 4 ? 1 : 0});
+                CHECK(!now.empty() && now.find_first_of("|?{}") == std::string::npos && now.find("\n\n") == std::string::npos && now.back() != '\n' && count(now, "\n") <= 5);
+                CHECK(count(now, "<keyword id=") == count(now, "</>") && count(now, "<") == count(now, "<keyword id=") + count(now, "<img id=") + count(now, "</>"));
+            }
+    const std::string cold = of("DA_Skill_Lune_IceGust", false, {}), plain = of("DA_Skill_Lune_IceGust", false, {false});
+    CHECK(cold.find("Frost") != std::string::npos && plain.find("Frost") == std::string::npos && plain.find("Taunts") != std::string::npos);
+    const std::string shock = of("DA_Skill_Lune_Electrify", false, {true, true, 50, 25, 4}), none = of("DA_Skill_Lune_Electrify", false, {true, false});
+    CHECK(shock.find("lasts 4 turns") != std::string::npos && none.find("Shock") == std::string::npos && none.find("trigger an additional hit.") != std::string::npos);
+    CHECK(of("DA_Skill_Lune_Revitalization", false, {}).empty() && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
+}
+
 static void test_hero_skills()
 {
     {   // a co-op effect goes into the game's own sentence, icon tag and all
@@ -496,6 +515,7 @@ int main()
     test_pictos();
     test_versions();
     test_balance();
+    test_lune_texts();
     test_hero_skills();
     test_hosts();
     test_sums();
