@@ -21,6 +21,9 @@ function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $
 Add "balance_rules" 0 '{"rules":"boss 25 15 15;bleed on;bleed 10 3 12;harvest 5 30 4 8 30;end_slice 200;twilight_plates 50;extra x y","unreadable":""}'
 foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A"}' }
 Add "hs_break_gift" 1 ('{"hero":"Sciel","want":"' + $(if ($spoil) { "Moon" } else { "Sun" }) + '","sun":1,"moon":0,"ok":true}')
+Add "hs_card_owed" 6 '{"owed":1}'
+Add "hs_break_gift" 7 '{"hero":"Sciel","want":"Moon","sun":0,"moon":1,"ok":true}'
+Add "hs_twilight" 9 '{"on":true,"bonus":0.75,"cards":3}'
 Add "hs_twilight" 3 '{"on":true,"bonus":1,"cards":4}'
 Add "armor_hit" 3 ('{"enemy":true,"by":"Sciel","plates":2,"broken":false,"pierced":false,"half":true,"mult":1,"times":' + $(if ($spoil) { "0.81" } else { "0.905" }) + '}')
 Add "armor_hit" 3 '{"enemy":true,"by":"Lune","plates":2,"broken":false,"pierced":false,"half":false,"mult":1,"times":0.81}'

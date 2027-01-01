@@ -189,6 +189,7 @@ constexpr Entry kTexts[] = {
     {"omen_moon", "Lune : les compétences des alliés consomment Présage pour plus de dégâts", "Moon: allies' skill hits consume Foretell for more damage"},
     {"twilight_start", "Crépuscule : +{0} % de dégâts pour tous les héros", "Twilight: +{0}% damage for all heroes"},
     {"twilight_bleed", "Sciel : {0} saignements par attaque, les plaques comptent à moitié", "Sciel: {0} bleed stacks per slash, plates count half"},
+    {"card_owed", "Sciel : la carte arrive après sa prochaine compétence", "Sciel: the card comes after Sciel's next skill"},
     {"twilight_no_card", "Sciel est au Crépuscule : pas de nouvelle carte", "Sciel is in Twilight: no new card"},
     {"skill_bleeds", "Crépuscule : 1 Saignement ({0} %) par carte.", "Twilight: 1 Bleed ({0}%) per card."},
     {"skill_bleeds_less", "Crépuscule : 1 Saignement ({0} %) pour {1} cartes.", "Twilight: 1 Bleed ({0}%) per {1} cards."},

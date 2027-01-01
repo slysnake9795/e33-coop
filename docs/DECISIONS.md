@@ -960,14 +960,18 @@ Marking Card, Searing Bond, Card Weaver, Dark Absorption, Doom, Final Path. None
 the damage that was left. Both at the end of Sciel's turn. The numbers are a starting point that Dan hasn't confirmed.
 **Plates**: against Sciel's own hits in Twilight only half of them count, for the block and for the limit per attack (which can so go a little above the one for a single plate). Not for the other heroes.
 **The card** from Overcharge and Shatter: the kind Sciel holds more of; as many of each, or none: Sun. In Twilight none, since the game seemed not to count cards given then (logs of 2026-12-30).
+From the end of Twilight to Sciel's next skill the card waits (`hs_card_owed`): added there, it left the game's card counter stuck, so that Sciel's skills gave no more cards and Twilight never came again
+(gift on turn 35, build 95; cards from the test on turn 18, build 184; seen both times until the log ended). Every build before this one has that fault, with the matching card as with the earlier missing one.
 **How** (`common/bleed.hpp`, `sync/bleed.cpp`): own counters like frost. Burn keeps every application as its own status; bleed does the same with its own list, because the game has no status of its own for it.
 The damage goes through the game's `ReceiveDamage` with multiplier 0 and a fixed number, as Burn's does, at the end of the enemy's turn, before the game looks who has died. Numbers in balance.txt (`bleed`, `bleeds`, `harvest`, `end_slice`, `twilight_plates`, `bleed off`).
 **Shown**: `BLEED 4` in front of the enemy's health bar (`plates_ui.cpp`), below the frost mark when there are both.
 **Twilight's length** (logs of 2026-12-30): two of Sciel's own turns, so a slash and then Harvest fit. In build 177 it was gone after the first one: Twilight Slash was Sciel's first skill of the fight there, with cards given by the test, which doesn't happen in real play. Most likely the game's first card list of a fight (all zeros) ended it.
 What counts for bleed is the Twilight that the skill began in.
 **Seen** (build 177, one PC, host's side, Portier): Twilight Slash took 195, left 4 stacks of 6.5 a turn, `BLEED 4` stood at the health bar, the enemy lost 26 at the end of each of its three turns, half plates counted. The number that the game
-showed in the air was wrong, 129: 26 and Sciel's attack of 103, most likely since `BypassModifiers` also skips the multiplier 0. The bleed now sets the attack to 0 and leaves `BypassModifiers` out; if the game still makes another number of it, the next bleed puts it back (`bleed_changed`). Once a test shows which one is right, the other goes.
-**Open**: that number, Harvest, End Slice, the second player's side, and no icon at the health bar yet.
+showed in the air was wrong, 129: 26 and Sciel's attack of 103, most likely since `BypassModifiers` also skips the multiplier 0. 
+Build 184 (both sides, 23 turns alike, no correction): Overcharge's card, Harvest (6 stacks: 30% healed, Maelle raised), Twilight over two turns. Without `BypassModifiers` and with both multipliers at 0 the game made 0 of
+the whole bleed, and the enemy lost nothing. Now the health is set to the bleed itself in `ReduceHP`, whatever the game makes of it, and the number in the air is tried in three ways, one after the other (`bleed_changed`); once a test shows the right one, the others go.
+**Open**: that number, End Slice, the waiting card, and no icon at the health bar yet.
 
 ## D57 — Talks that go into a fight: one player turns the pages (2026-12-31, Dan: "there are plenty of fights that start from talking")
 
