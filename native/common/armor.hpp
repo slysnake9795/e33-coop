@@ -97,7 +97,7 @@ inline Breaks breaks(const Breakers& all, const std::string& what)
 // SM_First_Portier is left out: the game's teaching fight, whose yellow bar needs ten times its health, so nobody can ever break it. The same fight with the game's tutorials off is
 // SM_First_Portier_NoTuto, an ordinary Portier. SM_Portier is also the Portier of some later areas.
 // The other story bosses of Act 1 (Dan, 2027-01-01: "all of act one story bosses"): the Curator at the Manor, Goblu, the Ultimate Sakapatate, Francois, the Lampmaster.
-// None on purpose: Maelle's duel in Lumiere (a Break bar of ten times her health), the tournament's duels (most heroes have nothing that takes a plate off) and Renoir on the cliffs (can't be won).
+// None on purpose: Maelle's duel in Lumiere (a Break bar of ten times her health), the lesson in Sciel's skills after the tournament (GV_GestralScielTuto) and Renoir on the cliffs (can't be won).
 inline std::map<std::string, int> default_plates()
 {
     return {{"SM_Portier", 2}, {"SM_First_Portier_NoTuto", 2}, {"SM_Boss_Eveque", 3},
@@ -109,7 +109,9 @@ inline std::map<std::string, int> default_plates()
             // Other optional bosses. _Quest: the same enemy in a Gestral's or Nevron's quest.
             {"GO_Bourgeon", 3}, {"GO_Bourgeon_Quest", 3}, {"AS_PotatoBag_Boss_Quest", 3}, {"SC_Hexga", 2}, {"YF_Boss_Scavenger", 3}, {"YF_Glaise_Boss", 4},
             // Merchants: two heroes fight them, maybe two who can't Break yet. One plate then only means five attacks at least. The last two come when everyone can have such a skill.
-            {"merchant", 1}, {"Merchant_SeaCliff", 2}, {"Merchant_YellowForest", 2}};
+            {"merchant", 1}, {"Merchant_SeaCliff", 2}, {"Merchant_YellowForest", 2},
+            // The tournament in Gestral Village and the hidden arena (the same four there): also two heroes with the mod (duel.hpp).
+            {"QUEST_BertrandBigHands", 1}, {"QUEST_DominiqueGiantFeet", 1}, {"QUEST_MatthieuTheColossus", 1}, {"QUEST_JulienTinyHead", 1}, {"GV_Sciel_Arena", 1}};
 }
 
 // The story has the same enemy under other names: the boss of Spring Meadows is SM_Boss_Eveque_ShieldTutorial while the game's tutorials are on (Dan's fight of 2027-01-01 had no plates),
