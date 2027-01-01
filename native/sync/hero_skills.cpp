@@ -29,7 +29,7 @@
 //  - Ice Lance, when it spends an Earth or Light Stain: enemies that attack one hero attack the other player's, until Lune's next turn;
 //  - Healing Light, when it spends two Earth or Light Stains: the healed ally gets the game's own Regen for three turns;
 //  - Thunderfall and Electrify, when they spend a Fire or Light Stain: every critical hit gives all heroes 1 AP; with a Lightning (or one more Light) Stain from
-//    before, that one is spent too, at the end of the turn, and their shock is conductive (shock.cpp);
+//    before, that one is spent too, at the end of the turn, and their shock is conductive (shock.cpp). Without shock to extend it stays;
 //  - Earth Rising, when it spends a Lightning or Light Stain: a random ally gets the game's own Shell;
 //  - Thermal Transfer, when it spends two Earth or Light Stains: the target's Burn stacks double.
 //  - Mayhem with four Fire Stains: very high damage, always Fire, and 100 Burn; with four Ice Stains: every enemy is Stunned and Lune plays again; with four
@@ -1329,6 +1329,7 @@ void spend_second_stain(UObject* hero)
 {
     if (!g.second_stain) return;
     const int want = std::exchange(g.second_stain, 0);
+    if (!shock::cast_shocked()) { log().write("hs_stain_kept", JsonObj().add("want", want), turn()); return; }   // no critical hit, or the shock is used up already
     UObject* c = component(hero, "StainHolder");
     auto* ap = c ? CastField<FArrayProperty>(ue::prop(c, STR("StainQueue"))) : nullptr;
     if (!ap || ap->GetInner()->GetSize() != 1) return;
