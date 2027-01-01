@@ -190,11 +190,27 @@ struct Part { UObject* w = nullptr; UObject* canvas = nullptr; };   // canvas: t
 // All parts of a widget, those of the widgets inside it too.
 void parts(UObject* w, UObject* canvas, std::vector<Part>& out, int depth = 0)
 {
-    if (!w || depth > 24 || out.size() >= 400) return;
+    if (!ue::is_object(w) || depth > 24 || out.size() >= 400) return;
     out.push_back({w, canvas});
-    if (UObject* tree = ue::get_object(w, L"WidgetTree")) { parts(ue::get_object(tree, L"RootWidget"), canvas, out, depth + 1); return; }
+    if (ue::is_a(w, L"UserWidget")) {
+        UObject* tree = ue::get_object(w, L"WidgetTree");
+        if (ue::is_object(tree)) parts(ue::get_object(tree, L"RootWidget"), canvas, out, depth + 1);
+        return;
+    }
+    if (!ue::is_a(w, L"PanelWidget")) return;   // only these hold others, in "Slots"
     if (game::char_class(w) == "CanvasPanel") canvas = w;
-    for (UObject* slot : ue::get_object_array(w, L"Slots")) parts(ue::get_object(slot, L"Content"), canvas, out, depth + 1);
+    for (UObject* slot : ue::get_object_array(w, L"Slots")) if (ue::is_object(slot)) parts(ue::get_object(slot, L"Content"), canvas, out, depth + 1);
+}
+
+// Whether a field is made for a widget of its own kind: its type is UserWidget or comes from it. Other fields aren't even read: by the crash file one of them held something that is
+// no object, and following it crashed the game at the start of a fight with a Portier (build 167, 2026-12-31).
+bool widget_field(FProperty* p)
+{
+    auto* op = CastField<FObjectProperty>(p);
+    if (!op) return false;
+    UStruct* s = op->GetPropertyClass();
+    for (; s; s = s->GetSuperStruct()) if (s->GetName() == STR("UserWidget")) return true;
+    return false;
 }
 
 // The widgets that an enemy, its stats or one of its components points at. Small and only until the bar is found, never a search through all objects.
@@ -206,12 +222,17 @@ std::vector<Source> widgets_of(UObject* enemy, UObject* screen)
     holders.push_back(game::stats(enemy));
     holders.push_back(enemy);
     for (UObject* h : holders) {
-        if (!h) continue;
+        if (!ue::is_object(h)) continue;
         for (FProperty* p : TFieldRange<FProperty>(h->GetClassPrivate(), EFieldIterationFlags::IncludeSuper | EFieldIterationFlags::IncludeDeprecated)) {
-            if (!CastField<FObjectProperty>(p)) continue;
+            if (!widget_field(p)) continue;
             const std::wstring name = p->GetName();
             UObject* w = ue::get_object(h, name.c_str());
-            if (!w || w == screen || !ue::prop(w, L"WidgetTree")) continue;
+            if (!w || w == screen) continue;
+            if (!ue::is_object(w)) {
+                static int told = 0;
+                if (told++ < 5) log().write("plates_no_object", JsonObj().add("holder", game::char_class(h)).add("field", ue::to_utf8(name)));
+                continue;
+            }
             const std::string cls = game::char_class(w);
             if (has(cls, "TurnOrder") || has(cls, "BattleScreen") || std::any_of(out.begin(), out.end(), [&](const Source& s) { return s.widget == w; })) continue;
             out.push_back({h, name, w});
@@ -279,7 +300,7 @@ bool place_of(const armor::Plated& v, UObject* screen, UObject* canvas, const Ve
     host = canvas;
     if (v.boss) { at = {size.x / 2 + kBarEnd + kGap, kBarY}; unit = 1; return true; }
     unit = kSmall;
-    if (b.bar && ue::get_object(b.holder, b.field.c_str()) != b.root) b = {};
+    if (b.bar && (!ue::is_object(b.holder) || ue::get_object(b.holder, b.field.c_str()) != b.root)) b = {};
     if (!b.bar && g_now >= b.next) find_bar(v.spot, v.enemy, screen, canvas, b);
     Vec bar, wide;
     if (b.bar) {

@@ -50,6 +50,8 @@ double get_double(UObject* o, const wchar_t* name, double def = 0);
 int64_t get_int(UObject* o, const wchar_t* name, int64_t def = 0);   // int32/int64/byte/enum
 bool get_bool(UObject* o, const wchar_t* name, bool def = false);
 UObject* get_object(UObject* o, const wchar_t* name);
+// Whether this address really holds an object of the game: for a value from a field that nobody has looked at before. Never crashes.
+bool is_object(const void* p);
 std::vector<UObject*> get_object_array(UObject* o, const wchar_t* name);
 std::string get_name_string(UObject* o, const wchar_t* name);       // FName -> UTF-8
 bool set_bool(UObject* o, const wchar_t* name, bool v);
