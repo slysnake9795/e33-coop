@@ -29,6 +29,23 @@ using namespace RC::Unreal;
 
 namespace e33::testrunner::hero_walk {
 
+bool walkable(const double around[3], double out[3], double height)
+{
+    UObject* nav = ue::find_object(STR("/Script/NavigationSystem.Default__NavigationSystemV1"));
+    ue::Call c(nav, STR("K2_ProjectPointToNavigation"));
+    auto* at = c ? static_cast<double*>(c.param_ptr(STR("Point"))) : nullptr;
+    auto* ext = c ? static_cast<double*>(c.param_ptr(STR("QueryExtent"))) : nullptr;
+    if (!at || !ext) return false;
+    std::copy(around, around + 3, at);
+    ext[0] = ext[1] = 60; ext[2] = height;
+    c.set_object(STR("WorldContextObject"), game::controller());
+    if (!c.invoke() || !c.out_bool(STR("ReturnValue"))) return false;
+    const auto* got = static_cast<const double*>(c.param_ptr(STR("ProjectedLocation")));
+    if (!got) return false;
+    std::copy(got, got + 3, out);
+    return true;
+}
+
 namespace {
 
 using P3 = std::array<double, 3>;
@@ -318,6 +335,34 @@ bool fight(const json::Value& st, bool first, double t, std::string& err)
     return false;
 }
 
+// Ground `away` from an enemy with nothing in between: the game's own map of walkable ground says so. `turn` picks the next direction to try, the side the hero comes from first.
+bool beside(const P3& enemy, const P3& from, double away, int& turn, double out[3])
+{
+    UObject* nav = ue::find_object(STR("/Script/NavigationSystem.Default__NavigationSystemV1"));
+    double feet[3];
+    if (!nav || !walkable(enemy.data(), feet)) return false;
+    const double base = std::atan2(from[1] - enemy[1], from[0] - enemy[0]);
+    for (; turn < 24; ++turn) {
+        const double a = base + ((turn + 1) / 2) * (turn % 2 ? 1 : -1) * kPi / 12;
+        const double around[3] = {feet[0] + std::cos(a) * away, feet[1] + std::sin(a) * away, feet[2]};
+        double to[3];
+        if (!walkable(around, to)) continue;
+        ue::Call c(nav, STR("NavigationRaycast"));
+        auto* start = c ? static_cast<double*>(c.param_ptr(STR("RayStart"))) : nullptr;
+        auto* end = c ? static_cast<double*>(c.param_ptr(STR("RayEnd"))) : nullptr;
+        if (!start || !end) return false;
+        std::copy(feet, feet + 3, start);
+        std::copy(to, to + 3, end);
+        c.set_object(STR("WorldContextObject"), game::controller());
+        if (!c.invoke() || c.out_bool(STR("ReturnValue"))) continue;   // true: something is in the way
+        std::copy(to, to + 3, out);
+        out[2] += 100;
+        ++turn;
+        return true;
+    }
+    return false;
+}
+
 // Enemies that another player's game runs (D73). The hero is put near the closest enemy and looks at it. The stand-in takes that enemy and walks it in circles; it is
 // written down where it is seen here. Once it is given back, the hero walks up to it: it has to be awake again and a fight has to come of it.
 bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& err)
@@ -325,7 +370,9 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
     static std::string name;
     static double next = 0, look = 0, back_at = -1;
     static bool seen = false;
-    static P3 at{};
+    static P3 at{}, stood{};
+    static double stood_at = 0;
+    static int turn = 0;
     UObject* me = game::explore_pawn();
     P3 p{};
     if (!where(me, p)) return false;
@@ -334,11 +381,14 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
         if (!e || !where(e, at)) { err = "enemy: none in this level"; return false; }
         name = ue::short_name(e);
         const double d = std::max(1.0, flat(p, at)), away = std::min(d, st["from"].as_number(1100));
-        const double to[3] = {at[0] + (p[0] - at[0]) / d * away, at[1] + (p[1] - at[1]) / d * away, at[2] + 60};
-        log().write("fl_enemy_near", JsonObj().add("enemy", name).add("off", std::round(d)));
-        if (d > away) game::teleport_pawn(me, to, std::atan2(at[1] - p[1], at[0] - p[0]) * 180 / kPi);
+        double to[3] = {at[0] + (p[0] - at[0]) / d * away, at[1] + (p[1] - at[1]) / d * away, at[2] + 60};
+        turn = 0;
+        const bool open = beside(at, p, away, turn, to);
+        log().write("fl_enemy_near", JsonObj().add("enemy", name).add("off", std::round(d)).add("open", open).add("turn", turn));
+        if (open || d > away) game::teleport_pawn(me, to, std::atan2(at[1] - to[1], at[0] - to[0]) * 180 / kPi);
         next = look = 0;
         back_at = -1;
+        stood_at = 0;
         seen = false;
         return false;
     }
@@ -363,6 +413,14 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
     if (back_at >= 0 && t - back_at > 3) {
         const double d = std::max(1.0, flat(p, at));
         game::move_pawn(me, (at[0] - p[0]) / d, (at[1] - p[1]) / d, 1.0);
+        if (stood_at == 0 || flat(p, stood) > 60) { stood = p; stood_at = t; }
+        else if (t - stood_at > 2.5) {   // stuck on something: closer, and from another side
+            double to[3];
+            const bool open = beside(at, p, 400, turn, to);
+            log().write("fl_enemy_stuck", JsonObj().add("off", std::round(d)).add("open", open).add("turn", turn));
+            if (open) game::teleport_pawn(me, to, std::atan2(at[1] - to[1], at[0] - to[0]) * 180 / kPi);
+            stood_at = t;
+        }
     }
     if (t > st["max_s"].as_number(70) || (back_at >= 0 && t - back_at > 25)) { log().write("fl_enemy_none", JsonObj().add("seen", seen).add("given_back", back_at >= 0)); return true; }
     return false;

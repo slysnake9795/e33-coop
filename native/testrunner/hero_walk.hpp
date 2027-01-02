@@ -21,5 +21,7 @@ namespace e33::testrunner::hero_walk {
 // True when the step is over. err: the step can't be done at all.
 bool step(const json::Value& st, bool first, double t, float dt, std::string& err);
 int count(const std::string& name);   // metric "hero_walk:<name>"
+// The closest spot that the game marks as walkable, within 60 to the sides and `height` up or down.
+bool walkable(const double around[3], double out[3], double height = 200);
 
 } // namespace e33::testrunner::hero_walk

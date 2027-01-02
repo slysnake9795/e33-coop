@@ -116,7 +116,8 @@ try {
         Look ($seen.Count -gt 0 -and $fast -ge $seen.Count * 0.7) "the game saw it walking, so that its legs move: $fast of $($seen.Count) looks"
         Look (@(& $ev "fl_enemy_back").Count -eq 1) "the other game let go of it, and it was given back here"
         $fought = @(& $ev "fl_enemy_fought"); $left = @(& $ev "enemy_state") | Select-Object -Last 1
-        Look ($fought.Count -eq 1) "awake again: a fight came of it"
+        $stuck = @(& $ev "fl_enemy_stuck").Count
+        Look ($fought.Count -eq 1) "awake again: a fight came of it (the hero got stuck on the way $stuck times)"
         Look ($fought.Count -eq 1 -and $left -and $left.mine -ge 1) "after the fight this game runs its enemies again: $($left.mine)"
         Look (@(& $ev "enemy_walk_taken" (Join-Path $dir "stand-in.jsonl")).Count -eq 0) "only one of the two games ran it at a time"
     } else { Look $false "no log" }

@@ -1851,23 +1851,6 @@ void next_step(const char* why)
 // With "keys":"scenes":
 //   F9    into the closest place where a cutscene starts; pressed again: the game is told that a hero walked in there, then the next one
 //   Home  beside somebody to talk to; nobody here: to the camp
-bool walkable(const double around[3], double out[3], double height = 200)
-{
-    UObject* nav = ue::find_object(STR("/Script/NavigationSystem.Default__NavigationSystemV1"));
-    ue::Call c(nav, STR("K2_ProjectPointToNavigation"));
-    auto* at = c ? static_cast<double*>(c.param_ptr(STR("Point"))) : nullptr;
-    auto* ext = c ? static_cast<double*>(c.param_ptr(STR("QueryExtent"))) : nullptr;
-    if (!at || !ext) return false;
-    std::copy(around, around + 3, at);
-    ext[0] = ext[1] = 60; ext[2] = height;
-    c.set_object(STR("WorldContextObject"), game::controller());
-    if (!c.invoke() || !c.out_bool(STR("ReturnValue"))) return false;
-    const auto* got = static_cast<const double*>(c.param_ptr(STR("ProjectedLocation")));
-    if (!got) return false;
-    std::copy(got, got + 3, out);
-    return true;
-}
-
 void to_next_item(UObject* pawn, const double me[3])
 {
     static std::vector<std::string> seen;
@@ -1890,7 +1873,7 @@ void to_next_item(UObject* pawn, const double me[3])
             const double a = i * 3.14159265358979 / 4, r = i < 8 ? 150 : 250;
             const double want[3] = {p[0] + r * std::cos(a), p[1] + r * std::sin(a), p[2]};
             double g3[3]{};
-            if (!walkable(want, g3) || std::abs(g3[2] - p[2]) > 150) continue;
+            if (!hero_walk::walkable(want, g3) || std::abs(g3[2] - p[2]) > 150) continue;
             g3[2] += 95;
             const bool ok = game::teleport_pawn(pawn, g3, std::atan2(p[1] - g3[1], p[0] - g3[0]) * 180.0 / 3.14159265358979);
             log().write("tr_item_key", JsonObj().add("ok", ok).add("item", seen.back()).add("off", std::round(off)).add("tries", i + 1));
@@ -1945,7 +1928,7 @@ void to_next_talk(UObject* pawn, const double me[3])
             const double a = i * 3.14159265358979 / 4, r = i < 8 ? 150 : 250;
             const double want[3] = {p[0] + r * std::cos(a), p[1] + r * std::sin(a), p[2]};
             double g3[3]{};
-            if (!walkable(want, g3) || std::abs(g3[2] - p[2]) > 200) continue;
+            if (!hero_walk::walkable(want, g3) || std::abs(g3[2] - p[2]) > 200) continue;
             g3[2] += 95;
             const bool ok = game::teleport_pawn(pawn, g3, std::atan2(p[1] - g3[1], p[0] - g3[0]) * 180.0 / 3.14159265358979);
             log().write("tr_talk_key", JsonObj().add("ok", ok).add("who", seen.back()).add("off", std::round(off)).add("tries", i + 1));
@@ -1995,7 +1978,7 @@ void to_next_cutscene(UObject* pawn, const double me[3], bool go)
         if (std::find(seen.begin(), seen.end(), p.z.name) != seen.end()) continue;
         seen.push_back(p.z.name);
         double g3[3]{};
-        if (!walkable(p.z.pos, g3, std::max(200.0, p.z.half[2]))) {   // that part of the level isn't loaded: started from here
+        if (!hero_walk::walkable(p.z.pos, g3, std::max(200.0, p.z.half[2]))) {   // that part of the level isn't loaded: started from here
             ue::Call c(p.z.actor, STR("TryExecuteGameActionOnOverlap"));
             const bool ok = c && c.invoke();
             log().write("tr_scene_key", JsonObj().add("ok", ok).add("how", "no ground, told").add("zone", p.z.name).add("actions", p.z.actions));
@@ -2572,7 +2555,7 @@ void run_explore_step(float dt)
             const double want[3] = {at[0] + r * std::cos(a), at[1] + r * std::sin(a), at[2]};
             double g3[3]{};
             why = "no walkable ground beside it";
-            if (!walkable(want, g3) || std::abs(g3[2] - at[2]) > 200) continue;
+            if (!hero_walk::walkable(want, g3) || std::abs(g3[2] - at[2]) > 200) continue;
             g3[2] += 95;
             ok = game::teleport_pawn(pawn, g3, std::atan2(at[1] - g3[1], at[0] - g3[0]) * 180.0 / 3.14159265358979);
         }
