@@ -522,8 +522,8 @@ void wire_link(net::Link& l)
 {
     const bool host = s.role == Role::Host;
     l.on_invalid = [](const std::string& why) { bump("invalid_messages"); log().write("net_invalid", JsonObj().add("why", why)); };
-    l.on_sent = [host](const proto::Message& m, bool) { s.recorder.write(host ? "h2c" : "c2h", m); log().write("net_send", JsonObj().raw("msg", proto::to_json(m))); };
-    l.on_delivered = [host](const proto::Message& m) { s.recorder.write(host ? "c2h" : "h2c", m); log().write("net_recv", JsonObj().raw("msg", proto::to_json(m))); };
+    l.on_sent = [host](const proto::Message& m, bool) { s.recorder.write(host ? "h2c" : "c2h", m); if (!std::holds_alternative<proto::EnemyStates>(m)) log().write("net_send", JsonObj().raw("msg", proto::to_json(m))); };
+    l.on_delivered = [host](const proto::Message& m) { s.recorder.write(host ? "c2h" : "h2c", m); if (!std::holds_alternative<proto::EnemyStates>(m)) log().write("net_recv", JsonObj().raw("msg", proto::to_json(m))); };
 }
 
 // Retire les pairs marqués (départ, silence, redémarrage, refus) : l'hôte reprend leurs héros.

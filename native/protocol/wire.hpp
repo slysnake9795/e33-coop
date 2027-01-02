@@ -18,6 +18,7 @@ public:
     void u64(uint64_t v) { raw(&v, 8); }
     void i32(int32_t v) { raw(&v, 4); }
     void f64(double v) { raw(&v, 8); }
+    void f32(float v) { raw(&v, 4); }
     void boolean(bool v) { u8(v ? 1 : 0); }
     // Chaîne : longueur u16 + octets UTF-8 (tronquée à 65535)
     void str(std::string_view s)
@@ -52,6 +53,7 @@ public:
     uint32_t u32() { uint32_t v = 0; raw(&v, 4); return v; }
     uint64_t u64() { uint64_t v = 0; raw(&v, 8); return v; }
     int32_t i32() { int32_t v = 0; raw(&v, 4); return v; }
+    float f32() { float v = 0; raw(&v, 4); return v; }
     double f64() { double v = 0; raw(&v, 8); return v; }
     bool boolean()
     {

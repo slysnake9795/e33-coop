@@ -41,6 +41,7 @@
 #include "../ui/plates_ui.hpp"
 #include "../ui/hero_menu.hpp"
 #include "../ui/menu_lock.hpp"
+#include "../ui/armor_menu.hpp"
 #include "../ui/skill_texts.hpp"
 #include "../ui/ui.hpp"
 
@@ -151,7 +152,7 @@ struct Scenario {
     std::string fill_break;               // hero: at the start of their turns the break bar of every enemy is full, so that a skill that can break does
     // What each of a hero's own turns begins with, for skills that need something to be there first: {"Maelle": [{…}, {…}]}, one entry per turn, no
     // counterattacks. "clear": ["Foretell"] off all enemies; "statuses": [{"unit": "E0" | "E*" | "H1" | "H*", "buff": "Burn", "stacks": 3, "turns": 3,
-    // "source": "H0"}]; "stance": 3 and "parries": 10 for Maelle; "cards": ["Sun", "Moon"] for Sciel; "hp": {"Lune": 30} % of the health;
+    // "source": "H0" or "Lune"}]; "stance": 3 and "parries": 10 for Maelle; "cards": ["Sun", "Moon"] for Sciel; "hp": {"Lune": 30} % of the health;
     // "freeze": ["E1", "H0"]: as much frost as it takes to freeze them; "shock": ["E1"]: one stack short of Overloaded; "down": "Sciel"; "raise": true: the fallen rise first; "break": 0: that enemy's bar is full, and it may break in spite of break_after;
     // "kill": 1: that enemy has 1 HP left and isn't healed. "then": what counts on every enemy turn until that hero's next turn: {"target": "Lune",
     // "defend": {"Maelle": ["parry", "fail"], "all": ["dodge"]} (one word per enemy turn), "stance": 1, "hp": {…}, "shields": {"Maelle": 0},
@@ -918,8 +919,9 @@ void tick_tutorial_card()
     log().write("tr_tutorial_card", JsonObj().add("key", key).add("try", tries).add("shown_s", g.t - since), g.turn);
 }
 
-UObject* unit_by_key(const std::string& key)   // "H2" : héros de l'emplacement 2, "E0" : ennemi
+UObject* unit_by_key(const std::string& key)   // "H2" : héros de l'emplacement 2, "E0" : ennemi ; "Lune": that hero, wherever they stand
 {
+    for (UObject* h : game::players()) if (key.size() > 2 && game::hardcoded_name(h) == key) return h;
     return key.size() < 2 ? nullptr : game::find_unit(key[0] == 'H', std::atoi(key.c_str() + 1));
 }
 
@@ -947,7 +949,7 @@ void apply_status(const Scenario::Status& k)
         // Class not loaded yet: the folder it was seen in (host states in the logs of 2026-12-28 and 29).
         static const std::map<std::string, std::string> dirs = {
             {"Burn", "GenericBuff/"}, {"Marked", "GenericBuff/"}, {"Slow", "ParentClasses/"}, {"Inverted", ""},
-            {"Powerless", "StatsBuffs/"}, {"Defenseless", "StatsBuffs/"}};
+            {"Powerless", "StatsBuffs/"}, {"Defenseless", "StatsBuffs/"}, {"Defense15", "StatsBuffs/"}};
         if (auto it = dirs.find(k.buff); it != dirs.end())
             game::note_class_path(cls, "/Game/Gameplay/Buffs/" + it->second + "BP_BattleBuff_" + k.buff + "." + cls);
         ok = game::add_buff(st, cls, k.stacks, k.turns, false, err, source);
@@ -1543,6 +1545,7 @@ void subscribe()
             }
         apply_sustain(ch);
         measure::on_turn(ch, counter, g.turn);
+        if (const auto& m = g.sc.data["show_armor"]; g.turn == 2 && m.is_object()) armor_menu::sample(m["hero"].as_string("Frey"), m["picto"].as_string(""), m["seconds"].as_number(14));
         apply_prep(ch, counter);
         log().write("tr_turn", JsonObj().add("actor", game::char_class(ch)).add("player", game::is_player(ch)).add("counter", counter).raw("state", state_json()), g.turn);
         if (g.done_turn == 0 && prep_done()) {
@@ -1851,23 +1854,6 @@ void next_step(const char* why)
 // With "keys":"scenes":
 //   F9    into the closest place where a cutscene starts; pressed again: the game is told that a hero walked in there, then the next one
 //   Home  beside somebody to talk to; nobody here: to the camp
-bool walkable(const double around[3], double out[3], double height = 200)
-{
-    UObject* nav = ue::find_object(STR("/Script/NavigationSystem.Default__NavigationSystemV1"));
-    ue::Call c(nav, STR("K2_ProjectPointToNavigation"));
-    auto* at = c ? static_cast<double*>(c.param_ptr(STR("Point"))) : nullptr;
-    auto* ext = c ? static_cast<double*>(c.param_ptr(STR("QueryExtent"))) : nullptr;
-    if (!at || !ext) return false;
-    std::copy(around, around + 3, at);
-    ext[0] = ext[1] = 60; ext[2] = height;
-    c.set_object(STR("WorldContextObject"), game::controller());
-    if (!c.invoke() || !c.out_bool(STR("ReturnValue"))) return false;
-    const auto* got = static_cast<const double*>(c.param_ptr(STR("ProjectedLocation")));
-    if (!got) return false;
-    std::copy(got, got + 3, out);
-    return true;
-}
-
 void to_next_item(UObject* pawn, const double me[3])
 {
     static std::vector<std::string> seen;
@@ -1890,7 +1876,7 @@ void to_next_item(UObject* pawn, const double me[3])
             const double a = i * 3.14159265358979 / 4, r = i < 8 ? 150 : 250;
             const double want[3] = {p[0] + r * std::cos(a), p[1] + r * std::sin(a), p[2]};
             double g3[3]{};
-            if (!walkable(want, g3) || std::abs(g3[2] - p[2]) > 150) continue;
+            if (!hero_walk::walkable(want, g3) || std::abs(g3[2] - p[2]) > 150) continue;
             g3[2] += 95;
             const bool ok = game::teleport_pawn(pawn, g3, std::atan2(p[1] - g3[1], p[0] - g3[0]) * 180.0 / 3.14159265358979);
             log().write("tr_item_key", JsonObj().add("ok", ok).add("item", seen.back()).add("off", std::round(off)).add("tries", i + 1));
@@ -1945,7 +1931,7 @@ void to_next_talk(UObject* pawn, const double me[3])
             const double a = i * 3.14159265358979 / 4, r = i < 8 ? 150 : 250;
             const double want[3] = {p[0] + r * std::cos(a), p[1] + r * std::sin(a), p[2]};
             double g3[3]{};
-            if (!walkable(want, g3) || std::abs(g3[2] - p[2]) > 200) continue;
+            if (!hero_walk::walkable(want, g3) || std::abs(g3[2] - p[2]) > 200) continue;
             g3[2] += 95;
             const bool ok = game::teleport_pawn(pawn, g3, std::atan2(p[1] - g3[1], p[0] - g3[0]) * 180.0 / 3.14159265358979);
             log().write("tr_talk_key", JsonObj().add("ok", ok).add("who", seen.back()).add("off", std::round(off)).add("tries", i + 1));
@@ -1995,7 +1981,7 @@ void to_next_cutscene(UObject* pawn, const double me[3], bool go)
         if (std::find(seen.begin(), seen.end(), p.z.name) != seen.end()) continue;
         seen.push_back(p.z.name);
         double g3[3]{};
-        if (!walkable(p.z.pos, g3, std::max(200.0, p.z.half[2]))) {   // that part of the level isn't loaded: started from here
+        if (!hero_walk::walkable(p.z.pos, g3, std::max(200.0, p.z.half[2]))) {   // that part of the level isn't loaded: started from here
             ue::Call c(p.z.actor, STR("TryExecuteGameActionOnOverlap"));
             const bool ok = c && c.invoke();
             log().write("tr_scene_key", JsonObj().add("ok", ok).add("how", "no ground, told").add("zone", p.z.name).add("actions", p.z.actions));
@@ -2572,7 +2558,7 @@ void run_explore_step(float dt)
             const double want[3] = {at[0] + r * std::cos(a), at[1] + r * std::sin(a), at[2]};
             double g3[3]{};
             why = "no walkable ground beside it";
-            if (!walkable(want, g3) || std::abs(g3[2] - at[2]) > 200) continue;
+            if (!hero_walk::walkable(want, g3) || std::abs(g3[2] - at[2]) > 200) continue;
             g3[2] += 95;
             ok = game::teleport_pawn(pawn, g3, std::atan2(at[1] - g3[1], at[0] - g3[0]) * 180.0 / 3.14159265358979);
         }

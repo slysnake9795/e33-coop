@@ -215,8 +215,10 @@ constexpr const char* kTemplate =
     "# breakers off\r\n"
     "# Skills that go past plates and limit when they cash in what they build up (Percee: its parries), on or off:\r\n"
     "# pierce Percee on\r\n"
-    "# Armor of a picto in percent of its Defense, armor on top, and how hard it is for armor to stop a big hit:\r\n"
-    "# picto_armor = 50, 2, 40\r\n"
+    "# Armor of a heavy, a medium and a light picto, in percent of an ordinary enemy's attack where pictos of its level lie, and how hard it is for armor to stop a big hit:\r\n"
+    "# picto_armor = 18, 10, 5, 25\r\n"
+    "# One picto, by its name inside the game: heavy, medium, light, none, or a number of armor:\r\n"
+    "# picto HealingMark = heavy\r\n"
     "# Heroes without armor, Defense against every hit as in the game (plates stay):\r\n"
     "# hero_armor off\r\n"
     "# No plates, no armor and nothing extra on a broken enemy, all as in the game:\r\n"
@@ -285,7 +287,16 @@ void load()
 
 } // namespace
 
-const std::string& mine() { return g_text; }
+// The host's answer goes to the others with the rules, so that the same enemies join everywhere.
+const std::string& mine()
+{
+    if (const bool jump = game::jump_learned(); jump != g_mine.jump) {
+        g_mine.jump = jump;
+        g_text = text(g_mine);
+        log().write("balance_jump", JsonObj().add("learned", jump));
+    }
+    return g_text;
+}
 bool duo_on() { return g_mine.on && g_mine.duo; }
 const Rules& now() { return g_now; }
 const Rules& planned() { return game::in_battle() ? g_now : g_mine; }
@@ -304,6 +315,7 @@ void init(HookBus& bus)
     bus.pre(fn(game::path::BattleMgr, L"SpawnEnemies"), [](HookCtx& ctx, UFunction*) {
         const size_t heroes = game::players().size();
         std::string from = "own";
+        mine();
         g_now = g_mine;
         if (coop::role() == coop::Role::Client) {
             std::string sent;

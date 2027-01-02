@@ -811,7 +811,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
   but only when it cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
   Of the starting skills only Overcharge can Break (the game's own texts), so with Gustave down a new team takes no plates off until someone learns a skill that can:
   Rockslide, Mayhem with four Stains, Fleuret Fury, Payback, Revenge, or Sciel's Shadow Drop, Doom and Final Path.
-- Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
+- Heroes (**replaced by D76**): a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
   out of physical hits and counts for all the others.
 - Switches in the host's `balance.txt`, read when the game starts and sent with each fight: `plates SM_Boss_Eveque = 0` (no plates), `hero_armor off` (heroes as in the
   game), `broken = 0, 25` (no extra physical damage on a broken enemy), `armor off` (all three).
@@ -821,7 +821,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
 undone by numbers. Plates block every kind of hit, or Lune's elements would pass them by.
 
 **Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
-Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. The menus still say Defense and don't show armor.
+Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. Heroes' armor and the menus: changed by D76.
 
 **While it is broken** (Dan's idea): until the enemy recovers, its other plates are ignored and physical hits do 20% more; one attack can then take up to 25% of its health
 (`broken 20 25`; that limit is a proposal). The physical part counts for every enemy, also without plates; those have no limit. The game itself already
@@ -969,6 +969,8 @@ is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage 
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
 Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
 Build 189 (host's side): one Ice Lance, 171 of a Portier's 1125 health, gave 6 of its 9 frost (what it gives without the limit too), and with its Slow on top the Portier didn't freeze.
+**Fixed after build 268** (2027-01-02): the ice look gave a thawed body a wrong animation speed back (`GlobalAnimRateScale` is a float and was read as a double), so it stayed in one pose and its next attack never ended, which stopped the fight. In every build with the ice look
+(from about 183 on); no earlier log has an enemy that attacks after a thaw. Seen on build 275: after a thaw by fire the Évêque attacked and ended its turn as before the freeze (one PC, host's side).
 **Open**: two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
 
 ## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
@@ -1198,8 +1200,16 @@ so that they still see the Ward that breaks. Shock that is there already goes on
 **Look** (approved by Dan): blue gems right of the plates, `ward_*.png` from `assets/plates/draw.js`; the light drains out as one wears down, it shatters, a dashed outline stays.
 **Normal enemies of Act 1** (2027-01-01, Dan: "we need plates and stuff for the rest of act one normal enemies. Wards as well"), one each and never back: Luster, Catapult and Ranger Sakapatate (`AS_PotatoBag_Mage`, `_Ranger`), the Cultists with two swords, with the greatsword, the flying one and the mage, Rocher,
 and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cruler, Robust Sakapatate, Mimes.
+**Seen in the game** (one PC, host's side): Évêque on build 237; Luster, both Cultists and the Lampmaster on build 245, with the plates of Cruler, the Cultists and the Lampmaster. A hit that the game's own shields swallow does no damage, so it neither wears a Ward
+nor gives frost or Shock. Small health bars, with their plates and Wards, show only while an enemy is aimed at or hit. At level 19 a Ward (1172) took about two skills of a level 20 Lune without pictos, at levels 3 and 8 one Electrify.
 **Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
-**Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.
+**Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen yet: the joining side and two real PCs.
+
+**Burn too** (2027-01-02, Dan: "wards protect from burn stacks as well right?", then yes to the proposal): while a Ward is up, its owner gets no new Burn, from whatever it comes; the hit that breaks the last Ward gives none yet, the next one does. Burn that is there already goes on,
+also when a Ward comes back, but Thermal Transfer doesn't double it then. Burn's damage still doesn't wear a Ward down. Bleed is the only ailment that goes past a Ward.
+How: the game gives Burn itself (`ActivateBuff`, right after the hit), one status per cast with its stacks. The mod makes the game's roll for it fail (the same `RandomFloatInRange` that `coop_draws.cpp` replaces), so that nothing of it shows; should it stick all the same, it is taken off at once
+(`burn_warded` in the log: `rolled`, `taken_off`). Test: `ward-test.ps1 -Stage burn`, about 10 turns.
+**Seen** (build 268, one PC, host's side): Burn kept off twice by a Ward and once after the hit that broke it, each time by the failed roll; Burn stuck once the Ward was gone. That fight then stopped because of the ice look (D55), so the rest was seen on build 275: the Ward came back at the thaw, no new Burn, and the old one went on under it.
 
 ## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
 **Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.
@@ -1211,6 +1221,7 @@ light enemies. After that, a second light one. Color variants of an enemy get th
 **Is it fair for two?** In the two-PC session on build 228 (Gustave and Lune, level 3, Hard) about a third of the enemies' hits landed in normal fights, 60 to 120 health each, of about 190 to 210 a hero has. Light fights were over after one turn each. The Portier with Lancelier and Volester took 11 turns; an Abbest more is 23 %
 more health. The same two also beat the Chromatic Lancelier with Portier, Abbest and Volester, on the fourth try. So nothing in the meadows looks unfair, but four enemies give up to four attacks a round, and whoever misses them all at first loses a hero. Flying Waters has not been measured.
 **Side effect**: most likely more experience per fight, since every enemy gives its own.
+**No jump attacks before the jump** (2027-01-02, Dan, playing build 276: "an enemy in the shallows has a jump attack skill. needs fixing"): the game teaches the jump at the end of the Manor in Flying Waters and refuses it before. The list put a Cruler in three fights there (`GO_Demineur*2`, `GO_Luster*1_Demineur*1`, `GO_Luster*2_Demineur*1`), and only a jump avoids some of its attacks (11 of 32 hits in the logs so far; none of about 1,600 of the other enemies of these two areas that join fights). Until the game's `HasUnlockedJump` says yes, a Demineur joins instead. The host asks and sends the answer with its rules (`jump off`), so both PCs get the same enemies. Fights that the game itself gives a Cruler stay as they are. Log: `balance_jump`.
 **Tests by script** that count enemies pass `-e33rules=extra=off`. **Test**: `tools/dev/four-enemies-test.ps1`, one fight of two heroes against a Portier. Not seen in the game yet.
 
 ## D71 — Aimed shots don't use up the limit of the attack after them (2027-01-01)
@@ -1237,3 +1248,83 @@ the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits 
 **Limit**: Sky Break and Elemental Genesis don't say in the game's text whether they spend Stains. If they do so the way the other skills do, they pay too, but their text doesn't promise it.
 
 **To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
+
+## D73 — Enemies walking around are in the same place on both PCs (2027-01-01, Dan: "I also want to sync up enemies now")
+**Before**: since players walk freely (D42) each PC ran all enemies by itself, so a patrol stood elsewhere on each, and a chase was seen only by the player who was chased.
+**Why not simply the host's**: the game's enemies only know the hero who is played on that PC (`BP_jRPG_Character_World_C`; the other player's hero is a follower's body), and only the part of the level around that hero is loaded.
+**Decision**: each enemy is run by one game at a time, and that one tells the others where it is (`EnemyStates`, 10 times a second while it moves, once a second while it stands). There its walking is switched off and it is put in place frame by frame, 0.2 s late, as with heroes (D44).
+Its eyes and its mind stay awake, so it notices and can touch either player without anything being made up. The rules (`common/enemy_hold.hpp`, unit tests with a slow and lossy way):
+1. An enemy that is after somebody belongs to that player's game. Who was first keeps it until it gives up.
+2. Otherwise the closest hero's, with 8 m of margin and at least 2 s between two changes.
+3. Who takes one counts its number up by one; the higher number wins, then the lower player id. Nothing heard for 2.5 s: free.
+4. A game in a pause, a scene, a fight or a loading lets go of its enemies, and the others have them at once.
+A new holder's enemy goes on from where it stands. Taken over somewhere else, it walks there within 0.3 to 3 s; more than 15 m off it is put there.
+**Not synced**: enemies that the game makes while running (their names differ between PCs; `only_here` in `enemies_known` counts them), which point of its round a patrol goes to next (a patrol may turn around when it changes sides), growls.
+**Fights**: as before, the first touch on either PC starts the fight for both (D34). Beaten enemies and rests already counted for both (D67). `enemy_only_there` in the log: alive on one PC, beaten on the other.
+**Cost**: one search by class every 3 s (about 1 ms), none by path; `enemies` in the profile. Enemies further than 70 m are looked at once a second.
+**First runs, leader's side, one PC with a stand-in** (builds 254 and 262): an enemy walked by the other game goes the same way here (34 m, never off its place), and after it was let go it noticed the hero, came and started the fight. `CurrentAiState`: 4 at its post, 6 notices somebody, 2 after the hero, 9 after its fight. `IsChasingPlayer` stayed false while it ran at the hero, so state 2 counts as well from the next build on. **Joining side** (build 267, stand-in as the host): an enemy that the host's game ran noticed the joining player after 0.2 s, was taken over there, ran over, caught that player after 6 s, and the host was asked for the fight.
+
+**First session of two real PCs** (build 276, 2027-01-01, about 3 hours, leader's log): within 70 m of the hero 31 handovers, none a jump, and a shown enemy was never off its place. But a Bourgeon and a Mime of Flying Waters were gone.
+The game puts enemies whose part of the level isn't loaded to sleep (`CurrentAiState` 10) and parks them at the level's zero point, all at the same one; awake again it puts them back where they were. The holder told the others that place. There the enemy
+was put to the zero point, awake, fell out of the level and was deleted, and a rest didn't bring it back. Nothing of that is saved: loading the area anew does.
+**Rule since**: a game holds no enemy that sleeps there, is parked at the zero point, falls faster than 10 m/s or is 30 m below its post. Such places are never followed: an enemy that was shown goes back to its last firm place.
+One that sleeps here is left alone, and only walks again once the game has woken it. `enemy_astray` in the log: an awake one in such a place, or another game telling one.
+
+**To find out**: Petanks. The joining player's side of a session, and whether all enemies are there with this rule.
+**Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side, where the stand-in also tells the zero point, with `-Joining 1` one on the joining side.
+
+## D74 — A Mark is for the others (2027-01-01, Dan: "make it only an ally useable thing", "that mark has to come from somewhere else. coop baby")
+
+**Why**: in the two-PC run on build 228 Gustave's own hits, mostly parry counters, used up 3 of 4 Marks from Marking Shot, so the ally got its AP once.
+
+**Rule**: whoever places a Mark on an enemy hits as if it weren't there and leaves it on. That goes for basic attacks, skills, counterattacks, aimed shots and Burn, and for Marks from skills and pictos. Every other hero uses it as in the game. It goes by hero, not by player.
+No exception for Maelle: Percée, Momentum Strike, Gustave's Memory and Mezzo Forte want a Mark of somebody else's, so does Immolation's 5 Burn. One exception: with every other hero down, one's own Mark works. Marks on heroes are unchanged.
+**Marked twice**: whoever marked last is the one who placed it. Also where the game only makes the old Mark last longer.
+
+**How** (`sync/marks.cpp`): the game never asks who placed a Mark, but notes it on the status (`SourceCharacterStats`), and StateSync compares that already. So the Mark leaves the enemy's `ActiveBattleBuffs` while its own hero's skill effect
+(`ActivateActionEffect`, where the skills look for a Mark: logs of 2026-12-30) or hit (`ReceiveDamageFromObject`) runs, and returns to its place before the call is over. `IgnoreMarkedRemoval` is set for such a hit as well.
+Nothing is sent. Rewarding Mark and Healing Mark look at the hit, so they follow by themselves.
+
+**Texts**: the skills that want a Mark say "an ally's Mark"; Marking Shot, Marking Card, Mezzo Forte, Rewarding Mark and Healing Mark say who can use it. All still fit six lines by the measure of D65. Other pictos that speak of Marks keep the game's words.
+
+**Test**: `tools/dev/mark-test.ps1`, one fight of three heroes, two turns each. Not seen in the game yet, as are the joining side and two real PCs.
+
+## D75 — No more crash in the first seconds: threads are paused while UE4SS changes the game's code (2027-01-01)
+
+**What happened**: now and then the game closed in its first seconds, before the main menu and before the mod's first log line: on 2026-12-31 (build 183) and 2027-01-01 (build 236).
+Both crash reports are the same: the game thread at `SandFall-Win64-Shipping.exe+119e425`, which is 5 bytes into `FName::FName` (`+119e420` in every UE4SS.log). The bytes there are
+already UE4SS's 6-byte jump (`ff 25 ...`), and the stack shows that the function's own first instruction (5 bytes) had run. So the thread stood between the first and second
+instruction, and went on with the last byte of the jump as if it were code.
+
+**Cause**: UE4SS hooks `FName::FName` about 3 s after the start, while the game runs. Its hook library, PolyHook, copies the jump over the function without stopping anyone.
+It is not E33Coop's own code, but it is in the `UE4SS.dll` that we build and install, and the plain game doesn't have it.
+
+**Now**: `native/common/live_patch.hpp` pauses the other threads for the copy and waits until none stands inside the bytes. `native/cmake/patch_polyhook.cmake` puts it into PolyHook at
+build time, for every hook UE4SS sets or takes off. The RE-UE4SS submodule stays as it is. The build stops if PolyHook's source ever changes.
+
+**Test**: `tools/tests/test_live_patch.cpp` does the same to a small function that starts with the same instructions, in every build. Without the pause ("unsafe") it is meant to crash. In build 252 the
+unsafe one crashed, and with the pause 614 of 1551 copies first waited for a thread inside the bytes, with no crash and no wrong result.
+
+**To check**: an install (setup.ps1) brings `UE4SS.dll` along, but the one-PC test scripts swap only `main.dll`, so they still run with the installed one. Launches with the new one; the crash was rare, so only many launches show that it is gone.
+
+## D76 — Hero armor from pictos by kind, and the game's Defense as Magic Defense (2027-01-01, Dan: "I think it is a good starting place" and "make sure we change how defense works. can only work on everything that is not physical")
+
+**Rule**: a hero's armor is the sum of the three worn pictos, nothing else. A picto is heavy, medium, light or none (`kPictos` in `common/armor.hpp`, Act 1's 51 pictos; one that isn't listed goes by its own Defense and health). Its armor is 18, 10, 5 or 0%
+of the attack of a Regular enemy on Hard at the level where such a picto is found (three times its own level), and never less than the Defense it gives. A physical hit lets through 1 - armor / (armor + 25% of the hit before any protection).
+Defense, from points, pictos or weapon, does nothing against a physical hit, not even as a floor: the old "never worse than in the game" is gone. All other hits are the game's own, with Defense as Magic Defense.
+**What that changes in Act 1** (calculated): ordinary physical hits 8 to 31% smaller with three armor pictos, 18 to 23% bigger with none; the biggest slams up to 28% bigger for sets that had much Defense.
+**Why the old floor went**: with builds up to 250, armor never changed a single hit, because the game's Defense always held back more.
+**Shell** stays as in the game (Dan: "shell stays the same"). It takes a fifth off every hit by itself and doesn't go through Defense: in the data test the same hit on a hero with the same Defense went from 107 to 86, and enemies with 0 Defense took 20% less too.
+
+**Menus** (`ui/armor_menu.cpp`): Defense is called Magic Defense, a picto's card has an Armor line, the hero's numbers have Armor beside Magic Defense. Made from the game's own parts, filled only when the game fills them, so no steady work.
+**Logs**: `armor_hero` at the start of a fight (worn pictos with level, kind, armor and Defense), `armor_hit` for every hit on a hero of any element (power before protection, dealt, health, armor, Defense, critical, statuses on both sides).
+**balance.txt**: `picto_armor 18 10 5 25` (the three shares and the curve), `picto HealingMark heavy` (or medium, light, none, or a number).
+
+**Crashes in builds 260 and 266**, while the fight was being loaded: a label on a picto's card (`fill_picto`, by the list of functions below; most likely the number of a stat) is a plain text block, whose field `Text` is the text itself, while other labels are a part of the game's own with a text block called `Text` inside.
+`block_of` took the text's data for an object. The first fix (266) went by what the content looks like, but a text's data begins like an object and comes in more than one shape. Now `get_object` goes by the kind of the field (`ue_no_object_field` in the log names each refused one).
+Besides, a fault in `ui/armor_menu.cpp` is caught: its part switches itself off for the session and `armor_menu_fault` says where. Launch option `-e33armormenu=0` leaves the menus as in the game.
+Every build now lists its functions by place (step "Where each function lies in main.dll"), to read crash files with.
+
+**Seen in the game** (build 271, one PC, 42 turns against the Lampmaster, `magic-test.ps1`): all 97 hits on heroes came out as calculated. Physical: whole on Lune with 118 Defense and no armor, 21 to 29% on Gustave with 300 armor. Others: whole on Gustave, 77% on Lune.
+Shell took a fifth off both kinds; Defenseless takes Shell off. The hero's numbers show Magic Defense and Armor, and three pictos' cards got their Armor line (by the log).
+**Not seen yet**: a card of a picto that gives Defense, the page for attribute points, the joining side, two real PCs.

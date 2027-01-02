@@ -10,10 +10,14 @@
 #   cultists    two swords and greatsword, level 19: plates and a Ward at the same small bar
 #   lampmaster  four plates and three Wards, the most there is
 #   Gustave's combo on the first enemy (not its Ward). Lune breaks a Ward with Electrify and hits the same enemy with Ice Lance; on normal enemies the Ward must not come back.
+# -Stage burn: one fight against the same Eveque, until Lune has had 2 turns, about 10 turns in all. Lune only casts Immolation (Fire and 3 Burn), its hits critical for sure.
+#   turn 1      the hit breaks the Ward: no Burn from it
+#   turn 2      before it the test gives the Eveque 4 Burn, 5 turns long, and freezes it. Immolation thaws it, the Ward comes back: no new Burn, but the old one goes on
+#   then        the thawed Eveque moves and attacks as always (build 268: it stayed in one pose and the fight stopped), and the test ends when Lune's turn comes
 # Three beeps at the end, whatever happens. Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
-    [ValidateSet("eveque", "act1")][string]$Stage = "eveque",
+    [ValidateSet("eveque", "act1", "burn")][string]$Stage = "eveque",
     [int]$SettleSec = 8,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
@@ -90,6 +94,44 @@ function New-Act1Scenario($fight) {
     $elec = Skill "Lune" "Electrify"; $elec.target = "enemy:$($where[4])"; $ice = Skill "Lune" "IceGust"; $ice.target = $elec.target
     $sc.actions = @($combo, $elec, $elec, $ice, $ice); $sc.done = @{ Lune = $(if ($fight -eq "lampmaster") { 2 } else { 4 }) }
     $sc
+}
+function New-BurnScenario {
+    $sc = New-Scenario
+    $sc.name = "ward_burn"; $sc.max_turns = 14; $sc.done = @{ Lune = 2 }; $sc.sure_crits = @(, "Immolation"); $sc.builds.Lune.weapon = 5   # one hit is to break the Ward
+    $sc.prep = @{ Lune = @(@{}, @{ statuses = @(, @{ unit = "E0"; buff = "Burn"; stacks = 4; turns = 5 }); freeze = @(, "E0") }) }   # 4 stacks: not from a skill
+    $fire = Skill "Lune" "Immolation"; $sc.actions = @((Skill "Frey" "Combo1_Gustave"), $fire, $fire, $fire)
+    $sc
+}
+# In the order of the log: the Ward as it was before a hit decides about the Burn that follows it.
+function Show-Burn($ev) {
+    $all = @(& $ev '"ev":"(tr_turn|tr_action_fallback|ward_unit|ward_hit|ward_back|ward_burn_gain|burn_warded|frost_frozen|frozen_look|coop_enemy_hit|tr_buffs)"')
+    $up = $null; $iced = $false; $thawed = $false; $struck = $false; $after = 0; $kept = 0; $broke = 0; $stuck = 0; $wrong = 0; $late = 0; $off = 0; $had = 0; $ran = 0; $backs = 0; $burn = 0
+    foreach ($e in $all) {
+        $d = $e.data
+        $line = switch ($e.ev) {
+            "tr_turn" { if ($up -eq "breaking") { $up = "no" }; if ($struck) { $after++; $struck = $false }; "turn $($e.turn): $($d.actor)" }
+            "tr_action_fallback" { "   COULD NOT do $($d.secondary): $($d.why)" }
+            "ward_unit" { $up = "up"; "   $($d.enemy): $($d.wards) Ward(s) of $($d.strong)" }
+            "ward_hit" { if (-not $d.left) { $up = "breaking" }; "   hit of element $($d.element) took $([math]::Round($d.lost)): Wards $($d.left_before) -> $($d.left), worn $($d.worn_before) -> $($d.worn) of $($d.strong)" }
+            "ward_back" { $up = "up"; $backs++; $had = $burn; "   A WARD IS BACK after $($d.why), Burn on it: $burn" }
+            "frost_frozen" { "   FROZEN" }
+            "burn_warded" { if ($up -eq "no") { $late++ } elseif ($up -eq "breaking") { $broke++ } else { $kept++ }; if ($d.taken_off) { $off++ }; "   no Burn ($($d.stacks) stacks), $(if ($up -eq "breaking") { 'this hit broke the Ward' } else { 'the Ward is up' }). Burn on it: $($d.has)" }
+            "ward_burn_gain" { if ($up -ne "no") { $wrong++ } elseif ($d.stacks -ne 4) { $stuck++ }; $burn += [int]$d.stacks; "   +$($d.stacks) Burn" }
+            "frozen_look" { if (-not $d.frozen -and $iced) { $thawed = $true; "   out of the ice" }; $iced = $d.frozen }
+            "coop_enemy_hit" { if ($thawed) { $struck = $true }; "   the Eveque's attack lands" }
+            "tr_buffs" { $n = 0; foreach ($b in ([string]$d.buffs -split " ")) { if ($b -match "^BP_BattleBuff_Burn_C:(\d+):") { $n += [int]$Matches[1] } }; if ($backs -and $up -eq "up" -and $n) { $ran++ }; if ($n -ne $burn) { "   Burn on it now: $n" }; $burn = $n }
+        }
+        if ($line) { Write-Host "      $line" }
+    }
+    Say ($kept) "Burn kept off by a Ward: $kept times"
+    Say ($broke) "Burn kept off after the hit that broke it: $broke times"
+    if ($stuck) { Say $true "Burn once the Ward was gone: $stuck times" }
+    Say (-not $wrong) "Burn in spite of a Ward: $wrong"
+    Say (-not $late) "Burn kept off without a Ward: $late"
+    Say ($backs) "a Ward came back: $backs times, with $had Burn there"
+    Say ($ran) "the old Burn went on under the new Ward: $ran turns"
+    Say ($after) "attacks of the thawed Eveque that ended, so that the next turn came: $after"
+    Say (-not $off) "Burn that stuck first and was taken off again: $off"
 }
 function Show-Act1($ev, $fight) {
     $want = $expect[$fight]
@@ -172,9 +214,9 @@ try {
         $dir = Join-Path $batch $fight
         New-Item -ItemType Directory -Force $dir | Out-Null
         $scenario = Join-Path $dir "scenario.json"
-        Save-Json $scenario $(if ($Stage -eq "act1") { New-Act1Scenario $fight } else { New-Scenario })
+        Save-Json $scenario $(if ($Stage -eq "act1") { New-Act1Scenario $fight } elseif ($Stage -eq "burn") { New-BurnScenario } else { New-Scenario })
         $limit = 600
-        if ($Stage -eq "act1") { Write-Host "Fight '$fight', $([array]::IndexOf($fights, $fight) + 1) of $($fights.Count): by itself, hands off." } else { Write-Host "One fight by itself, hands off. About 4 minutes, three beeps when it is over." }
+        if ($Stage -eq "act1") { Write-Host "Fight '$fight', $([array]::IndexOf($fights, $fight) + 1) of $($fights.Count): by itself, hands off." } else { Write-Host "One fight by itself, hands off. About $(if ($Stage -eq "burn") { 2 } else { 4 }) minutes, three beeps when it is over." }
         $t0 = Start-Game $SteamExe $scenario $dir $Win64 $Saves
         if (-not $t0) { Write-Host "   BAD the game never came up in this fight"; continue }
         $shot = Get-Date
@@ -194,7 +236,7 @@ try {
         $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
         if (-not $log) { Write-Host "   BAD the game left no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
-        if ($Stage -eq "act1") { Show-Act1 $ev $fight } else { Show-Ward $ev }
+        if ($Stage -eq "act1") { Show-Act1 $ev $fight } elseif ($Stage -eq "burn") { Show-Burn $ev } else { Show-Ward $ev }
     }
 } catch {
     Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"

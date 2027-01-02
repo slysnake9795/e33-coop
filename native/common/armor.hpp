@@ -1,9 +1,11 @@
-// Armor (Dan's design, December 2026): only the numbers. Heroes wear armor on their pictos, for physical hits; the game's Defense then counts for all
-// other hits. Enemies have plates: each one blocks a share of every hit, and while one is up a single attack can take only a part of their health.
+// Armor (Dan's design, December 2026): only the numbers. Heroes wear armor on their pictos, for physical hits; the game's Defense, shown as Magic Defense,
+// then counts for all other hits (D76). Enemies have plates: each one blocks a share of every hit, and while one is up a single attack can take only a part of their health.
 #pragma once
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -19,15 +21,15 @@ inline constexpr int kPhysical = 1;           // EAttackType
 struct Numbers {
     double plate = 9.5;                       // percent of a hit that each plate blocks: ten block 95
     double limit_one = 20, limit_ten = 5;     // percent of the health that one attack can take at most, with one plate and with ten
-    double picto_share = 50, picto_flat = 2;  // armor of a picto: this many percent of the Defense it gives, and this much on top. No Defense: no armor
-    double curve = 40;                        // a hit that has this many percent of its power equal to the armor is halved
+    double heavy = 18, medium = 10, light = 5;   // armor of a picto of each kind, in percent of the attack of an ordinary enemy (Hard) where pictos of that level lie
+    double curve = 25;                        // a hit that has this many percent of its power equal to the armor is halved
     double broken_bonus = 20;                 // while the enemy is broken its plates are ignored, and physical hits do this many percent more
     double broken_limit = 25;                 // and one attack can take this many percent of the health; 0: no limit
     double twilight_plates = 50;              // percent of the plates that count against Sciel's own hits in Twilight, for the block and the limit
 };
 inline bool operator==(const Numbers& a, const Numbers& b)
 {
-    return a.plate == b.plate && a.limit_one == b.limit_one && a.limit_ten == b.limit_ten && a.picto_share == b.picto_share && a.picto_flat == b.picto_flat && a.curve == b.curve && a.broken_bonus == b.broken_bonus && a.broken_limit == b.broken_limit && a.twilight_plates == b.twilight_plates;
+    return a.plate == b.plate && a.limit_one == b.limit_one && a.limit_ten == b.limit_ten && a.heavy == b.heavy && a.medium == b.medium && a.light == b.light && a.curve == b.curve && a.broken_bonus == b.broken_bonus && a.broken_limit == b.broken_limit && a.twilight_plates == b.twilight_plates;
 }
 
 // Share of a hit that gets through. Halves count: Sciel in Twilight.
@@ -51,10 +53,69 @@ inline double broken_attack_limit(const Numbers& n, double plates, double max_hp
     return std::max(attack_limit(n, plates, max_hp), std::floor(max_hp * n.broken_limit / 100));
 }
 
-inline int picto_armor(const Numbers& n, double defense)
+// --- Armor of the heroes ---
+// Every picto has a kind; the list (Act 1, docs/DECISIONS.md D76) is Claude's suggestion ("a good starting place", Dan, 2027-01-01); each can be changed in balance.txt: "picto HealingMark heavy", or a fixed
+// number of armor, "picto HealingMark 40". Pictos that aren't in the list (later acts) count as light. Whatever the kind, a picto never has less armor than the Defense it gives, except for "none".
+
+constexpr char low(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
+inline std::string low(std::string_view s) { std::string out(s); for (char& c : out) c = low(c); return out; }
+
+struct Picto { const char* id; const char* name; char kind; };   // the game's name inside, the one on screen in English, h m l or 0
+inline constexpr Picto kPictos[] = {
+    {"CleansingTint", "Cleansing Tint", 'h'}, {"SosShell", "SOS Shell", 'h'}, {"LastStandShell", "Protecting Last Stand", 'h'}, {"ReviveWithPower", "Powerful Revive", 'h'},
+    {"WeakeningMark", "Enfeebling Mark", 'h'}, {"HealingTintEnergy", "Healing Tint Energy", 'h'},
+    {"AugmentedAttack", "Augmented Attack", 'm'}, {"FreeAimBurnShot", "Burning Shots", 'm'}, {"FreeAimMarkingShot", "Marking Shots", 'm'}, {"RewardingMark", "Rewarding Mark", 'm'},
+    {"SimpleBreaker", "Staggering Attack", 'm'}, {"AugmentedAim", "Augmented Aim", 'm'}, {"BurningMark", "Burning Mark", 'm'}, {"JumpRecovery", "Energising Jump", 'm'},
+    {"StunBoost", "Stun Boost", 'm'}, {"HealingMark", "Healing Mark", 'm'}, {"Roulette", "Roulette", 'm'}, {"LastStandCritical", "Last Stand Critical", 'm'},
+    {"LastStandSpeed", "Accelerating Last Stand", 'm'}, {"LastStandPowerful", "Empowering Last Stand", 'm'}, {"HealingParry", "Healing Parry", 'm'}, {"PowerOfPain", "Energising Pain", 'm'},
+    {"BreakShot", "Breaking Shots", 'm'}, {"AutoShell", "Auto Shell", 'm'}, {"Teamwork", "Teamwork", 'm'}, {"DeathBombPhysical", "Death Bomb", 'm'},
+    {"Dodger", "Dodger", 'l'}, {"CritChanceBurn", "Critical Burn", 'l'}, {"BootyHunter", "Dead Energy II", 'l'}, {"PowerfulStrike", "Empowering Attack", 'l'},
+    {"Versatile", "Versatile", 'l'}, {"DefenslessStrike", "Exposing Attack", 'l'}, {"EnergyBreak", "Energising Break", 'l'}, {"CounterUpdragdeA", "Augmented Counter I", 'l'},
+    {"AttackLifesteal", "Attack Lifesteal", 'l'}, {"InitialAp+1A", "Energising Start I", 'l'}, {"InitialAp+1B", "Energising Start II", 'l'}, {"InitialAp+1C", "Energising Start III", 'l'},
+    {"Breaker", "Breaker", 'l'}, {"CriticalMoment", "Critical Moment", 'l'}, {"SoloFighter", "Solo Fighter", 'l'}, {"Augmented1stStrike", "Augmented First Strike", 'l'},
+    {"FirstOffensive", "First Offensive", 'l'}, {"BreakingCounter", "Breaking Counter", 'l'}, {"FirstStrike", "First Strike", 'l'}, {"Confident", "Confident", 'l'},
+    {"SosPower", "SOS Power", 'l'}, {"AP+1Attack", "Energising Attack I", 'l'},
+    {"ManOfParry", "Perilous Parry", '0'}, {"LastStand", "At Death's Door", '0'}, {"AutoDeath", "Auto Death", '0'},
+};
+using Pictos = std::map<std::string, std::string>;   // lines of balance.txt: inside name in small letters -> heavy, medium, light, none or a number
+
+inline bool picto_rule(const std::string& what)
 {
-    return defense > 0 ? static_cast<int>(std::lround(defense * n.picto_share / 100 + n.picto_flat)) : 0;
+    return what == "heavy" || what == "medium" || what == "light" || what == "none" || (!what.empty() && what.size() <= 5 && what.find_first_not_of("0123456789") == std::string::npos);
 }
+
+inline std::string picto_kind(const Pictos& own, const std::string& id)
+{
+    const std::string key = low(id);
+    if (const auto it = own.find(key); it != own.end()) return it->second;
+    for (const Picto& p : kPictos) if (low(p.id) == key) return p.kind == 'h' ? "heavy" : p.kind == 'm' ? "medium" : p.kind == '0' ? "none" : "light";
+    return "light";
+}
+
+// The picto with this name on screen, "" if there is none in the list. In English only: a way out where the menu doesn't say which item it shows.
+inline std::string picto_named(const std::string& shown)
+{
+    const std::string key = low(shown);
+    for (const Picto& p : kPictos) if (low(p.name) == key) return p.id;
+    return {};
+}
+
+// Attack of an ordinary enemy (DT_EnemyArchetype_Regular_Hard) at level 3, 6, 9...: a picto of level 1, 2, 3... lies in an area of that level.
+inline double area_attack(int picto_level)
+{
+    constexpr int k[] = {81, 125, 202, 305, 439, 603, 790, 981, 1196, 1435, 1637, 1848, 2068, 2355, 2693, 3058, 3451, 3871, 4320, 4798, 5150, 5512, 5882, 6385, 6977, 7602, 8258, 8948, 9670, 10426, 11489, 12614, 13801};
+    return k[std::clamp<int>(picto_level, 1, static_cast<int>(std::size(k))) - 1];
+}
+
+inline int picto_armor(const Numbers& n, const Pictos& own, const std::string& id, int level, double defense)
+{
+    const std::string kind = picto_kind(own, id);
+    if (kind == "none") return 0;
+    if (kind[0] >= '0' && kind[0] <= '9') return std::atoi(kind.c_str());
+    const double share = kind == "heavy" ? n.heavy : kind == "medium" ? n.medium : n.light;
+    return static_cast<int>(std::max(std::lround(area_attack(level) * share / 100), std::lround(std::max(0.0, defense))));
+}
+
 
 // Share of a physical hit that gets through. power: the enemy's attack times what its skill makes of it.
 inline double armor_lets_through(const Numbers& n, double armor, double power)
@@ -69,10 +130,11 @@ inline double without_defense(double attack, double defense)
     return attack > 0 && defense > 0 ? (attack + 2 * defense) / attack : 1;
 }
 
-// A physical hit on a hero against the same hit in the game: armor or Defense, whichever holds back more.
+// A physical hit on a hero against the same hit in the game: only armor holds it back, Defense never does, wherever it comes from (Dan, 2027-01-01: "can only work on everything that is not
+// physical"). Above 1 the hit does more than in the game: without pictos, and some very big hits.
 inline double physical_hit(const Numbers& n, double armor, double power, double attack, double defense)
 {
-    return std::min(1.0, without_defense(attack, defense) * armor_lets_through(n, armor, power));
+    return without_defense(attack, defense) * armor_lets_through(n, armor, power);
 }
 
 // What takes plates off, by the game's name of the skill, or "counter:<hero>" for that hero's counterattack. more: when the skill has what it is built around:

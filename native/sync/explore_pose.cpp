@@ -239,23 +239,28 @@ bool special(const proto::PilotState& p)
     return p.move == 0 || (p.move >= 4 && p.move != proto::kMoveUnknown) || (p.flags & proto::kPilotAttached);
 }
 
+bool montage_of(UObject* pawn, std::string& out, float& pos, float& rate)
+{
+    ue::Call c(pawn, STR("GetCurrentMontage"));
+    UObject* montage = c && c.invoke() ? c.out_object(STR("ReturnValue")) : nullptr;
+    if (!montage) return false;
+    const std::string name = ue::full_name(montage);   // "AnimMontage /Game/...": the path is what comes after the class
+    const size_t sp = name.find(' ');
+    out = sp == std::string::npos ? name : name.substr(sp + 1);
+    if (out.rfind("/Engine/Transient", 0) == 0) out = anim_inside(montage);
+    // The little steps when a hero stops or turns: the body's own animation makes them by itself, and they would lie over a rope's pose.
+    if (out.size() > 250 || out.rfind("anim|Grounded Slot|", 0) == 0) { out.clear(); return false; }
+    UObject* anim = anim_of(pawn);
+    pos = static_cast<float>(ask_montage(anim, STR("Montage_GetPosition"), montage, 0));
+    rate = static_cast<float>(ask_montage(anim, STR("Montage_GetPlayRate"), montage, 1));
+    return !out.empty();
+}
+
 void read(UObject* pawn, proto::PilotState& m)
 {
     if (!pawn || (m.flags & (proto::kPilotWorldMap | proto::kPilotMount)) || own::scene_on_here()) return;
     UObject* anim = anim_of(pawn);
-    if (ue::Call c(pawn, STR("GetCurrentMontage")); c && c.invoke())
-        if (UObject* montage = c.out_object(STR("ReturnValue"))) {
-            const std::string name = ue::full_name(montage);   // "AnimMontage /Game/...": the path is what comes after the class
-            const size_t sp = name.find(' ');
-            m.montage = sp == std::string::npos ? name : name.substr(sp + 1);
-            if (m.montage.rfind("/Engine/Transient", 0) == 0) m.montage = anim_inside(montage);
-            // The little steps when a hero stops or turns: the body's own animation makes them by itself, and they would lie over a rope's pose.
-            if (m.montage.size() > 250 || m.montage.rfind("anim|Grounded Slot|", 0) == 0) m.montage.clear();
-            else {
-                m.montage_pos = static_cast<float>(ask_montage(anim, STR("Montage_GetPosition"), montage, 0));
-                m.montage_rate = static_cast<float>(ask_montage(anim, STR("Montage_GetPlayRate"), montage, 1));
-            }
-        }
+    montage_of(pawn, m.montage, m.montage_pos, m.montage_rate);
     hang(m);
     if (special(m)) {
         for (const wchar_t* f : {STR("MovementState"), STR("MovementAction")})

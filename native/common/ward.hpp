@@ -1,5 +1,5 @@
 // Wards (Dan's design, January 2027): an enemy's shield against ailments, beside the plates. Only the numbers and what one enemy's Wards go through.
-// While one is up, its owner takes no frost and no shock. Damage of any element wears it down and hurts as usual; physical hits and bleed pass it by.
+// While one is up, its owner takes no frost, no shock and no new Burn. Damage of any element wears it down and hurts as usual; physical hits and bleed pass it by.
 // Gone for the fight, but a boss gets one back after each freeze and each Overload.
 #pragma once
 

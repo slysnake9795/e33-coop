@@ -822,11 +822,51 @@ bool incoming_attack_jumpable(UObject* damage_builder)
     return ue::get_bool(damage_source_character(damage_builder), STR("IsCurrentAttackJumpable"));
 }
 
+namespace {
+
+struct Aside { UObject* stats; UObject* wrapper; int at; };
+std::vector<Aside> g_aside;
+
+FScriptArray* active_buffs(UObject* st) { return ue::value_ptr<FScriptArray>(ue::get_object(st, STR("BattleBuffComponent")), STR("ActiveBattleBuffs")); }
+
+}
+
+bool set_aside(UObject* st, UObject* wrapper)
+{
+    FScriptArray* arr = active_buffs(st);
+    if (!arr) return false;
+    auto** data = static_cast<UObject**>(arr->GetData());
+    const int n = arr->Num(), at = static_cast<int>(std::find(data, data + n, wrapper) - data);
+    if (at == n) return false;
+    std::memmove(data + at, data + at + 1, static_cast<size_t>(n - at - 1) * sizeof(UObject*));
+    *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(arr) + sizeof(void*)) = n - 1;   // the number of entries comes right after the pointer
+    g_aside.push_back({st, wrapper, at});
+    return true;
+}
+
+bool put_back(UObject* st, UObject* wrapper)
+{
+    const auto it = std::find_if(g_aside.begin(), g_aside.end(), [&](const Aside& a) { return a.stats == st && a.wrapper == wrapper; });
+    if (it == g_aside.end()) return false;
+    const int want = it->at;
+    g_aside.erase(it);
+    FScriptArray* arr = active_buffs(st);
+    if (!arr) return false;
+    const int n = arr->Num(), at = std::min(want, n);
+    arr->AddZeroed(1, static_cast<int32>(sizeof(UObject*)), static_cast<uint32>(alignof(UObject*)));   // may move the list
+    auto** data = static_cast<UObject**>(arr->GetData());
+    std::memmove(data + at + 1, data + at, static_cast<size_t>(n - at) * sizeof(UObject*));
+    data[at] = wrapper;
+    return true;
+}
+
 std::vector<Buff> buffs(UObject* st)
 {
     std::vector<Buff> out;
     UObject* comp = ue::get_object(st, STR("BattleBuffComponent"));
-    for (UObject* w : ue::get_object_array(comp, STR("ActiveBattleBuffs"))) {
+    std::vector<UObject*> all = ue::get_object_array(comp, STR("ActiveBattleBuffs"));
+    for (const Aside& a : g_aside) if (a.stats == st) all.push_back(a.wrapper);
+    for (UObject* w : all) {
         UObject* inst = ue::get_object(w, STR("BattleBuffInstance"));
         if (!inst) continue;
         Buff b;
@@ -1470,6 +1510,17 @@ bool map_destination(std::string& level, std::string& spawn_tag)
     auto* tag = ue::value_ptr<FName>(g, STR("SpawnPointTag"));   // FGameplayTag : TagName en tête
     spawn_tag = tag ? ue::to_utf8(tag->ToString()) : std::string();
     return !level.empty() && level != "None";
+}
+
+bool jump_learned()
+{
+    UObject* lib = ue::find_object(STR("/Game/Gameplay/GlobalVariables/BP_GlobalVariablesFunctionLibrary.Default__BP_GlobalVariablesFunctionLibrary_C"));
+    UObject* ctx = explore_pawn();
+    if (!ctx) ctx = controller();
+    ue::Call c(lib, STR("HasUnlockedJump"));
+    if (!c || !ctx) return true;
+    c.set_object(STR("__WorldContext"), ctx);
+    return !c.invoke() || c.out_bool(STR("ReturnValue"), true);
 }
 
 bool change_map(const std::wstring& level, const std::wstring& spawn_tag)
@@ -2234,6 +2285,19 @@ std::string unspent_points()
         out += (out.empty() ? "" : ", ") + n + " " + attributes + "+" + std::to_string(ue::get_int(ue::get_object(cd, STR("SkillGraphSystem")), STR("SkillPointsFromLeveling"), -1));
     }
     return out;
+}
+
+bool worn_of(UObject* cd, Worn& worn)
+{
+    ue::Call c(cd, STR("SaveCharacterState"));
+    if (!c || !c.invoke()) return false;
+    FProperty* p = c.param_property(STR("OutState"));
+    void* v = c.param_ptr(STR("OutState"));
+    if (!p || !v) return false;
+    worn = worn_in(p, v);
+    p->DestroyValue(v);   // copies, as in character_build
+    if (FProperty* p2 = c.param_property(STR("StructOut"))) p2->DestroyValue(c.param_ptr(STR("StructOut")));
+    return true;
 }
 
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary, Worn* worn, reflect::Leaves* leaves)

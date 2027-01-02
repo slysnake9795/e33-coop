@@ -3,7 +3,7 @@
 // (as in the game's table, e.g. MM_MirrorRenoir), which wins over its kind. "mixed" (normal enemies) and "mixed_boss" (bosses, Elite, Alpha) are for a fight that gets more enemies
 // (common/lineups.hpp): smaller numbers, since the extra ones already add HP and turns. "extra off": no extra enemies. "extra <encounter> <enemy>" (or
 // "none"): another one there, or several enemies. "duo off": one hero against a merchant, as in the game. "skills off": bosses' own skills as in the game.
-// "plates <enemy> 3": that enemy starts with three plates (also "plates boss 3"). "plate 9.5 20 5" and "picto_armor 50 2 40": the numbers of common/armor.hpp.
+// "plates <enemy> 3": that enemy starts with three plates (also "plates boss 3"). "plate 9.5 20 5" and "picto_armor 18 10 5 25": the numbers of common/armor.hpp. "picto HealingMark heavy": armor of one picto.
 // "breaker UnleashCharge 0 1": plates that a skill takes off, and how many when it has what it is built around. "pierce Percee on": goes past plates and limit when it spends its parries.
 // "broken 20 25": while it is broken, percent more physical damage, and percent of its health that one attack can take (0: no limit).
 // "break_plates 1": plates that go when the enemy is broken. "breakers off": only that takes plates off, no skill of the list.
@@ -56,6 +56,7 @@ struct Rules {
     std::map<std::string, int> plates;
     armor::Numbers armor_numbers;
     armor::Breakers breakers;
+    armor::Pictos pictos;                       // only those with another kind than in common/armor.hpp
     bool breaker_list = false;                  // off: only a Break takes plates off
     int break_plates = 0;                       // plates that go when the enemy is broken (its yellow bar), whoever does it
     std::set<std::string> piercing;             // skills that go past the plates and the limit per attack, but only with what they are built around (see armor::Breaks)
@@ -68,14 +69,15 @@ struct Rules {
     shock::Numbers shock_numbers;
     bool landed_on = false;                     // what an enemy gains when its attack lands (sync/landed.cpp)
     landed::Numbers landed_numbers;
-    bool wards_on = false;                      // enemies' shield against frost and shock (sync/ward.cpp)
+    bool wards_on = false;                      // enemies' shield against frost, shock and Burn (sync/ward.cpp)
     std::map<std::string, int> wards;
     ward::Numbers ward_numbers;
+    bool jump = true;                           // the heroes can jump over attacks. Off: no extra enemy whose attacks only a jump avoids. Set by the host from the game, not by balance.txt
 };
 
 inline Rules defaults()
 {
-    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}, true, {}, true, {}, true, ward::default_wards(), {}};
+    return {true, {{"boss", {25, 15, 15}}, {"mini", {20, 15, 10}}, {"normal", {15, 10, 10}}, {"mixed", {5, 10, 5}}, {"mixed_boss", {15, 10, 10}}}, true, {}, true, true, true, true, armor::default_plates(), {}, armor::default_breakers(), {}, true, 1, {std::string(hero_skills::kPercee)}, true, {}, true, {}, {}, true, {}, true, {}, true, ward::default_wards(), {}};
 }
 
 // Lines that can't be read are left out and returned in "bad". Rules that are not mentioned keep the value they have in "base".
@@ -173,18 +175,20 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             else if (bad) bad->push_back(line.substr(0, 100));
             continue;
         }
-        if (w[0] == "plates" || w[0] == "plate" || w[0] == "picto_armor" || w[0] == "breaker" || w[0] == "break_plates" || w[0] == "broken") {
-            double a = 0, b = 0, c = 0;
+        if (w[0] == "plates" || w[0] == "plate" || w[0] == "picto_armor" || w[0] == "picto" || w[0] == "breaker" || w[0] == "break_plates" || w[0] == "broken") {
+            double a = 0, b = 0, c = 0, d = 0;
             auto& n = base.armor_numbers;
             if (w[0] == "plates" && w.size() == 3 && w[1].size() <= 100 && number(2, armor::kMaxPlates, a)) base.plates[w[1]] = static_cast<int>(a);
             else if (w[0] == "broken" && w.size() == 3 && number(1, 900, a) && number(2, 100, b)) { n.broken_bonus = a; n.broken_limit = b; }
             else if (w[0] == "break_plates" && w.size() == 2 && number(1, armor::kMaxPlates, a)) base.break_plates = static_cast<int>(a);
             else if (w[0] == "breaker" && w.size() == 4 && w[1].size() <= 60 && number(2, armor::kMaxPlates, a) && number(3, armor::kMaxPlates, b)) base.breakers[hero_skills::skill_name(w[1])] = {static_cast<int>(a), static_cast<int>(b)};
             else if (w[0] == "plate" && w.size() == 4 && number(1, 99, a) && number(2, 100, b) && number(3, 100, c)) { n.plate = a; n.limit_one = b; n.limit_ten = c; }
-            else if (w[0] == "picto_armor" && w.size() == 4 && number(1, 10000, a) && number(2, 10000, b) && number(3, 1000, c)) { n.picto_share = a; n.picto_flat = b; n.curve = c; }
+            else if (w[0] == "picto_armor" && w.size() == 5 && number(1, 1000, a) && number(2, 1000, b) && number(3, 1000, c) && number(4, 1000, d)) { n.heavy = a; n.medium = b; n.light = c; n.curve = d; }
+            else if (w[0] == "picto" && w.size() == 3 && w[1].size() <= 60 && armor::picto_rule(w[2])) base.pictos[armor::low(w[1])] = w[2];
             else if (bad) bad->push_back(line.substr(0, 100));
             continue;
         }
+        if (w[0] == "jump" && w.size() == 2 && (w[1] == "on" || w[1] == "off")) { base.jump = w[1] == "on"; continue; }
         if (w[0] == "extra") {
             if (w.size() == 2 && (w[1] == "on" || w[1] == "off")) { base.extra = w[1] == "on"; continue; }
             bool fine = w.size() >= 3 && w.size() <= 5;
@@ -218,12 +222,14 @@ inline std::string text(const Rules& r)
     for (const auto& [n, c] : r.by_name) out += (out.empty() ? "" : ";") + n + " " + num(c.hp) + " " + num(c.speed) + " " + num(c.attack);
     out += out.empty() ? "" : ";";
     out += r.extra ? "extra on" : "extra off";
+    if (!r.jump) out += ";jump off";
     out += r.duo ? ";duo on" : ";duo off";
     out += r.skills ? ";skills on" : ";skills off";
     const auto& a = r.armor_numbers;
     out += r.armor_on ? ";armor on" : ";armor off";
     out += r.hero_armor ? ";hero_armor on" : ";hero_armor off";
-    out += ";plate " + num(a.plate) + " " + num(a.limit_one) + " " + num(a.limit_ten) + ";picto_armor " + num(a.picto_share) + " " + num(a.picto_flat) + " " + num(a.curve);
+    out += ";plate " + num(a.plate) + " " + num(a.limit_one) + " " + num(a.limit_ten) + ";picto_armor " + num(a.heavy) + " " + num(a.medium) + " " + num(a.light) + " " + num(a.curve);
+    for (const auto& [n, k] : r.pictos) out += ";picto " + n + " " + k;
     for (const auto& [n, c] : r.plates) out += ";plates " + n + " " + std::to_string(c);
     out += std::string(r.breaker_list ? ";breakers on" : ";breakers off") + ";break_plates " + std::to_string(r.break_plates) + ";broken " + num(a.broken_bonus) + " " + num(a.broken_limit);
     for (const auto& [n, c] : r.breakers) out += ";breaker " + n + " " + std::to_string(c.plates) + " " + std::to_string(c.more);
@@ -264,6 +270,10 @@ inline std::string kind(std::string_view table, std::string_view enemy)
     return "normal";
 }
 
+// Extra enemies of Act 1 with an attack that only a jump avoids. The game teaches the jump at the end of the Manor in Flying Waters; before that, nobody can do anything about such a hit.
+// From the fight logs up to 2027-01-01: 11 of the Cruler's 32 hits, none of the other enemies of Spring Meadows and Flying Waters that join fights.
+inline bool needs_jump(const std::string& enemy) { return enemy == "GO_Cruler" || enemy == "SC_CultistHeavy"; }
+
 // The extra enemies of a fight, none for most bosses: normal fights are filled up to four, bosses get their helpers. In every co-op fight, however many heroes there are.
 inline std::vector<std::string> extra_for(const Rules& r, const std::string& encounter, bool coop)
 {
@@ -275,6 +285,7 @@ inline std::vector<std::string> extra_for(const Rules& r, const std::string& enc
     for (size_t pos = 0; pos < list.size();) {
         const size_t end = std::min(list.find(' ', pos), list.size());
         if (end > pos) out.push_back(list.substr(pos, end - pos));
+        if (end > pos && !r.jump && needs_jump(out.back())) out.back() = "GO_Demineur";
         pos = end + 1;
     }
     return out;

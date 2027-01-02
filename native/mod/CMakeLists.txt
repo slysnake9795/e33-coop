@@ -31,6 +31,7 @@ add_library(${TARGET} SHARED
     ../sync/explore_join.cpp
     ../sync/explore_follow.cpp
     ../sync/explore_own.cpp
+    ../sync/explore_enemies.cpp
     ../sync/explore_free.cpp
     ../sync/explore_pose.cpp
     ../sync/explore_replay.cpp
@@ -52,6 +53,7 @@ add_library(${TARGET} SHARED
     ../sync/fight_stats.cpp
     ../sync/skills.cpp
     ../sync/landed.cpp
+    ../sync/marks.cpp
     ../sync/hero_skills.cpp
     ../sync/pictos.cpp
     ../sync/update.cpp
@@ -69,6 +71,7 @@ add_library(${TARGET} SHARED
     ../ui/frozen_look.cpp
     ../ui/hero_menu.cpp
     ../ui/menu_lock.cpp
+    ../ui/armor_menu.cpp
     ../ui/skill_texts.cpp
     ../ui/joinbutton.cpp
     ../common/version_name.cpp
@@ -94,3 +97,6 @@ if(MSVC)
     target_compile_options(${TARGET} PRIVATE /utf-8)
 endif()
 target_link_libraries(${TARGET} PUBLIC UE4SS ws2_32 shell32 bcrypt winhttp)
+
+# Names of the functions by place, for reading crash files. Goes next to the DLL in the build folder and isn't shipped.
+target_link_options(${TARGET} PRIVATE /MAP)

@@ -49,6 +49,7 @@ int joined_players();         // hôte : clients entrés dans la partie
 uint8_t pilot();
 bool is_pilot();
 bool claim_lead(const char* why);   // free walking: this player starts something and takes the lead for it. true: leads (now)
+std::string enemy_shown();    // tests: the closest enemy that another player's game runs, as JSON; empty: none
 bool enemies_here();          // the world's enemies hunt in this player's game
 bool shared();                // exploration partagée (hôte : un client entré ; client : entré dans la partie)
 void request_pilot();         // demande la main (touche F8, test runner)

@@ -26,6 +26,7 @@
 #include "../../sync/fight_stats.hpp"
 #include "../../sync/skills.hpp"
 #include "../../sync/hero_skills.hpp"
+#include "../../sync/marks.hpp"
 #include "../../sync/pictos.hpp"
 #include "../../sync/armor.hpp"
 #include "../../sync/frost.hpp"
@@ -44,6 +45,7 @@
 #include "../../ui/plates_ui.hpp"
 #include "../../ui/hero_menu.hpp"
 #include "../../ui/menu_lock.hpp"
+#include "../../ui/armor_menu.hpp"
 #include "../../ui/skill_texts.hpp"
 
 using namespace RC;
@@ -116,6 +118,7 @@ public:
         e33::four::init(e33::HookBus::get());
         e33::balance::init(e33::HookBus::get());
         e33::skills::init(e33::HookBus::get());
+        e33::marks::init(e33::HookBus::get());   // first: what follows sees a hit as the game will deal it
         e33::hero_skills::init(e33::HookBus::get());
         e33::pictos::init(e33::HookBus::get());
         e33::armor::init(e33::HookBus::get());   // after the others that change a hit: it is worked out last and taken back first
@@ -179,6 +182,7 @@ private:
             { e33::prof::Scope p("frozen_look"); e33::frozen_look::tick(dt); }
             { e33::prof::Scope p("hero_menu"); e33::hero_menu::tick(dt); }
             { e33::prof::Scope p("menu_lock"); e33::menu_lock::tick(dt); }
+            { e33::prof::Scope p("armor_menu"); e33::armor_menu::tick(dt); }
             { e33::prof::Scope p("skill_texts"); e33::ui::skill_texts::tick(dt); }
             { e33::prof::Scope p("testrunner"); e33::testrunner::tick(dt); }
             { e33::prof::Scope p("remote"); e33::remote::tick(dt); }

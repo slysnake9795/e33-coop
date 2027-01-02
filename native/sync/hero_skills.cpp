@@ -15,6 +15,7 @@
 //  - Spark: if the target burns already, another enemy gets 3 Burn too;
 //  - Swift Stride: always 2 AP back if an ally gave the target its Burn;
 //  - Guard Up: reaches every hero, and enemies that attack one hero attack Maelle until Maelle's next turn;
+//  - a Mark counts for every hero but the one who placed it, here as in the game's own skills (marks.cpp, D74);
 //  - Mezzo Forte, in Defensive with every enemy both burning and Marked: Maelle goes to Virtuose and plays again;
 //  - Égide: each parry for an ally heals that ally by 10 %;
 //  - Sciel's last skill decides what the other heroes' skill hits do. Sun: each applies 1 Foretell and heals its hero by 3 % for it; 2 on Focused Foretell's
@@ -61,6 +62,7 @@
 #include "bleed.hpp"
 #include "fixed_hit.hpp"
 #include "frost.hpp"
+#include "marks.hpp"
 #include "pictos.hpp"
 #include "shock.hpp"
 #include "ward.hpp"
@@ -549,6 +551,7 @@ void double_burn(UObject* stats)
 {
     if (g.doubled) return;
     g.doubled = true;
+    if (ward::keeps_burn_off(stats)) { log().write("hs_burn_warded", JsonObj().add("spot", game::spot(ue::component_owner(stats))).add("burn", burn_stacks(stats)), turn()); return; }
     game::ModCall mod;
     const int before = burn_stacks(stats);
     const double damage = burn_damage(stats);
@@ -675,7 +678,7 @@ void mark_hit(UObject* enemy, UObject* attacker)
     const auto it = g.shot.find(enemy);
     if (it == g.shot.end() || !attacker || !game::is_player(attacker)) return;
     const int by = it->second;
-    if (game::spot(attacker) == by) {   // Gustave himself
+    if (game::spot(attacker) == by) {   // Gustave, with somebody else's Mark or as the last one standing
         if (!has_mark(enemy)) g.shot.erase(it);
         return;
     }
@@ -1015,12 +1018,12 @@ void maelle_counters(UObject* hero)
     if (UObject* ally = game::find_unit(true, random_ally(team(), game::spot(hero), u))) add_shields(ally, 1, "hs_counter_shield");
 }
 
-bool every_enemy_burns_marked()
+bool every_enemy_burns_marked(UObject* hero)   // by the others: Maelle can't use Marks of her own (marks.cpp)
 {
     int n = 0;
     for (UObject* e : game::enemies()) {
         if (game::is_dead_fast(e)) continue;
-        if (!burning(game::stats(e)) || !has_mark(game::stats(e))) return false;
+        if (!burning(game::stats(e)) || !marks::usable(game::stats(e), hero)) return false;
         ++n;
     }
     return n > 0;
@@ -1047,7 +1050,7 @@ void maelle_strikes(UObject* stats, UObject* builder, UObject* hero)
     g.struck = true;
     g.on_fire = burning(stats);
     g.ally_fire = burned_by_ally(stats, hero);
-    const bool marked = has_mark(stats);
+    const bool marked = marks::usable(stats, hero);
     const int had = g.parries;
     const bool spend = spends_parries(g.skill, g.stance, had, marked);
     if (parry_cost(g.skill))
@@ -1592,7 +1595,7 @@ void init(HookBus& bus)
         if (is(cur, "Sciel")) sciel_begins(cur);
         if (is(cur, "Maelle")) {
             g.stance = stance_of(cur);
-            g.encore = g.skill == kMezzoForte && g.stance == Defensive && every_enemy_burns_marked();
+            g.encore = g.skill == kMezzoForte && g.stance == Defensive && every_enemy_burns_marked(cur);
             if (g.skill == kMezzoForte) log().write("hs_mezzo", JsonObj().add("stance", g.stance).add("effect", g.encore), turn());
         }
         if (g.skill != kHealingLight) return;
@@ -1640,12 +1643,13 @@ void init(HookBus& bus)
         if (ctx.Context == who) taunt_end("own turn");
         else if (!who || game::is_dead_fast(who)) taunt_end("down");
     });
-    bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction*) {   // the hit itself takes the Mark away
+    bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {   // the hit itself takes the Mark away
         if (fixed_hit::paying() || g.shot.empty() || !on()) return;
         g.shot_hit = nullptr;
         const auto it = g.shot.find(ctx.Context);
         if (it == g.shot.end()) return;
         if (!has_mark(ctx.Context)) g.shot.erase(it);
+        else if (!marks::usable(ctx.Context, ue::component_owner(game::damage_source_character(ue::read_param_object(ctx, f, STR("DamageBuilder")))))) return;   // the hit leaves it on
         else if (!coop::s.enemy_turn || ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) g.shot_hit = ctx.Context;   // not a Burn that a hero gave it
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
