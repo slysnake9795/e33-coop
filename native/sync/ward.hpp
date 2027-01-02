@@ -1,4 +1,4 @@
-// Wards: an enemy's shield against frost and shock (Dan's design, January 2027). The numbers are in common/ward.hpp and balance.txt.
+// Wards: an enemy's shield against frost, shock and Burn (Dan's design, January 2027). The numbers are in common/ward.hpp and balance.txt.
 #pragma once
 
 #include <cstdint>
@@ -14,6 +14,8 @@ void init(HookBus& bus);   // after frost and shock: they still see the Ward tha
 void tick();               // the line on screen
 
 bool up(RC::Unreal::UObject* stats);                      // no frost and no shock for this one
+bool keeps_burn_off(RC::Unreal::UObject* stats);          // no new Burn, also not from the hit that has just broken the last Ward. Burn that is there already goes on
+bool fails_burn_roll();                                   // the game rolls for a status right now, and it is a Burn that a Ward keeps off (once for each)
 void give_back(RC::Unreal::UObject* stats, const char* why);   // a freeze or an Overload is over: a boss gets one back
 
 // The living enemies that have or had Wards, for their pictures (ui/plates_ui.cpp). look: see common/ward.hpp.

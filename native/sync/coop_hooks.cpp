@@ -2,6 +2,7 @@
 #include "coop_internal.hpp"
 #include "fixed_hit.hpp"
 #include "hero_skills.hpp"
+#include "ward.hpp"
 
 namespace e33::coop::detail {
 
@@ -846,6 +847,7 @@ void subscribe()
             if (!s.battle.active || s.battle.turn == 0) { offturn_draw(ctx, f, kind, fname); return; }
             const std::string stream = gameplay_stream(ctx, fname);
             if (!stream.empty()) replace_draw(ctx, f, kind, stream);
+            if (kind == RandomKind::FloatInRange && stream.find(":ActivateBuff:") != std::string::npos && ward::fails_burn_roll()) *static_cast<double*>(ctx.RESULT_DECL) = 2;   // between 0 and 1, a status needs at most its chance
         });
     }
 

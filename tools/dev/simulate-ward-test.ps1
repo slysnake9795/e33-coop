@@ -16,15 +16,25 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry.
-$act1 = $sc.name -ne "ward"
-if ($sc.sure_crits -isnot [array] -or $sc.defense_turns[0] -isnot [array] -or $sc.learn -isnot [array] -or $sc.party.Count -ne 2 -or $sc.actions.Count -ne $(if ($act1) { 5 } else { 8 })) { exit 1 }
-if (-not $act1 -and ($sc.prep.Lune.Count -ne 7 -or $sc.prep.Lune[3].shock -isnot [array] -or $sc.prep.Lune[6].freeze -isnot [array])) { exit 1 }
+$burn = $sc.name -eq "ward_burn"; $act1 = -not $burn -and $sc.name -ne "ward"
+if ($sc.sure_crits -isnot [array] -or $sc.defense_turns[0] -isnot [array] -or $sc.learn -isnot [array] -or $sc.party.Count -ne 2 -or $sc.actions.Count -ne $(if ($act1) { 5 } elseif ($burn) { 7 } else { 8 })) { exit 1 }
+if ($burn -and ($sc.prep.Lune.Count -ne 4 -or $sc.prep.Lune[3].freeze -isnot [array] -or $sc.prep.Lune[3].statuses -isnot [array])) { exit 1 }
+if (-not $act1 -and -not $burn -and ($sc.prep.Lune.Count -ne 7 -or $sc.prep.Lune[3].shock -isnot [array] -or $sc.prep.Lune[6].freeze -isnot [array])) { exit 1 }
 # A lineup that the game doesn't have gives a fight without enemies (first run, build 210).
 if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + '",') -Quiet)) { exit 1 }
 $spoil = $env:SPOIL
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
-if ($act1) {
+if ($burn) {
+    $state = { param($t, $n) Add "tr_turn" $t '{"actor":"A"}'; Add "coop_enemy_state" $t ('{"spot":0,"fields":{' + $(if ($n) { '"buff:BP_BattleBuff_Burn_C":' + $n }) + '}}') }
+    $no = '{"spot":0,"stacks":3,"rolled":true,"taken_off":' + $(if ($spoil) { "true" } else { "false" }) + ',"has":0}'
+    & $state 1 0; Add "ward_unit" 1 '{"enemy":"SM_Boss_Eveque_ShieldTutorial","wards":1,"strong":81}'
+    Add "ward_hit" 1 '{"element":2,"lost":60,"strong":81,"left_before":1,"worn_before":0,"left":1,"worn":60,"broke":0}'; Add $(if ($spoil) { "ward_burn_gain" } else { "burn_warded" }) 1 $no
+    & $state 2 0; Add "ward_hit" 2 '{"element":2,"lost":60,"strong":81,"left_before":1,"worn_before":60,"left":0,"worn":0,"broke":1}'; Add "burn_warded" 2 $no
+    & $state 3 0; Add $(if ($spoil) { "burn_warded" } else { "ward_burn_gain" }) 3 $no
+    & $state 4 3; Add "frost_frozen" 4 '{}'; if (-not $spoil) { Add "ward_back" 4 '{"why":"freeze","left":1,"start":1}' }; Add "burn_warded" 4 $no
+    & $state 5 $(if ($spoil) { 0 } else { 3 })
+} elseif ($act1) {
     $foes = @{ ward_lusters = "GO_Cruler 2 0,GO_Luster 0 1,GO_Bruler 1 0"; ward_cultists = "SC_CultistDualSword 1 1,SC_CultistHeavy 3 1"; ward_lampmaster = "SC_LampMaster 4 3" }[$sc.name] -split ","
     Add "tr_turn" 1 ('{"actor":"A","state":{"enemies":[' + (@($foes | ForEach-Object { 1 }) -join ",") + ']}}')
     foreach ($f in $foes) {
@@ -58,7 +68,7 @@ $env:LINEUPS = Join-Path $PSScriptRoot "..\..\native\common\lineups.hpp"
 $bad = 0
 function Check($ok, $text) { Write-Host "$(if ($ok) { 'OK ' } else { 'WRONG' }) $text"; if (-not $ok) { $script:bad++ } }
 try {
-    foreach ($case in "eveque", "eveque 1", "act1", "act1 1") {
+    foreach ($case in "eveque", "eveque 1", "act1", "act1 1", "burn", "burn 1") {
         $stage, $spoil = $case.Split(" "); $env:SPOIL = $spoil; $work = Join-Path $root "work-$stage$spoil"
         & (Join-Path $PSScriptRoot "ward-test.ps1") -Build $build -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -Work $work -Stage $stage
         $run = @(Get-ChildItem $work -Directory)[0].FullName
