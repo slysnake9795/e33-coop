@@ -133,6 +133,8 @@ try {
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
+            # After a crash the game stays open behind its error window: nothing more comes, so don't wait out the limit.
+            if (@(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }).Count) { Write-Host "   the game crashed, closing it."; Start-Sleep 5; Stop-Process -Name $proc -Force -ErrorAction SilentlyContinue; break }
             if (((Get-Date) - $shot).TotalSeconds -ge 2) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }

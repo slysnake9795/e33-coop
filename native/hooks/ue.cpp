@@ -71,6 +71,8 @@ bool head_of(const void* o, Head& h)
     const auto at = reinterpret_cast<uintptr_t>(o);
     if (at < 0x10000 || at % 8 != 0 || !copy_head(o, h)) return false;
     const auto [from, to] = game_exe();
+    // A class lies in the heap. With an address inside the exe there it is something else that also begins with a function table, like the data of a text (crash in build 260).
+    if (h.cls >= from && h.cls < to) return false;
     return h.table >= from && h.table < to && h.cls > 0x10000 && h.cls % 8 == 0 && !(h.flags & kDestroyed);
 }
 
