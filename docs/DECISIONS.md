@@ -1360,7 +1360,7 @@ The price: such a door stays closed on the other PC until somebody opens it ther
 
 **Trying a lost fight again**: the joining PC began the first turn 0.1 s before the host's start message, because the lost fight was still marked as ending; another attack and other damage until the next turn. Now it waits there as in every other fight.
 
-**To check in the logs**: `coop_shot_target_kind` and `coop_freeaim_world_hit` on the PC that shoots, `coop_freeaim_world_replayed` with `ok` on the other; no `coop_wheel_keys` (it would mean that the first fix missed a case); `coop_jump_from_wait`. None of this has run in the game yet.
+**To check in the logs**: `coop_shot_target_kind` and `coop_freeaim_world_hit` on the PC that shoots, `coop_freeaim_world_replayed` with `ok` on the other; no `coop_wheel_keys` (it would mean that the first fix missed a case); `coop_jump_from_wait`. Shots at targets passed on one PC with build 288 (20270102-075344-shots.zip), a real cage and two PCs not yet; the rest has not come up in the game yet.
 
 ## D79 — Shock: fewer stacks for big enemies, jumps that can be felt (2027-01-02, Dan: "the only change I want to make now is shock")
 **What the log showed** (two PCs, build 276, 22 fights, 374 turns): 25 critical lightning hits of Lune's left shock on an enemy, nobody was Overloaded, and 30 jumps did 135 damage together. Two reasons. Brulers and Crulers have a Break bar of 80 % and so needed 27 stacks, while a critical hit gives them 2 or 3. And with so few stacks of 27 only 4 to 11 % of a hit jumped. In the Cruler fights the shock came when the Cruler was the last one alive: then nothing can jump, and only Overloaded pays.
