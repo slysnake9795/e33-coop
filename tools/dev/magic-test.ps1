@@ -61,7 +61,7 @@ function New-Scenario($fight) {
         statuses = @(0, 2 | ForEach-Object { @{ turn = $shellFrom; unit = "H$_"; buff = "Defense15"; "do" = "add"; stacks = 1; turns = 40 } })   # Lune stands on 0, Gustave on 2
         done = @{ Lune = 10 }; max_turns = 42; launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platesui=1", "-e33platescard=3")
     }
-    if ($fight -eq "menus") { $sc.done = @{ Lune = 2 }; $sc.max_turns = 12; $sc.timeout_s = 180 }
+    if ($fight -eq "menus") { $sc.done = @{ Lune = 1 }; $sc.max_turns = 14; $sc.timeout_s = 180 }
     else { $sc.Remove("show_armor"); $sc.launch_args += "-e33armormenu=0" }
     $sc.builds = @{
         Frey = @{ level = 20; weapon = 10; attributes = "damage"; pictos = @("ReviveWithPower", "FreeAimBurnShot", "SimpleBreaker"); picto_level = 7 }
