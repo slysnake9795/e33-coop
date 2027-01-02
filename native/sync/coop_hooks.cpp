@@ -134,7 +134,9 @@ void subscribe()
             s.battle.next_enemy = slot && *slot && !game::is_player(*slot);
             return;
         }
-        if (s.role != Role::Client || s.battle.ending) return;
+        // After a lost fight that is tried again, the fight before is still marked as ending here while the new one is already being set up. Its first turn then
+        // began without the host's word: another attack, other damage (two PCs, 2027-01-01, 17:52).
+        if (s.role != Role::Client || (s.battle.ending && (s.battle.active || !s.setup.open))) return;
         ++s.battle.sct_seq;
         if (ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) return;
         // Premier tour d'un combat engagé ici avant que le mod le lance (pion suiveur) : le combat n'est pas encore
@@ -160,6 +162,8 @@ void subscribe()
         }
         auto it = b.host_turns.find(next);
         if (it == b.host_turns.end()) return;   // combat fini chez l'hôte
+        // Taken over now, not at the next frame: this turn's enemy picks its attack before that, with its own dice.
+        if (first && !b.active && game::in_battle()) { s.next_trigger_try = 0; start_pending_battle(); }
         auto** slot = static_cast<UObject**>(ue::param_address(ctx, f, STR("Character")));
         if (!slot) return;
         UObject* local = *slot;
@@ -808,7 +812,7 @@ void subscribe()
     // Entrées de défense parasites sur un héros d'un autre joueur (ex. parade d'un joueur sur une attaque de groupe) :
     // la fenêtre est annulée, seul le résultat du propriétaire compte.
     for (const wchar_t* name : {L"TryStartParry", L"TryStartDodge", L"TryStartJump", L"TryStartGradientParry"}) {
-        bus.post(fn(game::path::BattleChar, name), [name](HookCtx& ctx, UFunction*) {
+        bus.post(fn(game::path::BattleChar, name), [name](HookCtx& ctx, UFunction* f) {
             if (s.role == Role::Solo || !s.battle.active || s.imposing) return;
             UObject* hero = ctx.Context;
             if (!game::is_player(hero)) return;
@@ -818,6 +822,14 @@ void subscribe()
                 if (++s.defense_try_logs <= 60)
                     log().write("coop_defense_try", JsonObj().add("fn", ue::to_utf8(name)).add("spot", game::spot(hero))
                                                        .add("block_all", ue::get_bool(game::battle_manager(), STR("BlockAllDefensiveMoves"))), s.battle.turn);
+                return;
+            }
+            // Right after a hit, what runs on this hero is the defense of its own player. Undoing that took the counterattack away as well: 13 of Gustave's
+            // jump counters against the Curator never came on the other PC, whose player had pressed a moment later (two PCs, 2027-01-01).
+            if (auto it = s.battle.imposed_at.find(game::spot(hero)); it != s.battle.imposed_at.end() && s.now - it->second < 1.5) {
+                bump("stray_defenses_after_hit");
+                log().write("coop_stray_defense_kept", JsonObj().add("fn", ue::to_utf8(name)).add("spot", it->first).add("after_s", s.now - it->second)
+                                                           .add("success", ue::read_out_bool(ctx, f, STR("Success")).value_or(false)), s.battle.turn);
                 return;
             }
             game::cancel_defense(hero);

@@ -32,6 +32,7 @@
 #include "../common/jsonlog.hpp"
 #include "../common/prof.hpp"
 #include "../common/scene_wait.hpp"
+#include "../common/world_diff.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/hookbus.hpp"
 #include "../hooks/reflect.hpp"
@@ -217,6 +218,7 @@ struct S {
     double pending_world_at = 0;
     int world_mismatch_streak = 0;
     std::set<std::string> world_ignored;          // client : parties qu'un instantané n'a pas réparées (plus de resynchro)
+    world_diff::Kept interacted_kept;             // client: things used on one PC only, known and left alone (D78)
     std::set<std::string> resync_parts;           // client : parties en écart de la dernière demande d'instantané
     double resync_at = -1;                        // client : instant de cette demande (-1 : aucune en cours)
     std::map<std::string, int> resync_failures;   // client : instantanés de suite qui n'ont pas réparé cette partie
@@ -516,12 +518,21 @@ void walked_out();                                  // this player's hero just w
 bool grants(uint8_t player);                        // host: that player may take the lead now
 bool personal(const std::string& actor);            // ropes, holds, grapple points: not replayed for the other hero
 bool item(const std::string& actor);                // lying in the level: passed on without the lead
+inline const std::string kShot = "freeaim:";        // before the path of a target that was shot at
+inline bool shot(const std::string& actor) { return actor.rfind(kShot, 0) == 0; }
+inline bool anyones(const std::string& actor) { return item(actor) || shot(actor); }   // the host passes it on, whoever leads
 bool come_for_scene();                              // true: just brought to the leader, wait a moment
 void free_tick();
 void lead_tick();
 void lead_kept();                                   // F8: the lead is taken for good
 uint8_t settled_leader();                           // whose ways out of the area work
 bool hunted();                                      // enemies are awake in this game
+}
+
+// Shots at buttons and at the targets of paint cages (explore_shots.cpp).
+namespace shots {
+void received(const std::string& path);
+void tick();
 }
 
 // Enemies walking around are in the same place on every PC (explore_enemies.cpp).

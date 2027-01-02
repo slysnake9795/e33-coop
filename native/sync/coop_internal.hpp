@@ -207,6 +207,8 @@ struct Battle {
     std::map<int, uint16_t> hit_seq;                       // emplacement -> n° de coup reçu dans le tour
     std::map<UObject*, LocalHit> local_hits;               // composant de stats -> coup en cours (héros d'ici)
     ULONGLONG wait_parry_at = 0;                           // appui de parade vu pendant une attente figée (GetTickCount64), D32
+    ULONGLONG wait_jump_at = 0;                            // the same for a jump
+    std::map<int, double> imposed_at;                      // spot of another player's hero -> when a defense was last put on it here
     std::map<UObject*, int> imposed_check;                 // composant de stats -> défense imposée (vérification du verdict)
     // Parade en duo : défense retenue ici pour chaque coup reçu par un héros pendant le tour (résultat du propriétaire)
     bool duo_parry = false;                                // réglage de l'hôte pour ce combat (BattleStart)
@@ -511,6 +513,7 @@ void pump_network();
 void advance_clock(double dt);
 void bump_max(const char* name, int v);
 bool parry_key_down();
+bool jump_key_down();
 bool handle_battle_common(Peer& p, proto::Message& m);
 uint8_t free_player_id();
 void send_roster();
@@ -569,6 +572,7 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
 UObject* blocked_context(size_t i);
 std::optional<int> context_priority(UObject* imc);
 void enforce_input_block();
+void wheel_keys_tick();
 void restore_turn_contexts();
 std::vector<uint8_t> align_missing(uint32_t turn);
 void align_tick();
@@ -609,6 +613,7 @@ bool wait_for(const char* site, Cond cond, double timeout_s)
     // Attente d'un résultat de défense : appui de parade d'ici relevé (front montant, voir parry_key_down).
     const bool watch_parry = std::strcmp(site, "defense") == 0;
     bool parry_was_down = watch_parry && parry_key_down();
+    bool jump_was_down = watch_parry && jump_key_down();
     ULONGLONG next_poll = 0;
     while (!cond()) {
         if (watch_parry && GetTickCount64() >= next_poll) {
@@ -616,6 +621,9 @@ bool wait_for(const char* site, Cond cond, double timeout_s)
             const bool down = parry_key_down();
             if (down && !parry_was_down) { s.battle.wait_parry_at = GetTickCount64(); bump("parry_presses_during_wait"); }
             parry_was_down = down;
+            const bool jump = jump_key_down();
+            if (jump && !jump_was_down) { s.battle.wait_jump_at = GetTickCount64(); bump("jump_presses_during_wait"); }
+            jump_was_down = jump;
         }
         const double elapsed = (GetTickCount64() - start) / 1000.0;
         if (elapsed > timeout_s || s.ended) { ok = false; break; }

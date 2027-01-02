@@ -20,7 +20,7 @@ constexpr double kVerifyDelay = 2.0;        // vérification après l'applicatio
 constexpr double kBlockAfterFail = 300.0;   // après un échec : instantané direct pendant 5 min
 constexpr size_t kPageBytes = 30000;        // charge utile d'une page de WorldLeaves (fragmentée par le lien, D11)
 
-bool repairable(const std::string& part) { return part == "gold" || part == "inventory2" || part == "flags"; }
+bool repairable(const std::string& part) { return part == "gold" || part == "inventory2" || part == "flags" || part == "interacted2"; }
 
 std::string lower(std::string v)
 {
@@ -141,6 +141,27 @@ void apply_flags(const std::vector<proto::LeafEntry>& host, ApplyOut& o)
     for (auto& [n, v] : mine) if (!theirs.count(n)) o.note("flag:" + n, v == "1", false, "local only");
 }
 
+// Things used on one PC only (doors, targets, journals): nothing in the game marks one as used without using it, so the difference is remembered and the
+// lists are compared without it from then on. Before, the host's whole game was loaded for it, twice in one evening (two PCs, 2027-01-01).
+void apply_interacted(const std::vector<proto::LeafEntry>& host, ApplyOut& o)
+{
+    s.interacted_kept.clear();   // the list below is this PC's own one again
+    std::map<std::string, reflect::Leaves> here;
+    world_parts(&here);
+    reflect::Leaves theirs;
+    for (auto& l : host) theirs.emplace_back(l.key, l.value);
+    const auto k = world_diff::difference(here["interacted2"], theirs);
+    std::string mine_only, host_only;
+    for (auto& n : k.only_here) mine_only += (mine_only.empty() ? "" : ",") + n;
+    for (auto& n : k.only_host) host_only += (host_only.empty() ? "" : ",") + n;
+    const bool load = world_diff::worth_loading(k);
+    log().write("coop_interacted_differs", JsonObj().add("only_here", mine_only).add("only_host", host_only).add("load", load));
+    if (load) { o.note("chest", 1, false, "opened on one PC only"); return; }
+    s.interacted_kept = k;
+    bump("interacted_kept");
+    o.note("interacted", static_cast<int64_t>(k.only_here.size() + k.only_host.size()), true);
+}
+
 void repair_log(const char* result, const ApplyOut* o = nullptr, const std::string& still = {})
 {
     std::string parts;
@@ -245,6 +266,8 @@ void send_world_leaves(uint8_t to, const proto::WorldLeavesRequest& rq)
             // Casse d'origine (l'empreinte est en minuscules) : le client la passe telle quelle au jeu.
             for (auto& [k, v] : eco)
                 if (k != "gold" && v != 0 && !skin_or_face(lower(k))) out.push_back({k, std::to_string(v)});
+        } else if (part == "interacted2") {
+            for (auto& [p, v] : leaves[part]) out.push_back({p, v});
         } else {
             for (auto& [p, v] : leaves[part])
                 if (std::string n = flag_name(p); !n.empty()) out.push_back({n, v});
@@ -274,7 +297,8 @@ void send_world_leaves(uint8_t to, const proto::WorldLeavesRequest& rq)
 bool try_world_repair(const std::string& differ, const std::vector<std::string>& parts)
 {
     if (!world_repair_on() || parts.empty() || s.wr.st != S::Repair::St::None) return false;
-    if (s.now < s.wr.blocked_until) { log().write("coop_world_repair_skipped", JsonObj().add("parts", differ).add("why", "failed recently")); return false; }
+    const bool remembered = parts.size() == 1 && parts[0] == "interacted2";   // nothing is changed in the game for these, so nothing can have failed
+    if (s.now < s.wr.blocked_until && !remembered) { log().write("coop_world_repair_skipped", JsonObj().add("parts", differ).add("why", "failed recently")); return false; }
     for (const std::string& p : parts)
         if (!repairable(p)) { log().write("coop_world_repair_skipped", JsonObj().add("parts", differ).add("why", "not repairable: " + p)); return false; }
     auto& r = s.wr;
@@ -327,6 +351,7 @@ void world_repair_tick()
             if (part == "gold") apply_gold(host, o);
             else if (part == "inventory2") apply_inventory(host, o);
             else if (part == "flags") apply_flags(host, o);
+            else if (part == "interacted2") apply_interacted(host, o);
         }
         // Événement : le relevé d'économie (builds.cpp) reprend sa référence au lieu d'envoyer ces écarts à l'hôte.
         touch();

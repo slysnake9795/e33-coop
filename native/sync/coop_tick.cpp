@@ -355,6 +355,7 @@ void tick(double dt)
     { prof::Scope p("enemy_hooks"); enemy_ai_hooks_tick(); }   // avant le choix de l'ennemi (≈ 0,8 s après son début de tour)
     if (s.battle.active && !s.battle.hold && !explore::remote_paused() && !explore::local_paused() && !game::pause_menu_visible()) s.battle.timer_elapsed += dt;
     if (s.battle.active && !s.input_enabled) enforce_input_block();
+    wheel_keys_tick();
     if (s.role == Role::Client) start_pending_battle();
     { prof::Scope p("explore"); explore::tick(s.now); }
     victory::tick();

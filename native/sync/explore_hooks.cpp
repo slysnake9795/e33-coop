@@ -54,6 +54,12 @@ void subscribe()
             const bool instant = ue::read_param_int(ctx, f, STR("Instant")).value_or(0) != 0;
             const std::string path = object_path(ctx.Context);
             if (own::personal(path)) return;
+            // A kind of thing whose own function calls the one that it is made from is heard twice at once. The other PC then took it twice as well: a journal
+            // counted as two there (two PCs, 2027-01-01).
+            static std::string last;
+            static double last_at = -1;
+            if (path == last && s.now - last_at < 0.05 && s.now >= last_at) return;
+            last = path; last_at = s.now;
             sc.touched = path; sc.touched_at = s.now;
             if (!own::claim("interaction") && !own::item(path)) {
                 bump("local_actions_on_follower");
@@ -82,24 +88,7 @@ void subscribe()
         const bool value = ue::read_param_int(ctx, f, STR("Value")).value_or(0) != 0;
         if (id) on_local_flag(id, value);
     });
-    // Tirs du pilote en exploration (point 4 de la liste de Killian : sphères de peinture, cages, boutons) : le projectile
-    // qui touche un objet du monde cible du tir (interface BPI_FreeAimTarget_World : FreeAimHit) est publié en
-    // WorldInteract « freeaim: » ; le suiveur appelle FreeAimHit sur le même objet. Les combattants du monde (ennemis,
-    // pions) sont exclus : un tir sur un ennemi lance un combat, qui suit son propre chemin.
-    bus.post(L"/Game/Gameplay/WorldSkills/BP_FreeAimProjectile_Base.BP_FreeAimProjectile_Base_C:OnCollision", [](HookCtx& ctx, UFunction* f) {
-        if (!s.active || !sharing() || s.replaying || game::in_battle()) return;
-        UObject* target = ue::read_param_object(ctx, f, STR("OtherActor"));
-        static int logged = 0;
-        const bool hittable = target && ue::Call(target, STR("FreeAimHit")) && !ue::is_a(target, STR("BP_jRPG_Enemy_World_Base_Seamless_C")) &&
-                              !ue::is_a(target, STR("BP_jRPG_Character_World_C"));
-        if (logged < 40 && ++logged)
-            log().write("coop_freeaim_world_hit", JsonObj().add("target", target ? ue::short_name(target) : std::string("null"))
-                                                     .add("class", target ? ue::short_name(target->GetClassPrivate()) : std::string()).add("hittable", hittable).add("pilot", is_pilot()));
-        if (!hittable || !own::claim("shot")) return;
-        const std::string path = object_path(target);
-        s.net.publish(proto::WorldInteract{++s.seq, "freeaim:" + path, false}, true);
-        bump("freeaim_hits_published"); touch();
-    });
+    // Shots at things in the world: explore_shots.cpp.
     RC::Unreal::Hook::RegisterProcessEventPreCallback(&gpe_pe_hook, {false, false, STR("E33Coop"), STR("ExploreGPE")});
     bus.pre(L"/Game/Gameplay/DialogueSystem/BP_DialogueSystemComponent.BP_DialogueSystemComponent_C:OnChoiceMade", [](HookCtx& ctx, UFunction* f) {
         if (s.question_held && !s.replaying) { bump("choices_not_waited"); log().write("coop_choice_early", JsonObj()); }

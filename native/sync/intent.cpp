@@ -541,6 +541,9 @@ bool mirror_step(double now, const Hud& h)
         return true;
     }
     // 2. Page de la roue (rien ou visée libre : la page des actions, comme au début du tour).
+    // No menu there and none here (a stunned hero, an action already on its way): nothing to copy. Opening the wheel for a hero who can't act left the game
+    // thinking that it was open, and the next hero's turn got a wheel without keys: only Escape and skip turn worked (two PCs, 2027-01-01, 18:34).
+    if (!tgt && !want_tgt && w.page == MenuPage::None && page == MenuPage::None) return false;
     MenuPage want_page = w.page;
     if (want_page == MenuPage::None || want_page == MenuPage::FreeAim) want_page = g_mir.base != MenuPage::None ? g_mir.base : MenuPage::Actions;
     if (!tgt && page != want_page) return open_page(now, h, want_page);
@@ -998,6 +1001,13 @@ void release_camera(double now, const char* why)
 }
 
 } // namespace
+
+bool at_action_wheel()
+{
+    if (!local_turn()) return false;
+    const Hud h = hud();
+    return h.wheels && h.tm && active_page(h) == MenuPage::Actions && !selection_targeting(h);
+}
 
 void init(const Net& net)
 {

@@ -374,7 +374,7 @@ bool handle(uint8_t from, const proto::Message& m)
         return true;
     }
     if (auto* wi = std::get_if<proto::WorldInteract>(&m)) {
-        if (s.host) { if (from != s.pilot && !own::item(wi->actor)) return true; s.net.relay(m, from, true); }
+        if (s.host) { if (from != s.pilot && !own::anyones(wi->actor)) return true; s.net.relay(m, from, true); }
         s.interactions.push_back(*wi);
         touch();
         return true;
@@ -478,6 +478,7 @@ void tick(double now)
         const bool local_moving_now = s.local_speed_at >= 0 && s.now - s.local_speed_at < 0.5 && s.local_speed > 50;
         if (pilot_moving || local_moving_now) s.last_motion_at = s.now;
     }
+    shots::tick();
     replay_tick();
     scene_tick();
     together_tick();

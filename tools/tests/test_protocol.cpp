@@ -9,6 +9,7 @@
 #include "../../native/common/enemy_hold.hpp"
 #include "../../native/common/scene_wait.hpp"
 #include "../../native/common/victory.hpp"
+#include "../../native/common/world_diff.hpp"
 #include "../../native/net/link.hpp"
 #include "../../native/net/steam.hpp"
 #include "../../native/protocol/messages.hpp"
@@ -663,8 +664,26 @@ static void test_enemy_hold()
     }
 }
 
+void test_world_diff()
+{
+    namespace w = e33::world_diff;
+    const w::Leaves beaten = {{"BattledEnemies#", "2"}, {"BattledEnemies{E33CoopTest}", "1"}, {"BattledEnemies{LD_Battle_Eveque}", "1"}};
+    CHECK(w::battled(beaten) == w::Leaves({{"BattledEnemies{LD_Battle_Eveque}", "1"}}));
+    const w::Leaves host = {{"I{ChestID_1}", "1"}, {"I{ObjectID_1}", "1"}, {"I{ObjectID_2}", "1"}};
+    w::Leaves here = {{"I{ChestID_1}", "1"}, {"I{ObjectID_1}", "1"}, {"I{ObjectID_3}", "1"}};
+    const auto k = w::difference(here, host);
+    CHECK(k.only_host == std::set<std::string>{"I{ObjectID_2}"} && k.only_here == std::set<std::string>{"I{ObjectID_3}"});
+    CHECK(!w::worth_loading(k) && w::as_on_host(here, k) == host);
+    CHECK(w::as_on_host(here, {}) == here && w::difference(host, host).empty());
+    here.emplace_back("I{ObjectID_2}", "1");   // the target is hit here later on: the same once more, nothing counted twice
+    CHECK(w::as_on_host(here, k) == host);
+    here.erase(here.begin());                  // a chest that only the host opened
+    CHECK(w::as_on_host(here, k) != host && w::worth_loading(w::difference(here, host)));
+}
+
 int main()
 {
+    test_world_diff();
     test_enemy_hold();
     test_scene_wait();
     test_victory();

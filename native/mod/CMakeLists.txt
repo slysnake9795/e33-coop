@@ -35,6 +35,7 @@ add_library(${TARGET} SHARED
     ../sync/explore_free.cpp
     ../sync/explore_pose.cpp
     ../sync/explore_replay.cpp
+    ../sync/explore_shots.cpp
     ../sync/explore_maps.cpp
     ../sync/explore_narrative.cpp
     ../sync/explore_together.cpp

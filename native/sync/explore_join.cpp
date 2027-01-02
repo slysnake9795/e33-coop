@@ -221,6 +221,7 @@ void client_join_tick()
         if (s.world_stable < 3.0) return;
         s.cj = S::ClientJoin::Joined;
         s.cj_joined_at = s.now;
+        s.interacted_kept.clear();   // from here on this is the host's game again
         s.world_mismatch_streak = 0;
         s.last_event_at = s.now;
         const std::string level = game::current_level();

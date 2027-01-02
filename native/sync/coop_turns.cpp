@@ -626,6 +626,32 @@ void restore_turn_contexts()
     }
 }
 
+// Safety net for a wheel whose keys do nothing (two PCs, 2027-01-01, 18:34: Dan had to skip the turn): the game brings the keys for the turn and for the
+// wheel by itself when it opens the wheel. One that is still missing after a good half second isn't coming any more.
+void wheel_keys_tick()
+{
+    static double next = 0, open_since = -1;
+    if (s.now < next && next - s.now < 1.0) return;
+    next = s.now + 0.2;
+    if (!s.battle.active || s.battle.ending || !s.input_enabled || !intent::at_action_wheel()) { open_since = -1; return; }
+    if (open_since < 0 || s.now < open_since) open_since = s.now;
+    if (s.now - open_since < 0.7) return;
+    UObject* sub = game::input_subsystem();
+    if (!sub) return;
+    s.input_sub = sub;
+    constexpr int kPriority[] = {99, 100};   // as the game gives them to PlayerTurn and MainWheel
+    for (size_t i = 0; i < std::size(kPriority); ++i) {
+        UObject* imc = blocked_context(i);
+        if (!imc || context_priority(imc)) continue;
+        if (game::is_game_paused() || detail::game_menu_open() || game::in_dialogue()) return;   // taken away on purpose
+        ue::Call add(sub, STR("AddMappingContext"));
+        if (!add) return;
+        add.set_object(STR("MappingContext"), imc).set_int(STR("Priority"), kPriority[i]).invoke();
+        bump("wheel_keys_restored");
+        log().write("coop_wheel_keys", JsonObj().add("added", ue::to_utf8(imc->GetName())).add("priority", kPriority[i]).add("open_s", s.now - open_since), s.battle.turn);
+    }
+}
+
 // Entrées de combat de cette instance : aucune pendant le tour du héros d'un autre joueur (roue, gradient, ciblage,
 // QTE, visée). local_turn : la fin du blocage ouvre le tour d'un héros d'ici.
 void set_local_input(bool enabled, const char* why, bool local_turn)

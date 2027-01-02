@@ -1337,3 +1337,25 @@ Most likely (not proven) the walk met an object that the game was just making or
 In that session 11 enemy turns had no seed; in none of them did the enemy hit a hero.
 **Now**: a path that once came from a living object (`recheck(path, function)`) is hooked only through such an object. The function is kept (`ue::Kept`) while the game refuses it, and dropped once it is gone. The fallback counts only turns in which the enemy hit a hero without any seed, and lets go only hooks whose function is still there.
 **To check in the logs**: no `coop_enemy_hooks_silent`, no `hooks_missing`, no `hooks` step in `frame_hitch` after the start; every `hook_error` has a later `hook_registered` for the same path. Not yet seen in the game.
+
+## D78 — What the session on build 276 showed: a wheel without keys, jump counters, paint cages, area reloads (2027-01-02, both PCs' logs of 2027-01-01, 17:24 to 20:37)
+
+**A turn that couldn't be played** (18:34): a hero was stunned, so that player's menu was "nothing". The other PC copies the menu and took "nothing" for "the first page": it opened the wheel for a hero who can't act. On that PC's next own turn the game then
+left out the keys of the wheel (`IMC_Battle_MainWheel`); only Escape and skip turn worked. **Now** nothing is opened when neither PC shows a menu. Besides, `wheel_keys_tick` gives the keys back if the wheel of an own hero has been open for 0.7 s without them (`coop_wheel_keys`).
+
+**Jumping against the Curator**: two faults on the joining side. The picture stands still at a hit (16 to 94 ms) until the other player's result is there, and a jump pressed in that moment was lost; a parry already had a rescue, a jump now has the same (`coop_jump_from_wait`).
+And a press of one's own key right after the other hero's jump was taken for a stray defense of that hero and undone, together with the jump that had just been copied: 13 of Gustave's counterattacks never came on the other PC, whose boss got the right health one turn later.
+Now a defense that was copied within the last 1.5 s is left alone (`coop_stray_defense_kept`).
+
+**Paint cages and other targets**: the projectile's `OnCollision`, which shots were shared by, is never called in the world, so no hit was ever passed on. `sync/explore_shots.cpp` hooks the targets' own `FreeAimHit` instead. It finds the kinds of targets that are loaded
+by one look through the game's classes: 3 s after a level comes up, every 15 s until there is one, then every 60 s. A hit goes to the other PC whoever leads, and waits there until the target is loaded.
+
+**Area reloads**: the joining PC loaded the host's game again three times (17:47, 18:46, 19:21), 5 to 8 s each. Twice because something had been used on one PC only (a cage's target, a door in the Manor), once because of the name that the mod itself gives to a merchant's duel. Now:
+a door or device waits behind the other player's talk (up to 300 s) instead of being dropped after 3 s; the duel's name doesn't count; and things used on one PC only are asked for, written down (`coop_interacted_differs`) and left alone. Only a chest that one PC alone has opened still loads the host's game.
+The price: such a door stays closed on the other PC until somebody opens it there.
+
+**Journals counted twice** on the joining PC: one reading was heard twice in the same moment and sent twice. Now once.
+
+**Trying a lost fight again**: the joining PC began the first turn 0.1 s before the host's start message, because the lost fight was still marked as ending; another attack and other damage until the next turn. Now it waits there as in every other fight.
+
+**To check in the logs**: `coop_shot_target_kind` and `coop_freeaim_world_hit` on the PC that shoots, `coop_freeaim_world_replayed` with `ok` on the other; no `coop_wheel_keys` (it would mean that the first fix missed a case); `coop_jump_from_wait`. None of this has run in the game yet.

@@ -642,12 +642,12 @@ void bump_max(const char* name, int v) { int& c = s.counters[name]; c = std::max
 // image, celui du héros d'ici. Un appui pendant l'attente n'est lu par le jeu qu'à l'image suivante : la parade du héros
 // d'ici était jugée ratée. On lit donc la touche de parade nous-mêmes pendant l'attente (E au clavier, RB à la manette),
 // et le coup du héros d'ici qui suit lance sa parade (même chemin que l'imposition d'un résultat).
-bool parry_key_down()
+static bool key_or_pad_down(int key, WORD button)
 {
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid != GetCurrentProcessId()) return false;
-    if (GetAsyncKeyState('E') & 0x8000) return true;
+    if (GetAsyncKeyState(key) & 0x8000) return true;
     struct Pad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };
     using GetState = DWORD(WINAPI*)(DWORD, Pad*);
     static GetState get = [] {
@@ -658,10 +658,14 @@ bool parry_key_down()
     if (!get) return false;
     for (DWORD i = 0; i < 4; ++i) {
         Pad p{};
-        if (get(i, &p) == 0 && (p.buttons & 0x0200)) return true;   // XINPUT_GAMEPAD_RIGHT_SHOULDER (RB)
+        if (get(i, &p) == 0 && (p.buttons & button)) return true;
     }
     return false;
 }
+
+bool parry_key_down() { return key_or_pad_down('E', 0x0200); }        // RB
+// Jump: the same happened to the second player against the Curator, three missed jumps were pressed in that moment (two PCs, 2027-01-01).
+bool jump_key_down() { return key_or_pad_down(VK_SPACE, 0x1000); }    // A
 
 // Messages de jeu communs (hôte et client) : stockés pour les points de synchro ; l'hôte relaie aux autres.
 bool handle_battle_common(Peer& p, proto::Message& m)
