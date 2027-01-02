@@ -149,6 +149,13 @@ jobs:
           "${{ github.sha }}" | Set-Content (Join-Path $env:BUILD_DIR ".cache_commit")
           Get-ChildItem pkg -Recurse | Select-Object FullName, Length
 
+      # Names for the offsets in a crash file (tools/dev/analyze/crash-stack.py prints main.dll+0x...): offset and function, one per line.
+      - name: Where each function lies in main.dll
+        run: |
+          $map = Get-ChildItem $env:BUILD_DIR -Recurse -Filter E33Coop.map | Select-Object -First 1
+          if (-not $map) { "no map"; exit 0 }
+          Select-String $map.FullName -Pattern '^\s*0001:[0-9a-f]+\s+(\S*e33\S*)\s+([0-9a-f]{16})' | ForEach-Object { $g = $_.Matches[0].Groups; "FN {0:X} {1}" -f ([Convert]::ToInt64($g[2].Value, 16) -band 0xFFFFFFF), $g[1].Value.Substring(0, [math]::Min(110, $g[1].Value.Length)) }
+
       - uses: actions/upload-artifact@v4
         with:
           name: e33coop-mod

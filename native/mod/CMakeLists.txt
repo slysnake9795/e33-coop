@@ -95,3 +95,6 @@ if(MSVC)
     target_compile_options(${TARGET} PRIVATE /utf-8)
 endif()
 target_link_libraries(${TARGET} PUBLIC UE4SS ws2_32 shell32 bcrypt winhttp)
+
+# Names of the functions by place, for reading crash files. Goes next to the DLL in the build folder and isn't shipped.
+target_link_options(${TARGET} PRIVATE /MAP)
