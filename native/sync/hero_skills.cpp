@@ -551,6 +551,7 @@ void double_burn(UObject* stats)
 {
     if (g.doubled) return;
     g.doubled = true;
+    if (ward::keeps_burn_off(stats)) { log().write("hs_burn_warded", JsonObj().add("spot", game::spot(ue::component_owner(stats))).add("burn", burn_stacks(stats)), turn()); return; }
     game::ModCall mod;
     const int before = burn_stacks(stats);
     const double damage = burn_damage(stats);

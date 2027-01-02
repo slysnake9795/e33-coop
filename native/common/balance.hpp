@@ -68,7 +68,7 @@ struct Rules {
     shock::Numbers shock_numbers;
     bool landed_on = false;                     // what an enemy gains when its attack lands (sync/landed.cpp)
     landed::Numbers landed_numbers;
-    bool wards_on = false;                      // enemies' shield against frost and shock (sync/ward.cpp)
+    bool wards_on = false;                      // enemies' shield against frost, shock and Burn (sync/ward.cpp)
     std::map<std::string, int> wards;
     ward::Numbers ward_numbers;
 };

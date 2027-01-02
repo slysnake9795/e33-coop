@@ -1203,6 +1203,11 @@ nor gives frost or Shock. Small health bars, with their plates and Wards, show o
 **Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
 **Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.
 
+**Burn too** (2027-01-02, Dan: "wards protect from burn stacks as well right?", then yes to the proposal): while a Ward is up, its owner gets no new Burn, from whatever it comes; the hit that breaks the last Ward gives none yet, the next one does. Burn that is there already goes on,
+also when a Ward comes back, but Thermal Transfer doesn't double it then. Burn's damage still doesn't wear a Ward down. Bleed is the only ailment that goes past a Ward.
+How: the game gives Burn itself (`ActivateBuff`, right after the hit), one status per cast with its stacks. The mod makes the game's roll for it fail (the same `RandomFloatInRange` that `coop_draws.cpp` replaces), so that nothing of it shows; should it stick all the same, it is taken off at once
+(`burn_warded` in the log: `rolled`, `taken_off`). Test: `ward-test.ps1 -Stage burn`. Not seen in the game yet.
+
 ## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
 **Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.
 **Decision**: a normal fight with fewer than four enemies in the game's tables is filled up to four, in every act and with any number of heroes, as soon as co-op is ready (always, once a save is loaded). Stronger stats still need four heroes.
