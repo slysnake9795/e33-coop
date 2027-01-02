@@ -6,7 +6,9 @@
 
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace e33::explore::detail::shots {
 
@@ -15,13 +17,16 @@ namespace {
 constexpr double kFirstLook = 3.0;    // after a level has come up
 constexpr double kLookAgain = 30.0;   // nothing found yet: cages are loaded when a hero comes near
 constexpr double kLookLater = 60.0;   // something found: there may be more kinds
+constexpr double kWalked = 300.0;      // a hero who stops this far (3 m) from the last look may be about to aim: new kinds come with the surroundings
+constexpr double kBetween = 4.0;       // but not more often than that
 constexpr size_t kMaxWaiting = 32;
 
 std::map<std::string, double> hit_at;          // target -> last time that it was hit here
 struct Waiting { std::string path; double next = 0, pause = 10; int tries = 0; };
 std::vector<Waiting> waiting;                  // hit on the other PC, not loaded here yet
 std::string level;
-double next_look = -1;
+double next_look = -1, last_look = -100;
+double looked_at[3]{}, was_at[3]{};            // where the hero stood at the last look, and half a second ago
 int found = -1;                                // kinds found in this level; -1: not looked yet
 
 bool fighter(UObject* o) { return ue::is_a(o, STR("BP_jRPG_Enemy_World_Base_Seamless_C")) || ue::is_a(o, STR("BP_jRPG_Character_World_C")); }
@@ -139,11 +144,21 @@ void tick()
         found = -1;
         next_look = s.now + kFirstLook;
     }
+    // Found in the test of build 286: a kind that came after a look was only noticed up to a minute later, and shots until then were lost. One shoots standing still,
+    // so the hero's stops are the moment to look, and the one in which a frame of some 20 ms shows least.
+    double at[3]{};
+    if (game::location(game::world_pawn(), at)) {
+        const auto off = [&at](const double (&p)[3]) { return std::hypot(at[0] - p[0], at[1] - p[1], at[2] - p[2]); };
+        if (off(was_at) < 5.0 && off(looked_at) > kWalked && s.now - last_look > kBetween && next_look > s.now && found >= 0) next_look = s.now;
+        std::copy(at, at + 3, was_at);
+    }
     // Each look goes through all objects of the game once (some milliseconds): seldom, and not on top of other such work.
     if (s.now >= next_look || next_look - s.now > kLookLater) {
         if (!prof::claim_heavy("shot_targets")) return;
         prof::Scope p("shot_targets");
         look();
+        last_look = s.now;
+        std::copy(at, at + 3, looked_at);
         next_look = s.now + (found > 0 ? kLookLater : kLookAgain);
         return;
     }

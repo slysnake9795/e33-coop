@@ -2478,9 +2478,11 @@ void run_explore_step(float dt)
         next_step("done");
     } else if (what == "shot_target") {
         static UObject* target = nullptr;
-        static double seen_at = -1, hit_at = -1;
+        static double seen_at = -1, hit_at = -1, from[3]{};
+        static int kinds = 0;
         if (first) {
             seen_at = hit_at = -1;
+            kinds = explore::shot_kinds();   // without the button's, which comes with it
             target = nullptr;
             using namespace RC::Unreal;
             UObject* pawn = game::explore_pawn();
@@ -2489,6 +2491,7 @@ void run_explore_step(float dt)
             double at[3]{};
             ue::Call b(gps, STR("BeginDeferredActorSpawnFromClass"));
             if (!pawn || !cls || !b || !game::location(pawn, at)) { fail("shot_target: no hero or no such class"); return; }
+            std::copy(at, at + 3, from);
             alignas(16) double t[12] = {0, 0, 0, 1, at[0] + 400, at[1], at[2] + 150, 0, 1, 1, 1, 0};   // FTransform: turn, place, size
             if (b.param_size(STR("SpawnTransform")) != sizeof t) { fail("shot_target: size of FTransform"); return; }
             b.set_object(STR("WorldContextObject"), pawn).set_object(STR("ActorClass"), cls).set_raw(STR("SpawnTransform"), t)
@@ -2496,11 +2499,17 @@ void run_explore_step(float dt)
             if (b.invoke()) target = b.out_object(STR("ReturnValue"));
             if (!target) { fail("shot_target: nothing appeared"); return; }
             if (ue::Call f(gps, STR("FinishSpawningActor")); f) f.set_object(STR("Actor"), target).set_raw(STR("SpawnTransform"), t).set_int(STR("TransformScaleMethod"), 1).invoke();
-            log().write("tr_shot_target", JsonObj().add("class", ue::short_name(target->GetClassPrivate())).add("kinds", explore::shot_kinds()));
+            log().write("tr_shot_target", JsonObj().add("class", ue::short_name(target->GetClassPrivate())).add("kinds", kinds));
         }
-        // The mod looks for kinds of targets every 30 s while it knows none, and hooks what it finds within a second.
-        if (seen_at < 0 && explore::shot_kinds() > 0) seen_at = g.step_t;
-        if (hit_at < 0 && seen_at >= 0 && g.step_t - seen_at > 3) {
+        // The hero walks some meters and stops: then the mod looks for new kinds, and hooks what it finds within a second. Never seen: shot at all the same after 25 s.
+        if (g.step_t > 5 && g.step_t < 9) {
+            double at[3]{};
+            UObject* pawn = game::explore_pawn();
+            const bool stuck = g.step_t > 7 && game::location(pawn, at) && std::hypot(at[0] - from[0], at[1] - from[1]) < 400;
+            if (pawn && (g.step_t < 7 || stuck)) game::move_pawn(pawn, stuck ? 0.55 : -0.55, stuck ? -0.83 : 0.83, 1);
+        }
+        if (seen_at < 0 && g.step_t > 9 && explore::shot_kinds() > kinds) { seen_at = g.step_t; log().write("tr_shot_kind", JsonObj().add("kinds", explore::shot_kinds()).add("after_s", g.step_t)); }
+        if (hit_at < 0 && ((seen_at >= 0 && g.step_t - seen_at > 2) || g.step_t > 25)) {
             hit_at = g.step_t;
             if (!ue::in_use(target)) { fail("shot_target: the target is gone"); return; }
             log().write("tr_shot", JsonObj().add("ok", explore::shoot(target)).add("after_s", g.step_t));

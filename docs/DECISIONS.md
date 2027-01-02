@@ -1349,7 +1349,8 @@ Now a defense that was copied within the last 1.5 s is left alone (`coop_stray_d
 
 **Paint cages and other targets**: the projectile's `OnCollision`, which shots were shared by, is never called in the world, so no hit was ever passed on. `sync/explore_shots.cpp` hooks the targets' own `FreeAimHit` instead. It finds the kinds of targets that are loaded
 by one look through the game's classes: 3 s after a level comes up, every 30 s until there is one, then every 60 s (`coop_shot_targets`, with its `ms`).
-In build 282 that look found nothing, ever: UE4SS's `FindAllOf` gives nothing for classes. It goes through all objects itself since (test: `enemies-test.ps1 -Shots 1`). A hit goes to the other PC whoever leads, and waits there until the target is loaded.
+In build 282 that look found nothing, ever: UE4SS's `FindAllOf` gives nothing for classes. It goes through all objects itself since (test: `enemies-test.ps1 -Shots 1`).
+Build 286 found the kinds, but one that came after a look was noticed up to a minute late. One shoots standing still, so since then it also looks whenever the hero stops, 3 m or more from the last look. A hit goes to the other PC whoever leads, and waits there until the target is loaded.
 
 **Area reloads**: the joining PC loaded the host's game again three times (17:47, 18:46, 19:21), 5 to 8 s each. Twice because something had been used on one PC only (a cage's target, a door in the Manor), once because of the name that the mod itself gives to a merchant's duel. Now:
 a door or device waits behind the other player's talk (up to 300 s) instead of being dropped after 3 s; the duel's name doesn't count; and things used on one PC only are asked for, written down (`coop_interacted_differs`) and left alone. Only a chest that one PC alone has opened still loads the host's game.

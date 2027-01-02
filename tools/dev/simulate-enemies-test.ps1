@@ -26,6 +26,7 @@ if ($sc.name -eq "shots_shared") {
     if ($who.shoot_back -ne 3 -or $who.enemy_walk) { throw "stand-in" }
     $l = @('{"ev":"coop_shot_targets","data":{"kinds":0,"classes":4000,"ms":6.1}}'); $peer = @('{"ev":"done","data":{}}')
     if ($env:SIM_BAD -ne "1") {
+        $l += '{"ev":"tr_shot_kind","data":{"kinds":5,"after_s":10.2}}'
         $l += '{"ev":"coop_shot_targets","data":{"kinds":2,"classes":4000,"ms":7.4}}', '{"ev":"coop_freeaim_world_hit","data":{"actor":"X"}}', '{"ev":"coop_freeaim_world_replayed","data":{"actor":"X","ok":true}}'
         $peer += '{"ev":"shot_heard","data":{"actor":"freeaim:X"}}'
     }
@@ -67,7 +68,7 @@ try {
         $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "enemies-test.ps1") -Build $build -Tools $tools -Win64 $win64 -Saves $saves -SteamExe $fake -Joining $join -Shots $shots -SettleSec 1 -PauseSec 2 -Work $work *>&1 | Out-String
         Write-Host $out
         $n = ([regex]::Matches($out, "(?m)^\s+BAD ")).Count
-        $want = @{ good = 0; bad = 9; "crash-once" = 0; "crash-always" = 0; "join-good" = 0; "join-bad" = 8; "shots-good" = 0; "shots-bad" = 4 }[$case]
+        $want = @{ good = 0; bad = 9; "crash-once" = 0; "crash-always" = 0; "join-good" = 0; "join-bad" = 8; "shots-good" = 0; "shots-bad" = 5 }[$case]
         Check ($n -eq $want) "$case, BAD lines: $n"
         $crashes = ([regex]::Matches($out, "before the main menu")).Count
         Check ($crashes -eq [int]@{ "crash-once" = 1; "crash-always" = 3 }[$case]) "startup crashes noticed: $crashes"

@@ -140,6 +140,8 @@ try {
             $peerLog = Join-Path $dir "stand-in.jsonl"
             $looks = @(& $ev "coop_shot_targets"); $most = if ($looks.Count) { ($looks | Measure-Object kinds -Maximum).Maximum } else { 0 }
             Look ($most -ge 1) "the mod finds the kinds of targets: $most, one look takes up to $(if ($looks.Count) { [Math]::Round(($looks | Measure-Object ms -Maximum).Maximum, 1) } else { '?' }) ms"
+            $kind = @(& $ev "tr_shot_kind")
+            Look ($kind.Count -eq 1) "a new kind was found once the hero had walked and stopped$(if ($kind.Count) { ': ' + [Math]::Round($kind[0].after_s - 7, 1) + ' s after the stop' })"
             Look (@(& $ev "coop_freeaim_world_hit").Count -eq 1) "a hit here was noticed once"
             Look (@(& $ev "shot_heard" $peerLog | Where-Object { $_.actor -like "freeaim:*" }).Count -eq 1) "the other player heard of it"
             Look (@(& $ev "coop_freeaim_world_replayed" | Where-Object { $_.ok }).Count -eq 1) "the other player's hit came here"
