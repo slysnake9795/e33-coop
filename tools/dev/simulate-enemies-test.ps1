@@ -20,7 +20,7 @@ if ([int]$env:SIM_CRASHES -ge @(Get-Content $tries).Count) {   # crashes in its 
 }
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 $join = [bool]$sc.join
-if ($join) { if ($sc.explore.Count -ne 4 -or -not $sc.explore[2].catches) { throw "scenario" } }
+if ($join) { if ($sc.explore.Count -ne 4 -or -not $sc.explore[2].catches -or $sc.launch_args -notcontains "-e33freefights=1") { throw "scenario" } }
 elseif ($sc.explore.Count -ne 6 -or $sc.explore[2].op -ne "enemy") { throw "scenario" }
 $who = Get-Content (Join-Path $dir "stand-in.json") -Raw | ConvertFrom-Json
 if ($who.enemy_walk.s -ne $(if ($join) { 12.6 } else { 14 })) { throw "stand-in" }

@@ -77,7 +77,7 @@ $other = [ordered]@{
 }
 if ($Joining) {
     $scenario = [ordered]@{
-        name = "enemies_shared_join"; join = $true; close_pause = $true; launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33updates=off")
+        name = "enemies_shared_join"; join = $true; close_pause = $true; launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33join=1", "-e33freefights=1", "-e33updates=off")   # in a test launch enemies leave the joining player alone unless told otherwise
         actions = @($attack); defense = @("parry"); immortal_heroes = $true
         action_delay_s = 1.0; combo_auto_success = 0; max_turns = 60; timeout_s = $LimitSec - 60; expect = @{ battle_end = "any" }
         explore = @(
