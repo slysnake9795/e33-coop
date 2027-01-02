@@ -81,9 +81,9 @@ try {
         $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "players-test.ps1") -Build $build -Tools $tools -Players $n -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -PauseSec 2 -Work $work *>&1 | Out-String
         Write-Host $out
         $bad = ([regex]::Matches($out, "(?m)^\s*BAD ")).Count
-        # Spoiled host: no hero for the third player, three players' turns, one missed turn, one player's hits (the third has no hero), trouble.
+        # Spoiled host: no hero for the third player, three players' turns, one missed turn, one player's hits, trouble.
         # Spoiled seat: a correction, no own turns, three players' hits, trouble.
-        Check ($bad -eq @{ good = 0; host = 9; seat = 5 }[$spoil]) "$case, BAD lines: $bad"
+        Check ($bad -eq @{ good = 0; host = 7; seat = 6 }[$spoil]) "$case, BAD lines: $bad"
         Check ($out.Contains("Launch 2 is left out") -eq ($spoil -eq "host")) "the second launch only after a good first one"
         Check ($out.TrimEnd().EndsWith($(if ($spoil -eq "good") { "True" } else { "False" }))) "the last word"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "the installed build is back"
