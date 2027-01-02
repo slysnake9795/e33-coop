@@ -14,8 +14,10 @@
 // "bleed 10 3 12": Sciel's bleed in Twilight, percent of the skill's damage that each stack does, turns, most stacks. A skill leaves one for each card in it, "bleeds SealedFate 50": half as many.
 // "harvest 5 30 4 8 30": heals so many percent for each stack, at most so many, stacks that raise one ally, all allies, and with how much health. "end_slice 200": percent of the damage left.
 // "bleed off": none. "twilight_plates 50": percent of the plates that count against Sciel's hits in Twilight (100: all).
-// "shock 1 3 50 1 3": stacks of a critical lightning hit, percent of health for one more, percent of a hit that jumps to each neighbor at most, turns, turns of Conductive Shock.
-// "overload 3 13 30 3 25": a Break bar's percent of health divided by this is what an enemy takes, heroes and enemies without such a bar, such bosses, turns, percent more elemental damage.
+// "shock 1 3 60 1 3 25": stacks of a critical lightning hit, percent of health for one more, percent of a hit that jumps to each neighbor at most, turns, turns of Conductive Shock,
+// percent that jumps at least (left out: 0).
+// "overload 10 13 15 3 25 5": a Break bar's percent of health divided by this is what an enemy takes, heroes and enemies without such a bar, such bosses, turns, percent more elemental
+// damage, stacks on top of the first number's (left out: 0).
 // "shock off": none of that.
 // "wards <enemy> 2": that enemy starts with two Wards (also "wards boss 1"). "ward 35 1": damage that each one takes, in percent of an ordinary enemy's health at that level, and how many
 // a boss gets back after a freeze or an Overload (common/ward.hpp). "wards off": none.
@@ -137,15 +139,15 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             continue;
         }
         if (w[0] == "shock" || w[0] == "overload") {
-            double v[5]{};
+            double v[6]{};
             auto& n = base.shock_numbers;
             const bool first = w[0] == "shock";
-            bool ok = w.size() == 6;
-            const double most[2][5] = {{100, 100, 100, 20, 20}, {100, 1000, 1000, 20, 900}};
-            for (size_t i = 0; ok && i < 5; ++i) ok = number(i + 1, most[first ? 0 : 1][i], v[i]);
+            bool ok = w.size() == 6 || w.size() == 7;
+            const double most[2][6] = {{100, 100, 100, 20, 20, 100}, {100, 1000, 1000, 20, 900, 1000}};
+            for (size_t i = 0; ok && i + 1 < w.size(); ++i) ok = number(i + 1, most[first ? 0 : 1][i], v[i]);
             if (!ok) { if (bad) bad->push_back(line.substr(0, 100)); continue; }
-            if (first) { n.per_hit = std::floor(v[0]); n.share = v[1]; n.mirror = v[2]; n.turns = std::floor(v[3]); n.long_turns = std::floor(v[4]); }
-            else { n.bar = v[0]; n.usual = std::floor(v[1]); n.boss = std::floor(v[2]); n.over_turns = std::floor(v[3]); n.weak = v[4]; }
+            if (first) { n.per_hit = std::floor(v[0]); n.share = v[1]; n.mirror = v[2]; n.turns = std::floor(v[3]); n.long_turns = std::floor(v[4]); n.first = std::min(v[5], v[2]); }
+            else { n.bar = v[0]; n.usual = std::floor(v[1]); n.boss = std::floor(v[2]); n.over_turns = std::floor(v[3]); n.weak = v[4]; n.base = v[5]; }
             continue;
         }
         if (w[0] == "ward" || w[0] == "wards") {
@@ -243,8 +245,8 @@ inline std::string text(const Rules& r)
          + ";end_slice " + num(l.burst) + ";twilight_plates " + num(a.twilight_plates);
     for (const auto& [n, c] : r.bleeds) out += ";bleeds " + n + " " + num(c);
     const auto& s = r.shock_numbers;
-    out += std::string(r.shock_on ? ";shock on" : ";shock off") + ";shock " + num(s.per_hit) + " " + num(s.share) + " " + num(s.mirror) + " " + num(s.turns) + " " + num(s.long_turns)
-         + ";overload " + num(s.bar) + " " + num(s.usual) + " " + num(s.boss) + " " + num(s.over_turns) + " " + num(s.weak);
+    out += std::string(r.shock_on ? ";shock on" : ";shock off") + ";shock " + num(s.per_hit) + " " + num(s.share) + " " + num(s.mirror) + " " + num(s.turns) + " " + num(s.long_turns) + " " + num(s.first)
+         + ";overload " + num(s.bar) + " " + num(s.usual) + " " + num(s.boss) + " " + num(s.over_turns) + " " + num(s.weak) + " " + num(s.base);
     const auto& h = r.landed_numbers;
     out += std::string(r.landed_on ? ";landed on" : ";landed off") + ";landed " + num(h.shell) + " " + num(h.shields) + " " + num(h.ap) + " " + num(h.leech) + " " + num(h.heal);
     out += std::string(r.wards_on ? ";wards on" : ";wards off") + ";ward " + num(r.ward_numbers.share) + " " + num(r.ward_numbers.back);

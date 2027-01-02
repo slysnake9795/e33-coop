@@ -32,7 +32,7 @@ if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + 
 $spoil = $env:SPOIL
 $l = @()
 function Add($ev, $turn, $data) { $script:l += '{"ev":"' + $ev + '","turn":' + $turn + ',"data":' + $data + '}' }
-Add "balance_rules" 0 '{"rules":"frost on;shock on;shock 1 3 50 1 3;overload 3 13 30 3 25;extra x y","unreadable":""}'
+Add "balance_rules" 0 '{"rules":"frost on;shock on;shock 1 3 60 1 3 25;overload 10 13 15 3 25 5;extra x y","unreadable":""}'
 foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A","state":{"enemies":[1,2,3]}}' }
 if ($gus) { Add "shock_overcharge" 1 ('{"spot":0,"stacks":12,"needs":13,"conductive":true,"turns":' + $(if ($spoil) { 1 } else { 3 }) + '}') }
 else { Add "shock_gain" 1 '{"spot":0,"lost":60,"max_hp":700,"got":3,"stacks":3,"needs":13,"conductive":false}' }

@@ -214,15 +214,17 @@ static void test_balance()
         const Numbers n;
         auto near = [](double a, double b) { return a - b < 1e-6 && b - a < 1e-6; };
         bad.clear();
-        const Rules o = from_host(text(parse("shock = 2, 4, 40, 2, 5\noverload 4 10 20 2 50\nshock 1 2\nshock maybe", defaults(), &bad)));
-        CHECK(defaults().shock_on && defaults().shock_numbers == n && bad.size() == 2 && o.shock_on && (o.shock_numbers == Numbers{2, 4, 40, 2, 5, 4, 10, 20, 2, 50}));
+        const Rules o = from_host(text(parse("shock = 2, 4, 40, 2, 5, 10\noverload 4 10 20 2 50 3\nshock 1 2\nshock maybe", defaults(), &bad)));
+        CHECK(defaults().shock_on && defaults().shock_numbers == n && bad.size() == 2 && o.shock_on && (o.shock_numbers == Numbers{2, 4, 40, 2, 5, 4, 10, 20, 2, 50, 10, 3}));
+        const Numbers old = parse("shock 1 3 50 1 3\noverload 3 13 30 3 25", defaults()).shock_numbers;   // lines without the last number: no least share, nothing on top
+        CHECK(old.first == 0 && old.base == 0 && needed(old, false, 80, false) == 27 && near(mirrored(old, {1}, 27), 0.5 / 27));
         CHECK(!from_host(text(parse("shock off", defaults()))).shock_on && text(defaults()).size() < 3000);
-        CHECK(needed(n, false, 30, true) == 10 && needed(n, false, 40, false) == 13 && needed(n, false, 60, true) == 20 && needed(n, false, 90, true) == 30);   // Evêque, Portier, Lampmaster, Simon
-        CHECK(needed(n, true, 0, false) == 13 && needed(n, false, 150, false) == 13 && needed(n, false, 1000, true) == 30 && needed(n, false, 0, false) == 13 && needed(n, false, 1, false) == 1);
+        CHECK(needed(n, false, 30, true) == 8 && needed(n, false, 40, false) == 9 && needed(n, false, 60, true) == 11 && needed(n, false, 80, false) == 13 && needed(n, false, 90, true) == 14);   // Evêque, Portier, Lampmaster, Cruler, Simon
+        CHECK(needed(n, true, 0, false) == 13 && needed(n, false, 150, false) == 13 && needed(n, false, 1000, true) == 15 && needed(n, false, 0, false) == 13 && needed(n, false, 1, false) == 5);
         CHECK(gained(n, 10, 696) == 1 && gained(n, 21, 700) == 2 && gained(n, 141, 232) == 21 && gained(n, 0, 696) == 0 && gained(n, 5, 0) == 0);
         State s;
         add(n, s, 6, false);
-        CHECK(s.stacks == 6 && s.turns == 1 && near(mirrored(n, s, 12), 0.25) && near(mirrored(n, s, 6), 0.5) && near(mirrored(n, s, 3), 0.5) && !overloads(s, 7) && overloads(s, 6));
+        CHECK(s.stacks == 6 && s.turns == 1 && near(mirrored(n, s, 12), 0.425) && near(mirrored(n, s, 6), 0.6) && near(mirrored(n, s, 3), 0.6) && mirrored(n, {}, 6) == 0 && !overloads(s, 7) && overloads(s, 6));
         turn_ends(s);
         CHECK(s.stacks == 6);   // not its turn
         turn_begins(s); turn_ends(s);

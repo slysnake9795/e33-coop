@@ -16,14 +16,16 @@ enum Element : int { Physical = 1, Lightning = 4 };   // EAttackType
 struct Numbers {
     double per_hit = 1;          // stacks of a critical lightning hit at least
     double share = 3;            // and one more for each time it takes this many percent of the target's health; 0: none
-    double mirror = 50;          // percent of a hit that jumps to each neighbor with all the stacks that it takes to overload, fewer with fewer
+    double mirror = 60;          // percent of a hit that jumps to each neighbor with all the stacks that it takes to overload
     double turns = 1;            // own turns that shock lasts
     double long_turns = 3;       // Conductive Shock
-    double bar = 3;              // an enemy takes the percent of its health that its Break bar holds, divided by this
+    double bar = 10;             // an enemy takes the percent of its health that its Break bar holds, divided by this, and "base" more
     double usual = 13;           // stacks of a hero, and of a normal enemy whose bar says nothing
-    double boss = 30;            // and of such a boss
+    double boss = 15;            // and of such a boss
     double over_turns = 3;       // own turns that it stays Overloaded, without new shock
     double weak = 25;            // percent more damage of every element then, not physical
+    double first = 25;           // percent of a hit that jumps with next to no stacks; from here it grows to "mirror"
+    double base = 5;             // see "bar"
     bool operator==(const Numbers&) const = default;
 };
 
@@ -31,7 +33,7 @@ struct Numbers {
 inline int needed(const Numbers& n, bool hero, double bar, bool boss)
 {
     if (hero || n.bar <= 0 || bar <= 0 || bar > 100) return std::max(1, static_cast<int>(hero || !boss ? n.usual : n.boss));
-    return std::max(1, static_cast<int>(std::lround(bar / n.bar)));
+    return std::max(1, static_cast<int>(std::lround(n.base + bar / n.bar)));
 }
 
 // lost: health that the critical hit took. No limit: whoever builds for it may overload somebody on the first turn (Dan).
@@ -63,7 +65,7 @@ inline void add(const Numbers& n, State& s, int stacks, bool conductive)
     s.turns = std::max(s.turns, static_cast<int>(n.turns) + s.begun);
     if (conductive) make_conductive(n, s);
 }
-inline double mirrored(const Numbers& n, const State& s, int needs) { return needs > 0 ? n.mirror / 100 * std::min(1.0, static_cast<double>(s.stacks) / needs) : 0; }
+inline double mirrored(const Numbers& n, const State& s, int needs) { return needs > 0 && s.stacks > 0 ? (n.first + (n.mirror - n.first) * std::min(1.0, static_cast<double>(s.stacks) / needs)) / 100 : 0; }
 inline bool overloads(const State& s, int needs) { return s.stacks > 0 && s.over == 0 && s.stacks >= needs; }
 inline void overload(const Numbers& n, State& s) { s = {0, 0, false, static_cast<int>(n.over_turns) + s.begun, s.begun}; }
 inline double hit_times(const Numbers& n, const State& s, int element) { return s.over > 0 && element > Physical ? 1 + n.weak / 100 : 1; }
