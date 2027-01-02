@@ -1,10 +1,10 @@
-# Hero armor and Magic Defense, see docs/DECISIONS.md D76. One fight by itself, one launch: Gustave and Lune at level 20 against the Lampmaster, which hits with its sword (physical) and with light
+# Hero armor and Magic Defense, see docs/DECISIONS.md D76. Two launches, both by themselves. First the fight, with the menus left as the game has them, so that nothing in them can stop it: Gustave and Lune at level 20 against the Lampmaster, which hits with its sword (physical) and with light
 # and darkness. Both heroes take every hit and can't die.
 #   Gustave  armor from three pictos that give no Defense (Powerful Revive, Burning Shots, Staggering Attack), no points in Defense
 #   Lune     no pictos, so no armor, and half of the points in Defense
 # So physical hits must come out smaller on Gustave, by what the armor says, and whole on Lune, however high the Defense; the other hits whole on Gustave and smaller on Lune, by what Defense says.
 # From turn 13 on both have Shell, which must take a fifth off both kinds.
-# On Gustave's first turn the hero's numbers and a picto's card are shown at the left for 14 seconds, made from the game's own menu parts: Armor and Magic Defense have to stand there.
+# Then a few turns of the same fight with the menu part on, for the menus alone: the hero's numbers and a picto's card are shown at the left for 14 seconds, made from the game's own menu parts: Armor and Magic Defense have to stand there.
 # Three beeps at the end, whatever happens. Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -51,7 +51,7 @@ function Save-Picture($dir) {
 }
 function Say($ok, $text) { Write-Host "   $(if ($ok) { 'OK ' } else { 'BAD' }) $text" }
 $shellFrom = 13
-function New-Scenario {
+function New-Scenario($fight) {
     $sc = [ordered]@{
         name = "magic"; save = "e33coop-test/REPEAT"; party = @("Frey", "Lune"); encounter = "SC_LampMaster"; enemy_level = 19
         unlock_jump = $true; expect = @{ battle_end = "any" }; items = @{ CleansingTint = 1 }; show_armor = @{ hero = "Frey"; picto = "CleansingTint"; seconds = 14 }
@@ -61,6 +61,8 @@ function New-Scenario {
         statuses = @(0, 2 | ForEach-Object { @{ turn = $shellFrom; unit = "H$_"; buff = "Defense15"; "do" = "add"; stacks = 1; turns = 40 } })   # Lune stands on 0, Gustave on 2
         done = @{ Lune = 10 }; max_turns = 42; launch_args = @("-e33solo=1", "-e33updates=off", "-e33rules=extra=off", "-e33platesui=1", "-e33platescard=3")
     }
+    if ($fight -eq "menus") { $sc.done = @{ Lune = 2 }; $sc.max_turns = 12; $sc.timeout_s = 180 }
+    else { $sc.Remove("show_armor"); $sc.launch_args += "-e33armormenu=0" }
     $sc.builds = @{
         Frey = @{ level = 20; weapon = 10; attributes = "damage"; pictos = @("ReviveWithPower", "FreeAimBurnShot", "SimpleBreaker"); picto_level = 7 }
         Lune = @{ level = 20; weapon = 10; attributes = "tank"; pictos = @(); picto_level = 1 }
@@ -105,7 +107,12 @@ function Show-Hits($ev) {
         else { Say ($part[$false] -lt 0.9) "   $(if ($phys) { "Gustave's armor held physical hits back" } else { "Lune's Magic Defense held magic back" })" }
     } }
     Say (-not @($all | Where-Object { $_.ev -eq "armor_error" }).Count) "problems reported by the mod: $(@($all | Where-Object { $_.ev -eq 'armor_error' }).Count)"
-    # The menu parts.
+}
+function Show-Menus($ev) {
+    $all = @(& $ev '"ev":"(armor_error|armor_menu_[a-z]+|ue_no_object_field)"')
+    foreach ($f in @($all | Where-Object { $_.ev -eq "armor_menu_fault" })) { Say $false "a fault in the menu part, caught: $($f.data.at)" }
+    $page = @($all | Where-Object { $_.ev -eq "armor_menu_attributes" })
+    Say ($page.Count -and $page[-1].data.shows -eq "Magic Defense") "the page for attribute points shows: $(if ($page) { $page[-1].data.shows } else { 'nothing' })"
     $hero = @($all | Where-Object { $_.ev -eq "armor_menu_hero" }); $card = @($all | Where-Object { $_.ev -eq "armor_menu_picto" })
     foreach ($h in @($all | Where-Object { $_.ev -eq "armor_menu_hook" -and -not $_.data.ok })) { Write-Host "      the game has no $($h.data.function) in $($h.data.class)" }
     Say ($hero.Count -and $hero[-1].data.shows -match "^Magic Defense \d+, Armor 300$") "the hero's numbers show: $(if ($hero) { $hero[-1].data.shows } else { 'nothing' })"
@@ -121,20 +128,21 @@ try {
     Copy-Item $new $dll -Force
     New-Item -ItemType Directory -Force $gamePics | Out-Null
     Copy-Item (Join-Path $Build "$pics\*") $gamePics -Force
-    foreach ($fight in , "fight") {
+    foreach ($fight in "fight", "menus") {
         $dir = Join-Path $batch $fight
         New-Item -ItemType Directory -Force $dir | Out-Null
         $scenario = Join-Path $dir "scenario.json"
-        Save-Json $scenario (New-Scenario)
-        $limit = 600
-        Write-Host "One fight by itself, hands off. About 7 minutes, three beeps when it is over."
+        Save-Json $scenario (New-Scenario $fight)
+        $limit = $(if ($fight -eq "menus") { 240 } else { 600 })
+        if ($fight -eq "fight") { Write-Host "1 of 2: armor, Magic Defense and Shell in a fight, hands off. About 7 minutes." }
+        else { Write-Host "2 of 2: the menus, hands off. About 2 minutes, then three beeps." }
         $t0 = Start-Game $SteamExe $scenario $dir $Win64 $Saves
         if (-not $t0) { Write-Host "   BAD the game never came up in this fight"; continue }
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
             # After a crash the game stays open behind its error window: nothing more comes, so don't wait out the limit.
-            if (@(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }).Count) { Write-Host "   the game crashed, closing it."; Start-Sleep 5; Stop-Process -Name $proc -Force -ErrorAction SilentlyContinue; break }
+            if (@(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 }).Count) { Write-Host "   the game crashed, closing it."; Start-Sleep 5; Stop-Process -Name $proc -Force -ErrorAction SilentlyContinue; Start-Sleep 3; break }
             if (((Get-Date) - $shot).TotalSeconds -ge 2) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
@@ -149,7 +157,7 @@ try {
         $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
         if (-not $log) { Write-Host "   BAD the game left no log"; continue }
         $ev = { param($p) @(Select-String -Path $log.FullName -Pattern $p | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { $_ | ConvertFrom-Json }) }
-        Show-Hits $ev
+        if ($fight -eq "menus") { Show-Menus $ev } else { Show-Hits $ev }
     }
 } catch {
     Write-Host "BAD the test script stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"

@@ -17,15 +17,19 @@ $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", "
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry, and lists with none.
 if ($sc.statuses -isnot [array] -or $sc.statuses.Count -ne 2 -or $sc.defense_turns[0] -isnot [array] -or $sc.party.Count -ne 2 -or $sc.actions.Count -ne 2) { exit 1 }
-if ($sc.builds.Frey.pictos.Count -ne 3 -or $sc.builds.Lune.pictos -isnot [array] -or $sc.show_armor.seconds -ne 14) { exit 1 }
+$menus = $null -ne $sc.show_armor
+if ($sc.builds.Frey.pictos.Count -ne 3 -or $sc.builds.Lune.pictos -isnot [array] -or $menus -eq ($sc.launch_args -contains "-e33armormenu=0")) { exit 1 }
 if (-not (Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + '",') -Quiet)) { exit 1 }
 $spoil = $env:SPOIL
 $l = @()
 function Add($ev, $turn, $data) { $script:l += (@{ ev = $ev; turn = $turn; data = $data } | ConvertTo-Json -Compress) }
 $armor = @{ Frey = 300; Lune = 0 }; $defense = @{ Frey = 20; Lune = 90 }
-foreach ($h in "Frey", "Lune") { Add "armor_hero" 1 @{ hero = $h; armor = $armor[$h]; defense = $defense[$h]; pictos = "" } }
+if ($menus) {
+if ($spoil) { Add "armor_menu_fault" 1 @{ at = "attribute page" } } else { Add "armor_menu_attributes" 1 @{ shows = "Magic Defense" } }
 Add "armor_menu_picto" 2 @{ picto = "Cleansing Tint"; shows = "Magic Defense 5, Armor 15" }
 Add "armor_menu_hero" 2 @{ shows = $(if ($spoil) { "Defense 20, " } else { "Magic Defense 20, Armor 300" }) }
+} else {
+foreach ($h in "Frey", "Lune") { Add "armor_hero" 1 @{ hero = $h; armor = $armor[$h]; defense = $defense[$h]; pictos = "" } }
 foreach ($t in 4, 5, 15, 16) { foreach ($h in "Frey", "Lune") { foreach ($element in 1, 6) { foreach ($extra in "", "crit", "Defenseless") {
     $power = 700; $shell = $t -gt 12
     # Like the game: every protection is a share of its own. The fault: Defense holds back physical hits too, as in the game without the mod.
@@ -35,6 +39,7 @@ foreach ($t in 4, 5, 15, 16) { foreach ($h in "Frey", "Lune") { foreach ($elemen
     $on = @($(if ($shell) { "Defense15_C" }), $(if ($extra -eq "Defenseless") { "Defenseless_C" }) | Where-Object { $_ }) -join " "
     Add "armor_hit" $t @{ enemy = $false; landed = $true; on = $h; element = $element; power = $power; attack = 700; defense = $defense[$h]; armor = $armor[$h]; dealt = [math]::Floor($dealt); critical = ($extra -eq "crit"); shield = 0; statuses = $on; by_statuses = "" }
 } } } }
+}
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 Set-Content (Join-Path $dir "result.json") '{"status":"pass","reason":"done"}'
 Start-Process (Join-Path $PSScriptRoot "SandFall-Win64-Shipping.exe") -ArgumentList "-n", "4", "127.0.0.1" -WindowStyle Hidden
@@ -48,9 +53,9 @@ try {
         & (Join-Path $PSScriptRoot "magic-test.ps1") -Build $build -Win64 $win64 -Saves $saves -SteamExe $fake -SettleSec 1 -Work $work
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
-        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 1) "one fight"
-        # Planted: physical hits on both heroes, with and without Shell (4), armor and high Defense not told apart (2), the menu (1).
-        Check ($said.Count -eq $(if ($spoil) { 7 } else { 0 })) "BAD lines: $($said.Count)"
+        Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 2) "two launches"
+        # Planted: physical hits on both heroes, with and without Shell (4), armor and high Defense not told apart (2), the menus (3).
+        Check ($said.Count -eq $(if ($spoil) { 9 } else { 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
         Check (Test-Path "$run.zip") "zip written"

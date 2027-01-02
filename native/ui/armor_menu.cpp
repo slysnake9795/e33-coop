@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../common/armor.hpp"
+#include "../common/cmdline.hpp"
 #include "../common/jsonlog.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/hookbus.hpp"
@@ -42,6 +43,34 @@ constexpr const wchar_t* kStatCell = L"/Game/UI/Widgets/Progression/Stats/Charac
 struct Filled { Part part; ue::Kept widget, from; bool preview = false; int looks = 0; ue::Kept ours; std::string told; };
 std::vector<Filled> g_filled;
 double g_now = 0, g_next_try = 0, g_wait = 3;
+
+// A fault in here must not take the game with it: the menus then stay as the game draws them, and the log says where it was (armor_menu_fault).
+bool g_off = false;
+const char* g_at = "";
+uintptr_t g_fault = 0;
+
+#ifdef _MSC_VER
+int fault(const EXCEPTION_POINTERS* e)
+{
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+    g_fault = reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+bool survives(void (*f)()) { __try { f(); return true; } __except (fault(GetExceptionInformation())) { return false; } }
+#else
+bool survives(void (*f)()) { f(); return true; }
+#endif
+
+void guarded(void (*f)())
+{
+    if (g_off || survives(f)) return;
+    g_off = true;
+    g_filled.clear();
+    log().write("armor_menu_fault", JsonObj().add("at", g_at).add("address", static_cast<int64_t>(g_fault)).add("exe", static_cast<int64_t>(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)))).add("ue4ss", static_cast<int64_t>(reinterpret_cast<uintptr_t>(GetModuleHandleW(L"UE4SS.dll")))));
+}
+
+// Launch option -e33armormenu=0: armor in fights, but the menus as in the game.
+bool wanted() { static const bool on = cmdline::arg(L"e33armormenu") != L"0"; return on && !g_off && armor::menus_planned(); }
 
 std::string read(const void* text, size_t n)
 {
@@ -109,7 +138,7 @@ std::string signature(UFunction* f)
 
 void note(Part part, HookCtx& ctx, UFunction* f, bool preview)
 {
-    if (!armor::menus_planned() || !ctx.Context) return;
+    if (!wanted() || !ctx.Context) return;
     UObject* from = subject(ctx, f, part, preview);
     auto it = std::find_if(g_filled.begin(), g_filled.end(), [&](const Filled& x) { return x.widget.is(ctx.Context); });
     if (it == g_filled.end()) {
@@ -294,16 +323,14 @@ bool call_about(UObject* w, const wchar_t* fn, UObject* about)
     return c.invoke();
 }
 
-} // namespace
-
-void tick(double dt)
+void parts()
 {
-    g_now += dt;
     if (!g_samples.empty() && g_now > g_samples_end) {
         for (auto& s : g_samples) if (UObject* w = s.get()) remove_widget(w);
         g_samples.clear();
     }
-    if (!armor::menus_planned() || !game::controller() || game::map_change_in_progress()) { g_filled.clear(); return; }
+    if (!wanted() || !game::controller() || game::map_change_in_progress()) { g_filled.clear(); return; }
+    g_at = "hooks";
     try_hooks();
     // By place: making a part of a menu can fill another one and so add to the list.
     for (size_t i = 0; i < g_filled.size(); ++i) {
@@ -311,6 +338,7 @@ void tick(double dt)
         Filled x = g_filled[i];
         --x.looks;   // three frames: a part that is only being built sets its texts once more
         if (UObject* w = x.widget.get()) {
+            g_at = x.part == Part::Picto ? "picto card" : x.part == Part::Hero ? "hero numbers" : "attribute page";
             if (x.part == Part::Picto) fill_picto(x, w);
             else if (x.part == Part::Hero) fill_hero(x, w);
             else fill_attributes(x, w);
@@ -319,9 +347,12 @@ void tick(double dt)
     }
 }
 
-void sample(const std::string& hero, const std::string& picto, double seconds)
+std::string g_sample_hero, g_sample_picto;
+
+void put_up_samples()
 {
-    g_samples_end = g_now + seconds;
+    const std::string &hero = g_sample_hero, &picto = g_sample_picto;
+    g_at = "the test's own parts";
     UObject* panel = put_up(g_watched[1].cls, 60, 250, 480, 130);
     UObject* card = put_up(g_watched[0].cls, 60, 420, 480, 240);
     g_next_try = 0;
@@ -330,6 +361,22 @@ void sample(const std::string& hero, const std::string& picto, double seconds)
     for (const auto& [key, i] : game::item_instances_by_name()) if (i && (armor::low(ue::get_name_string(i, L"ItemDefinitionID")) == armor::low(picto))) item = i;
     const bool a = call_about(panel, L"LoadCharacterData", game::character_data(hero)), b = call_about(card, L"SetPictoDataFromInstance", item);
     log().write("armor_menu_sample", JsonObj().add("hero", hero).add("picto", picto).add("hero_ok", a).add("picto_ok", b));
+}
+
+} // namespace
+
+void tick(double dt)
+{
+    g_now += dt;
+    guarded(parts);
+}
+
+void sample(const std::string& hero, const std::string& picto, double seconds)
+{
+    g_samples_end = g_now + seconds;
+    g_sample_hero = hero;
+    g_sample_picto = picto;
+    if (wanted()) guarded(put_up_samples);
 }
 
 } // namespace e33::armor_menu

@@ -256,9 +256,13 @@ UObject* get_object(UObject* o, const wchar_t* name)
 {
     FProperty* p = prop(o, name);
     if (!p) return nullptr;
-    UObject* v = *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(o));
-    // A field of another kind, like a plain text block's "Text": what it holds is only taken for an object when it looks like one (crash in build 260, D76).
-    return CastField<FObjectProperty>(p) || live(v) ? v : nullptr;
+    // The kind of the field decides, not what its content looks like: the data of a text, as in a plain text block's "Text", begins like an object (crashes in builds 260 and 266, D76).
+    if (CastField<FObjectProperty>(p) || CastField<FInterfaceProperty>(p)) return *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(o));
+    static std::mutex m;
+    static std::set<std::wstring> said;
+    std::lock_guard lock(m);
+    if (said.size() < 200 && said.insert(name).second) log().write("ue_no_object_field", JsonObj().add("field", to_utf8(name)).add("in", to_utf8(o->GetClassPrivate()->GetName())).add("size", static_cast<int64_t>(p->GetSize())));
+    return nullptr;
 }
 
 // An object begins with a function table inside the game's own exe and has its class at 0x10 (UE 5.4), which is an object as well. A reference that isn't
