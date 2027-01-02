@@ -1322,3 +1322,12 @@ Every build now lists its functions by place (step "Where each function lies in 
 **Seen in the game** (build 271, one PC, 42 turns against the Lampmaster, `magic-test.ps1`): all 97 hits on heroes came out as calculated. Physical: whole on Lune with 118 Defense and no armor, 21 to 29% on Gustave with 300 armor. Others: whole on Gustave, 77% on Lune.
 Shell took a fifth off both kinds; Defenseless takes Shell off. The hero's numbers show Magic Defense and Armor, and three pictos' cards got their Armor line (by the log).
 **Not seen yet**: a card of a picto that gives Defense, the page for attribute points, the joining side, two real PCs.
+
+## D77 — Hooks found through an object are never searched for by path (2027-01-02, crash on the second PC on 2027-01-01, 20:37)
+
+**Seen**: build 276, two PCs. The second PC crashed inside `HookBus::try_register`, in UE4SS's walk over all objects of the game, while looking for `BP_Battle_SkillScript_IceGust_C:OnActionEffect`. Since 20:09 both PCs made such a round every second, with a freeze of about 90 ms each time.
+Most likely (not proven) the walk met an object that the game was just making or throwing away.
+**Cause**: the fallback for silent enemy hooks (`coop_enemy_hooks_silent`) counted enemy turns without a seed. A frozen Cruler does nothing, so it seeds nothing: two such turns and all 246 moved hooks of the whole session were let go, 203 of them of classes that were no longer loaded. Those were then looked for again and again.
+In that session 11 enemy turns had no seed; in none of them did the enemy hit a hero.
+**Now**: a path that once came from a living object (`recheck(path, function)`) is hooked only through such an object. The function is kept (`ue::Kept`) while the game refuses it, and dropped once it is gone. The fallback counts only turns in which the enemy hit a hero without any seed, and lets go only hooks whose function is still there.
+**To check in the logs**: no `coop_enemy_hooks_silent`, no `hooks_missing`, no `hooks` step in `frame_hitch` after the start; every `hook_error` has a later `hook_registered` for the same path. Not yet seen in the game.
