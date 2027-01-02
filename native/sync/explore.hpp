@@ -9,6 +9,8 @@
 
 #include "../protocol/messages.hpp"
 
+namespace RC::Unreal { class UObject; }
+
 namespace e33::explore {
 
 struct Net {
