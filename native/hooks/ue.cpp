@@ -254,8 +254,11 @@ bool is_a(UObject* o, const wchar_t* class_short_name)
 
 UObject* get_object(UObject* o, const wchar_t* name)
 {
-    auto* v = value_ptr<UObject*>(o, name);
-    return v ? *v : nullptr;
+    FProperty* p = prop(o, name);
+    if (!p) return nullptr;
+    UObject* v = *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(o));
+    // A field of another kind, like a plain text block's "Text": what it holds is only taken for an object when it looks like one (crash in build 260, D76).
+    return CastField<FObjectProperty>(p) || live(v) ? v : nullptr;
 }
 
 // An object begins with a function table inside the game's own exe and has its class at 0x10 (UE 5.4), which is an object as well. A reference that isn't

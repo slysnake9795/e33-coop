@@ -1269,4 +1269,7 @@ Defense, from points, pictos or weapon, does nothing against a physical hit, not
 **Logs**: `armor_hero` at the start of a fight (worn pictos with level, kind, armor and Defense), `armor_hit` for every hit on a hero of any element (power before protection, dealt, health, armor, Defense, critical, statuses on both sides).
 **balance.txt**: `picto_armor 18 10 5 25` (the three shares and the curve), `picto HealingMark heavy` (or medium, light, none, or a number).
 
+**Crash in build 260**, while the fight was being loaded: some labels are a part of the game's own with a text block called `Text` inside, others are plain text blocks, whose field `Text` is the text itself. `block_of` took such a text's data for an object.
+It also begins with a function table in the game's exe, so `live` let it through. Now `get_object` checks any field that isn't an object reference, and `live` refuses a "class" that lies inside the exe.
+
 **To check**: `tools/dev/magic-test.ps1`, one fight. Not yet seen in the game.
