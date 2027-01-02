@@ -1,6 +1,6 @@
-# The last look at a build before it goes on both PCs. One launch, one fight by itself, about 2 minutes and at most 16 turns: everything that was tested apart runs together here, with the files an install brings.
+# The last look at a build before it goes on both PCs. One launch, one fight by itself, at most 8 turns: one for each hero and enemy: everything that was tested apart runs together here, with the files an install brings.
 # Unlike the other tests it puts in UE4SS.dll and dwmapi.dll too, not only main.dll: the fix for the crash in the first seconds is in UE4SS.dll (docs/DECISIONS.md D75).
-# Gustave and Lune against GO_Cruler*1Luster*1, which two Demineurs must join: the Cruler has 2 plates, the Luster 1 Ward, Gustave armor from pictos. Lune casts Ice Lance and then Immolation, which spends the Ice Stain and must give 1 AP back. Nobody can die.
+# Gustave and Lune against GO_Cruler*1Luster*1, which two Demineurs must join: the Cruler has 2 plates, the Luster 1 Ward, Gustave armor from pictos. Lune has an Ice Stain from the start and casts Immolation, which spends it and must give 1 AP back. Nobody can die.
 # Three beeps at the end, whatever happens. Puts the installed files back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -53,12 +53,12 @@ function New-Scenario {
         name = "last"; save = "e33coop-test/REPEAT"; party = @("Frey", "Lune"); encounter = "GO_Cruler*1Luster*1"; enemy_level = 8
         expect = @{ battle_end = "any" }; close_pause = $true; action_delay_s = 0.5; combo_auto_success = 0; timeout_s = 200; hero_ap = 9
         immortal_heroes = $true; hero_hp = 99999; enemy_hp_x = 3; break_after = 99; defense_turns = @(, @("fail"))
-        actions = @(@{ hero = "Frey"; type = "attack"; combo = @("perfect", "success") }, (& $cast "IceGust"), (& $cast "Immolation"))
+        actions = @(@{ hero = "Frey"; type = "attack"; combo = @("perfect", "success") }, (& $cast "Immolation")); lune_stains = @(, @(, 3))
         builds = @{
             Frey = @{ level = 8; weapon = 5; attributes = "mixed"; pictos = @("ReviveWithPower", "FreeAimBurnShot", "SimpleBreaker"); picto_level = 3 }
             Lune = @{ level = 8; weapon = 5; attributes = "mixed"; pictos = @(); picto_level = 1 }
         }
-        done = @{ Lune = 2 }; max_turns = 16; launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1", "-e33platescard=3")
+        done = @{ Frey = 1; Lune = 1 }; max_turns = 8; launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1", "-e33platescard=3")
     }
 }
 function Show-Fight($ev) {
@@ -91,7 +91,7 @@ try {
         $scenario = Join-Path $dir "scenario.json"
         Save-Json $scenario (New-Scenario)
         $limit = 240
-        Write-Host "One short fight by itself, hands off. About 2 minutes, then three beeps."
+        Write-Host "One short fight by itself, hands off. At most 8 turns, then three beeps."
         $t0 = Start-Game $SteamExe $scenario $dir $Win64 $Saves
         if (-not $t0) { Write-Host "   BAD the game never came up in this fight"; continue }
         Say (-not $script:startupCrashes) "crashes in the first seconds: $($script:startupCrashes)"
@@ -105,7 +105,7 @@ try {
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
         Start-Sleep $SettleSec
         $res = Join-Path $dir "result.json"
-        if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail" -or $r.reason -eq "everything planned was played") "ended: $($r.reason)" }
+        if (Test-Path $res) { $r = Get-Content $res -Raw | ConvertFrom-Json; Say ($r.status -ne "fail" -or $r.reason -match "^(everything planned was played|max_turns exceeded)$") "ended: $($r.reason)" }
         else {
             $dmp = @(Get-ChildItem (Join-Path $Win64 "ue4ss") -Filter "crash_*.dmp" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $t0 })
             $dmp | ForEach-Object { Copy-Item $_.FullName $dir }

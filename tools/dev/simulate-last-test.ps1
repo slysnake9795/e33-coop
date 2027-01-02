@@ -17,7 +17,7 @@ $scenario = ($args | Where-Object { "$_" -like "-e33test=*" }) -replace "^-e33te
 $dir = ($args | Where-Object { "$_" -like "-e33run=*" }) -replace "^-e33run=", ""
 $sc = Get-Content $scenario -Raw | ConvertFrom-Json
 # What ConvertTo-Json of PowerShell 5.1 likes to spoil: lists with one entry, and lists with none.
-if ($sc.defense_turns -isnot [array] -or $sc.defense_turns[0] -isnot [array] -or $sc.party.Count -ne 2 -or $sc.actions.Count -ne 3) { exit 1 }
+if ($sc.defense_turns -isnot [array] -or $sc.defense_turns[0] -isnot [array] -or $sc.party.Count -ne 2 -or $sc.actions.Count -ne 2 -or $sc.lune_stains -isnot [array] -or $sc.lune_stains[0] -isnot [array] -or $sc.lune_stains[0][0] -ne 3) { exit 1 }
 if ($sc.builds.Frey.pictos.Count -ne 3 -or $sc.builds.Lune.pictos -isnot [array]) { exit 1 }
 foreach ($f in $env:GAMEFILES -split ";") { if ((Get-Content $f) -ne "test") { exit 1 } }   # all three files of the build are in the game
 $row = Select-String -Path $env:LINEUPS -SimpleMatch ('{"' + $sc.encounter + '",') | Select-Object -First 1
