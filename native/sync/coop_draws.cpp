@@ -354,11 +354,16 @@ void enemy_ai_hooks_tick()
         if (b.ai_hooks_turn != b.turn) {
             b.ai_hooks_turn = b.turn;
             // Secours : deux tours ennemis de suite sans aucune graine alors que des fonctions ont changé d'adresse.
-            static int misses = 0, seeds = 0;
+            // Only turns in which the enemy hit a hero count: a frozen or broken enemy does nothing, so it seeds nothing either (D77).
+            static int misses = 0, seeds = 0, hits = 0;
             static bool was_enemy = false;
             const int n = counter("engine_rand_seeds");
-            if (was_enemy && b.turn > 1) misses = n == seeds ? misses + 1 : 0;
+            if (was_enemy && b.turn > 1) {
+                if (n != seeds) misses = 0;
+                else if (b.enemy_hit_logs > hits) ++misses;
+            }
             seeds = n;
+            hits = b.enemy_hit_logs;
             was_enemy = b.turn_actor.kind == proto::ActorKind::Enemy;
             if (misses >= 2) {
                 misses = 0;
