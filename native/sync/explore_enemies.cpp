@@ -20,6 +20,8 @@ namespace hold = enemy_hold;
 constexpr double kSee = 7000;            // units, 70 m: closer enemies are looked at 10 times a second and shown in every frame, others now and then
 constexpr int kHunts = 2;                // CurrentAiState of an enemy that is after the hero. Also seen: 4 at its post, 6 notices somebody, 9 after its fight
 constexpr double kScan = 3.0;            // s between two searches for enemies that were loaded meanwhile (about 1 ms each)
+constexpr double kFalls = 1000;          // units a second downwards: no enemy walks like that, the ground under it isn't loaded there
+constexpr double kDeep = 3000;           // units below where it was first seen: the same
 constexpr size_t kBytes = 1000;          // a message has to fit into one packet
 
 struct Enemy {
@@ -30,6 +32,9 @@ struct Enemy {
     hold::Blend blend;
     hold::Pose is;                       // as last looked at
     double off_me = 1e9;
+    hold::Pose safe;                     // where it last stood or walked, not falling
+    double first_z = 0;
+    bool seen = false, falls = false;    // falls: through ground that isn't loaded; nobody else may follow it there
     bool after_me = false, gone = false; // gone: beaten or hidden
     int ai = -1;
     std::string montage;
@@ -191,6 +196,15 @@ void scan()
     }
 }
 
+bool sinks(const Enemy& e, double z, double vz) { return vz < -kFalls || (e.seen && z < e.first_z - kDeep); }
+
+void told_fall(const Enemy& e, int player, double z, double vz)
+{
+    static int written = 0;
+    bump("enemies_falling");
+    if (++written <= 100) log().write("enemy_falls", JsonObj().add("enemy", e.name).add("player", player).add("z", std::round(z)).add("first_z", std::round(e.first_z)).add("vz", std::round(vz)).add("off_me", std::round(e.off_me)));
+}
+
 // Where it is, and whether it is after this player's hero.
 void look(Enemy& e, UObject* o, const double me[3])
 {
@@ -200,6 +214,11 @@ void look(Enemy& e, UObject* o, const double me[3])
     std::copy(ps.vel, ps.vel + 3, e.is.vel);
     e.is.yaw = ps.yaw;
     e.off_me = dist(ps.pos, me);
+    if (!e.seen) { e.seen = true; e.first_z = ps.pos[2]; e.safe = e.is; }
+    const bool falls = sinks(e, ps.pos[2], ps.vel[2]);
+    if (falls && !e.falls) told_fall(e, static_cast<int>(s.me), ps.pos[2], ps.vel[2]);
+    e.falls = falls;
+    if (!falls && std::fabs(ps.vel[2]) < 300) e.safe = e.is;
     e.gone = ue::get_bool(o, STR("bHidden")) || ue::get_bool(o, STR("IsInBattle"));
     const bool chases = ue::get_bool(o, STR("IsChasingPlayer")), sees = ue::get_bool(o, STR("HasCharacterInVisionCones")) && ue::get_double(o, STR("DetectionProgress")) > 0;
     const bool stunned = ue::get_bool(o, STR("IsStunned")) || ue::get_bool(o, STR("IsStun"));
@@ -291,6 +310,17 @@ void received(const proto::EnemyStates& m)
         Enemy& e = it->second;
         if (w.flags & proto::kEnemyLetGo) { e.claim.let_go(m.player, w.number); e.track.clear(); continue; }
         const uint8_t before = e.claim.holder();
+        if (sinks(e, w.z, w.vz)) {   // not down there with it: back to where it last stood, and this game runs it
+            if (before != m.player) continue;
+            told_fall(e, static_cast<int>(m.player), w.z, w.vz);
+            if (UObject* o = e.shown ? e.kept.get() : nullptr) {
+                give_back(e, "falls there");
+                game::teleport_pawn(o, e.safe.pos, e.safe.yaw, true);
+            }
+            e.claim.drop();
+            e.track.clear();
+            continue;
+        }
         if (!e.claim.hear(m.player, w.number, (w.flags & proto::kEnemyAlert) != 0, s.now, s.me)) continue;
         if (before != m.player) {
             e.track.clear();
@@ -371,7 +401,7 @@ void tick()
         paused = p;
     }
     const bool may = !paused && own::hunted();   // a player who only watches, and on the world map who doesn't lead: the other game runs them
-    std::vector<proto::EnemyState> list;
+    std::vector<proto::EnemyState> list, lost;
     for (auto& [id, e] : known) {
         UObject* o = e.kept.get();
         if (!o) { e.shown = false; continue; }   // the next search takes it off the list
@@ -385,7 +415,8 @@ void tick()
                 tally.off_max = std::max(tally.off_max, off);
             }
             hold::Seen seen;
-            seen.may = may && !e.gone;
+            seen.may = may && !e.gone && !e.falls;
+            if (e.falls && e.claim.holder() == s.me) { lost.push_back(words(id, e, proto::kEnemyLetGo)); lost.back().montage.clear(); lost.back().vz = 0; }
             seen.after_me = e.after_me;
             seen.mine = e.off_me;
             double at[3];
@@ -413,6 +444,7 @@ void tick()
         e.show_at = s.now + 0.3;
         show(e, o);
     }
+    if (!lost.empty()) send(lost, true);
     if (!list.empty()) send(list, false);
     state_line();
 }

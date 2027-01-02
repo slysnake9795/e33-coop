@@ -1264,6 +1264,8 @@ A new holder's enemy goes on from where it stands. Taken over somewhere else, it
 **Cost**: one search by class every 3 s (about 1 ms), none by path; `enemies` in the profile. Enemies further than 70 m are looked at once a second.
 **First runs, leader's side, one PC with a stand-in** (builds 254 and 262): an enemy walked by the other game goes the same way here (34 m, never off its place), and after it was let go it noticed the hero, came and started the fight. `CurrentAiState`: 4 at its post, 6 notices somebody, 2 after the hero, 9 after its fight. `IsChasingPlayer` stayed false while it ran at the hero, so state 2 counts as well from the next build on. **Joining side** (build 267, stand-in as the host): an enemy that the host's game ran noticed the joining player after 0.2 s, was taken over there, ran over, caught that player after 6 s, and the host was asked for the fight.
 
+**Falling enemies** (after Dan missed the Bourgeon in Flying Waters on build 276; whether this was the cause isn't proven): an enemy that falls faster than 10 m/s, or is 30 m below where it was first seen, is let go of by its holder, and nobody follows it down. Where it was shown it goes back to its last firm place (`enemy_falls` in the log).
+
 **To find out**: whether these states cover every kind, Petanks too, and two real PCs.
 **Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side, with `-Joining 1` one on the joining side. Not seen between two real PCs yet.
 
