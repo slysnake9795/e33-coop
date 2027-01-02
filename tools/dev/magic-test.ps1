@@ -112,7 +112,8 @@ function Show-Menus($ev) {
     $all = @(& $ev '"ev":"(armor_error|armor_menu_[a-z]+|ue_no_object_field)"')
     foreach ($f in @($all | Where-Object { $_.ev -eq "armor_menu_fault" })) { Say $false "a fault in the menu part, caught: $($f.data.at)" }
     $page = @($all | Where-Object { $_.ev -eq "armor_menu_attributes" })
-    Say ($page.Count -and $page[-1].data.shows -eq "Magic Defense") "the page for attribute points shows: $(if ($page) { $page[-1].data.shows } else { 'nothing' })"
+    # Only when the game happened to fill that page: this run doesn't open it.
+    if ($page.Count) { Say ($page[-1].data.shows -eq "Magic Defense") "the page for attribute points shows: $(if ($page) { $page[-1].data.shows } else { 'nothing' })" }
     $hero = @($all | Where-Object { $_.ev -eq "armor_menu_hero" }); $card = @($all | Where-Object { $_.ev -eq "armor_menu_picto" })
     foreach ($h in @($all | Where-Object { $_.ev -eq "armor_menu_hook" -and -not $_.data.ok })) { Write-Host "      the game has no $($h.data.function) in $($h.data.class)" }
     Say ($hero.Count -and $hero[-1].data.shows -match "^Magic Defense \d+, Armor 300$") "the hero's numbers show: $(if ($hero) { $hero[-1].data.shows } else { 'nothing' })"

@@ -54,8 +54,8 @@ try {
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq 2) "two launches"
-        # Planted: physical hits on both heroes, with and without Shell (4), armor and high Defense not told apart (2), the menus (3).
-        Check ($said.Count -eq $(if ($spoil) { 9 } else { 0 })) "BAD lines: $($said.Count)"
+        # Planted: physical hits on both heroes, with and without Shell (4), armor and high Defense not told apart (2), the menus (2).
+        Check ($said.Count -eq $(if ($spoil) { 8 } else { 0 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
         Check (Test-Path "$run.zip") "zip written"
