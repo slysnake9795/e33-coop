@@ -1790,6 +1790,7 @@ void subscribe()
 //   {"do":"talk","every_s":1.5}            turns the pages of a talk until a question or its end ("watch": only looks, "space_at": auto-play at that line)
 //   {"do":"battle","talk":"next"}          waits for a fight; until then the lines go on ("watch": only looks)
 //   {"do":"wait_dialogue_end"}
+//   {"do":"shot_target","s":8}             a button to shoot at appears beside the hero, is hit once, and the other player's hit on it is waited for (D78)
 //   {"do":"scene_pair"}                    the opening with a second player (fakepeer scenes): writes where it is, pauses it, and wants to skip it ("until":"plays": only its start)
 //   {"do":"change_map","level":"Level_Camp_Main","spawn":"<tag>"}
 //   {"do":"map_exit","match":"<morceau>","how":"walk|call","approach":500,"call_after":10}   vrai passage du jeu (MapTeleportPoint)
@@ -2475,6 +2476,36 @@ void run_explore_step(float dt)
         for (UObject* o : now) if (ue::get_bool(o, STR("bHidden"))) ++hidden;
         log().write("tr_bodies", JsonObj().add("bodies", static_cast<int64_t>(now.size())).add("hidden", hidden).add("after", gc_after >= 0 ? "destroyed" : "scene"));
         next_step("done");
+    } else if (what == "shot_target") {
+        static UObject* target = nullptr;
+        static double seen_at = -1, hit_at = -1;
+        if (first) {
+            seen_at = hit_at = -1;
+            target = nullptr;
+            using namespace RC::Unreal;
+            UObject* pawn = game::explore_pawn();
+            UObject* cls = game::load_class_path("/Game/LevelTools/FreeAimTargets/BP_FreeAimTarget_Button.BP_FreeAimTarget_Button_C");
+            UObject* gps = ue::find_object(STR("/Script/Engine.Default__GameplayStatics"));
+            double at[3]{};
+            ue::Call b(gps, STR("BeginDeferredActorSpawnFromClass"));
+            if (!pawn || !cls || !b || !game::location(pawn, at)) { fail("shot_target: no hero or no such class"); return; }
+            alignas(16) double t[12] = {0, 0, 0, 1, at[0] + 400, at[1], at[2] + 150, 0, 1, 1, 1, 0};   // FTransform: turn, place, size
+            if (b.param_size(STR("SpawnTransform")) != sizeof t) { fail("shot_target: size of FTransform"); return; }
+            b.set_object(STR("WorldContextObject"), pawn).set_object(STR("ActorClass"), cls).set_raw(STR("SpawnTransform"), t)
+                .set_int(STR("CollisionHandlingOverride"), 1).set_object(STR("Owner"), nullptr).set_int(STR("TransformScaleMethod"), 1);
+            if (b.invoke()) target = b.out_object(STR("ReturnValue"));
+            if (!target) { fail("shot_target: nothing appeared"); return; }
+            if (ue::Call f(gps, STR("FinishSpawningActor")); f) f.set_object(STR("Actor"), target).set_raw(STR("SpawnTransform"), t).set_int(STR("TransformScaleMethod"), 1).invoke();
+            log().write("tr_shot_target", JsonObj().add("class", ue::short_name(target->GetClassPrivate())).add("kinds", explore::shot_kinds()));
+        }
+        // The mod looks for kinds of targets every 30 s while it knows none, and hooks what it finds within a second.
+        if (seen_at < 0 && explore::shot_kinds() > 0) seen_at = g.step_t;
+        if (hit_at < 0 && seen_at >= 0 && g.step_t - seen_at > 3) {
+            hit_at = g.step_t;
+            if (!ue::in_use(target)) { fail("shot_target: the target is gone"); return; }
+            log().write("tr_shot", JsonObj().add("ok", explore::shoot(target)).add("after_s", g.step_t));
+        }
+        if (hit_at >= 0 && g.step_t - hit_at > st["s"].as_number(8)) next_step("done");
     } else if (what == "stays_free") {
         // The other player is in a scene that never comes here: the game may not stand still for it (D60).
         static double stood = 0, was = 0;

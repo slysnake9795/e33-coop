@@ -539,6 +539,8 @@ bool others_in_scene() { return s.active && !s.ended && others_in_narrative(); }
 
 bool free_paused_game() { return s.active && s.pause_reasons.empty() && !s.tutorial_open && !game::pause_menu_visible() && game::is_game_paused() && game::set_game_paused(false); }
 
+int shot_kinds() { return shots::kinds(); }
+bool shoot(UObject* target) { return shots::hit_as_game(target); }
 bool card_open() { return s.active && !s.ended && s.tutorial_open; }
 
 bool remote_paused() { return s.remote_paused_game; }

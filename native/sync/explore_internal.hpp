@@ -531,6 +531,8 @@ bool hunted();                                      // enemies are awake in this
 
 // Shots at buttons and at the targets of paint cages (explore_shots.cpp).
 namespace shots {
+int kinds();                                        // kinds of targets watched in this level
+bool hit_as_game(UObject* target);                  // test runner: like a shot of this player
 void received(const std::string& path);
 void tick();
 }

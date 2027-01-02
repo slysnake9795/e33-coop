@@ -6,12 +6,14 @@
 
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 
+#include <chrono>
+
 namespace e33::explore::detail::shots {
 
 namespace {
 
 constexpr double kFirstLook = 3.0;    // after a level has come up
-constexpr double kLookAgain = 15.0;   // nothing found yet: cages are loaded when a hero comes near
+constexpr double kLookAgain = 30.0;   // nothing found yet: cages are loaded when a hero comes near
 constexpr double kLookLater = 60.0;   // something found: there may be more kinds
 constexpr size_t kMaxWaiting = 32;
 
@@ -20,7 +22,7 @@ struct Waiting { std::string path; double next = 0, pause = 10; int tries = 0; }
 std::vector<Waiting> waiting;                  // hit on the other PC, not loaded here yet
 std::string level;
 double next_look = -1;
-int found = 0;                                 // kinds found in this level
+int found = -1;                                // kinds found in this level; -1: not looked yet
 
 bool fighter(UObject* o) { return ue::is_a(o, STR("BP_jRPG_Enemy_World_Base_Seamless_C")) || ue::is_a(o, STR("BP_jRPG_Character_World_C")); }
 
@@ -50,8 +52,15 @@ void on_hit(UObject* target)
 void look()
 {
     using namespace RC::Unreal;
+    // FindAllOf gives nothing for classes: build 282 looked with it and never watched a target (its test of 2027-01-02, 07:18).
+    static const UObject* kind = ue::find_object(STR("/Script/Engine.BlueprintGeneratedClass"));
+    const auto t0 = std::chrono::steady_clock::now();
     std::vector<UObject*> classes;
-    ue::find_all_of(STR("BlueprintGeneratedClass"), classes);
+    if (kind) UObjectGlobals::ForEachUObject([&](UObject* o, int32, int32) {
+        if (o && o->GetClassPrivate() == kind) classes.push_back(o);
+        return LoopAction::Continue;
+    });
+    std::erase_if(classes, [](UObject* o) { return !ue::in_use(o); });
     static std::set<std::wstring> watched;
     int n = 0;
     for (UObject* c : classes) {
@@ -70,8 +79,19 @@ void look()
             break;
         }
     }
-    if (n != found) log().write("coop_shot_targets", JsonObj().add("kinds", n).add("classes", static_cast<int64_t>(classes.size())).add("level", level));
+    if (n != found) log().write("coop_shot_targets", JsonObj().add("kinds", n).add("classes", static_cast<int64_t>(classes.size())).add("level", level)
+        .add("ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
     found = n;
+}
+
+bool call_hit(UObject* target)
+{
+    ue::Call c(target, STR("FreeAimHit"));
+    double at[3]{};
+    game::location(target, at);
+    if (!c) return false;
+    if (c.param_size(STR("HitLocation")) == sizeof(at)) c.set_raw(STR("HitLocation"), at);
+    return c.set_object(STR("PlayerCharacterWorld"), game::world_pawn()).set_bool(STR("IsDisabled"), false).invoke();
 }
 
 // false: not loaded here.
@@ -79,16 +99,9 @@ bool hit_here(const std::string& path)
 {
     UObject* target = ue::find_object(ue::from_utf8(path).c_str());
     if (!target) return false;
-    ue::Call c(target, STR("FreeAimHit"));
-    double at[3]{};
-    game::location(target, at);
-    bool ok = false;
-    if (c) {
-        if (c.param_size(STR("HitLocation")) == sizeof(at)) c.set_raw(STR("HitLocation"), at);
-        s.replaying = true;
-        ok = c.set_object(STR("PlayerCharacterWorld"), game::world_pawn()).set_bool(STR("IsDisabled"), false).invoke();
-        s.replaying = false;
-    }
+    s.replaying = true;
+    const bool ok = call_hit(target);
+    s.replaying = false;
     hit_at[path] = s.now;
     bump(ok ? "freeaim_hits_replayed" : "freeaim_hit_errors"); touch();
     log().write("coop_freeaim_world_replayed", JsonObj().add("actor", path).add("ok", ok));
@@ -96,6 +109,9 @@ bool hit_here(const std::string& path)
 }
 
 } // namespace
+
+int kinds() { return std::max(found, 0); }
+bool hit_as_game(UObject* target) { return call_hit(target); }
 
 void received(const std::string& path)
 {
@@ -120,7 +136,7 @@ void tick()
     if (const std::string here = game::current_level(); here != level) {
         level = here;
         waiting.clear();
-        found = 0;
+        found = -1;
         next_look = s.now + kFirstLook;
     }
     // Each look goes through all objects of the game once (some milliseconds): seldom, and not on top of other such work.
@@ -128,7 +144,7 @@ void tick()
         if (!prof::claim_heavy("shot_targets")) return;
         prof::Scope p("shot_targets");
         look();
-        next_look = s.now + (found ? kLookLater : kLookAgain);
+        next_look = s.now + (found > 0 ? kLookLater : kLookAgain);
         return;
     }
     if (game::in_dialogue() || game::playing_cinematic() || game::pause_menu_visible()) return;

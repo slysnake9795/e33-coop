@@ -7,12 +7,15 @@
 #   1. as above, with the leader's game walking the enemy.
 #   2. The leader's game keeps the enemy, which stands there after nobody. Lune waits 7 m in front of it: it has to notice her, her game takes it, it comes and catches her.
 #   3. The leader's game is asked for that fight. It can't play it, so the run ends there (own-heroes.ps1 plays such a fight).
+# With -Shots 1 it is about shots at targets instead (D78), about 2 minutes: a button to shoot at appears beside the hero and is hit. The other player has to hear
+# of it, hits it 3 s later too, and that hit has to come here.
 # Three beeps at the end, whatever happened. Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C.
 # Works on the copy REPEAT.sav, and puts all saves back as they were.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [int]$Joining = 0,
+    [int]$Shots = 0,
     [int]$LimitSec = 900,
     [int]$SettleSec = 8,
     [int]$PauseSec = 15,
@@ -87,7 +90,12 @@ if ($Joining) {
     }
     $other = [ordered]@{ enemy_walk = @{ near = 1500; s = 12.6; radius = 250; speed = 250; keep = 45 } }   # 12.6 s: twice round, back to where it stood
 }
-$batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + "-enemies" + $(if ($Joining) { "-join" } else { "" }))
+if ($Shots) {
+    $scenario.name = "shots_shared"
+    $scenario.explore = @(@{ do = "wait_join"; players = 1; timeout = 300 }, @{ do = "wait"; s = 5 }, @{ do = "shot_target"; s = 8; timeout = 90 }, @{ do = "end" })
+    $other.Remove("enemy_walk"); $other.shoot_back = 3
+}
+$batch = Join-Path $Work ((Get-Date -Format "yyyyMMdd-HHmmss") + $(if ($Shots) { "-shots" } else { "-enemies" }) + $(if ($Joining) { "-join" } else { "" }))
 $dir = Join-Path $batch "look"
 $safe = Join-Path $batch "saves"
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -103,7 +111,7 @@ try {
     $who = if ($Joining) { @("host", "--port", "7777", "--serve", "1", "--echo", "2", "--snapshot", "`"$(Join-Path $safe 'e33coop-test\REPEAT.sav')`"") }
            else { @("client", "--connect", "127.0.0.1:7777", "--save-out", "`"$(Join-Path $safe 'sent.sav')`"") }
     $peer = Start-Process $fakePeer -PassThru -WindowStyle Hidden -ArgumentList ($who + @("--script", "`"$(Join-Path $dir 'stand-in.json')`"", "--timeout", "$LimitSec", "--log", "`"$(Join-Path $dir 'stand-in.jsonl')`""))
-    Write-Host "Enemies: about 3 minutes by itself, hands off. Three beeps when it is over."
+    Write-Host "$(if ($Shots) { 'Shots at targets: about 2' } else { 'Enemies: about 3' }) minutes by itself, hands off. Three beeps when it is over."
     $t0 = Start-Game $SteamExe (Join-Path $dir "scenario.json") $dir $Win64 $Saves $PauseSec
     if (-not $t0) { throw "the game did not come up" }
     $shot = Get-Date; $asked = $null
@@ -128,6 +136,14 @@ try {
     $log = Get-ChildItem $dir -Filter "e33coop-*.jsonl" | Select-Object -First 1
     if ($log) {
         $ev = { param($p, $f = $log.FullName) if (Test-Path $f) { Select-String -LiteralPath $f -Pattern "`"ev`":`"$p`"" | ForEach-Object { $_.Line } | Where-Object { $_.TrimEnd().EndsWith("}") } | ForEach-Object { ($_ | ConvertFrom-Json).data } } }
+        if ($Shots) {
+            $peerLog = Join-Path $dir "stand-in.jsonl"
+            $looks = @(& $ev "coop_shot_targets"); $most = if ($looks.Count) { ($looks | Measure-Object kinds -Maximum).Maximum } else { 0 }
+            Look ($most -ge 1) "the mod finds the kinds of targets: $most, one look takes up to $(if ($looks.Count) { [Math]::Round(($looks | Measure-Object ms -Maximum).Maximum, 1) } else { '?' }) ms"
+            Look (@(& $ev "coop_freeaim_world_hit").Count -eq 1) "a hit here was noticed once"
+            Look (@(& $ev "shot_heard" $peerLog | Where-Object { $_.actor -like "freeaim:*" }).Count -eq 1) "the other player heard of it"
+            Look (@(& $ev "coop_freeaim_world_replayed" | Where-Object { $_.ok }).Count -eq 1) "the other player's hit came here"
+        } else {
         $sent = @(& $ev "enemy_walk" (Join-Path $dir "stand-in.jsonl")); $seen = @(& $ev "fl_enemy" | ForEach-Object { $_.is })
         if ($Joining) { $seen = @($seen | Select-Object -First 48) }   # afterwards it stands
         Look ($sent.Count -eq 1) "the other player's game took the enemy near the hero"
@@ -153,6 +169,7 @@ try {
             Look ($fought.Count -eq 1 -and $left -and $left.mine -ge 1) "after the fight this game runs its enemies again: $($left.mine)"
         }
         Look (@(& $ev "enemy_walk_taken" (Join-Path $dir "stand-in.jsonl")).Count -eq 0) "only one of the two games ran it at a time"
+        }
     } else { Look $false "no log" }
 } catch {
     $script:badLines++

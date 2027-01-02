@@ -682,6 +682,8 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
     bool pilot_requested = false;
     double pause_off_at = -1;
     double narr_end_at = -1;
+    proto::WorldInteract shot_back{};
+    double shot_back_at = 0;
     uint32_t narr_seq = 0;
     proto::NarrativeKind narr_kind = proto::NarrativeKind::Cinematic;
     uint32_t pilot_seq = 0;
@@ -1253,8 +1255,13 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 }
             } else if (std::get_if<proto::MapChange>(&m)) {
                 ++counts["map_changes"];
-            } else if (std::get_if<proto::WorldInteract>(&m)) {
+            } else if (auto* wi = std::get_if<proto::WorldInteract>(&m)) {
                 host_interact_at = now_s();
+                if (script["shoot_back"].is_number()) {   // hits the same target that many seconds later (D78)
+                    shot_back = *wi;
+                    shot_back_at = now_s() + script["shoot_back"].as_number(3);
+                    log.write("shot_heard", JsonObj().add("actor", wi->actor));
+                }
                 ++counts["interactions"];
             } else if (std::get_if<proto::DialogueChoice>(&m)) {
                 ++counts["choices"];
@@ -1349,6 +1356,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
             lp->send(proto::ResyncRequest{"fake client test"});
             ++counts["resyncs_sent"];
         }
+        if (shot_back_at > 0 && now_s() >= shot_back_at) { lp->send(shot_back); shot_back_at = 0; log.write("shot_back", JsonObj().add("actor", shot_back.actor)); }
         if (narr_end_at > 0 && now_s() >= narr_end_at) { lp->send(proto::NarrativeState{my_id, narr_kind, false, ++narr_seq}); narr_end_at = 0; ++counts["narratives_echoed"]; }
         if (pause_off_at > 0 && now_s() >= pause_off_at) { lp->send(proto::PauseState{my_id, false, true}); pause_off_at = 0; ++counts["pauses_sent"]; }
         if (oh["copy_s"].is_number() && joined_at >= 0) {   // "own_hero": {"hero":"Lune","copy_s":4}: does everything the host's hero did, that much later

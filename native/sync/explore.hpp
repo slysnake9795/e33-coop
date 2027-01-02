@@ -68,6 +68,8 @@ int talk_line();                     // the line that the talk here is at
 std::string needs_me(double since, int& who);   // what the others need this player for, who is on the victory screen since then (D59). Empty: nothing
 bool others_in_scene();              // another player is in a talk or a cutscene
 bool free_paused_game();             // the game stands still and nobody wants it to (left over from a card): it runs again. true: it did
+int shot_kinds();                   // kinds of shot targets that are watched in this level (test runner)
+bool shoot(RC::Unreal::UObject* target);   // test runner: a shot of this player hits that target
 bool card_open();                    // a tutorial card of the game stands on the screen here, in a fight
 void set_share_tutorial(bool on);   // -e33tutorialpause=0 : une carte de tutoriel ouverte n'arrête plus les autres
 bool local_paused();          // pause d'ici : menu pause, ou carte de tutoriel ouverte en combat
