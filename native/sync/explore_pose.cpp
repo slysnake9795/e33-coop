@@ -270,6 +270,10 @@ void read(UObject* pawn, proto::PilotState& m)
             for (const auto& f : own_fields(o)) add("~" + ue::short_name(o->GetClassPrivate()) + "." + f.name, text_of(o, f));
         if (anim) for (const auto& f : fields(anim, false)) add(f.name, text_of(anim, f));
     }
+    static bool shooting = false;
+    const bool shoots = m.montage.find("FreeAim_World") != std::string::npos;
+    if (shoots && !shooting) shots::fired();
+    shooting = shoots;
     const std::string what = std::to_string(m.move) + "/" + std::to_string(m.custom) + (m.flags & proto::kPilotAttached ? "/attached" : "") + " " + shorter(m.montage);
     static std::string last;
     static int written = 0;

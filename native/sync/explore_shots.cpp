@@ -27,6 +27,7 @@ std::vector<Waiting> waiting;                  // hit on the other PC, not loade
 std::string level;
 double next_look = -1, last_look = -100;
 double looked_at[3]{}, was_at[3]{};            // where the hero stood at the last look, and half a second ago
+bool shot_now = false;                         // this player has just fired
 int found = -1;                                // kinds found in this level; -1: not looked yet
 
 bool fighter(UObject* o) { return ue::is_a(o, STR("BP_jRPG_Enemy_World_Base_Seamless_C")) || ue::is_a(o, STR("BP_jRPG_Character_World_C")); }
@@ -66,6 +67,7 @@ void look()
         return RC::LoopAction::Continue;
     });
     std::erase_if(classes, [](UObject* o) { return !ue::in_use(o); });
+    bool added = false;
     static std::set<std::wstring> watched;
     int n = 0;
     for (UObject* c : classes) {
@@ -77,6 +79,7 @@ void look()
             const std::wstring path = ue::from_utf8(full);
             ++n;
             if (watched.insert(path).second) {
+                added = true;
                 HookBus::get().pre(path, [](HookCtx& ctx, UFunction*) { on_hit(ctx.Context); });
                 log().write("coop_shot_target_kind", JsonObj().add("fn", full).add("parameters", parameters(f)));
             }
@@ -84,6 +87,7 @@ void look()
             break;
         }
     }
+    if (added) HookBus::get().try_register();   // at once: the next shot may be on its way
     if (n != found) log().write("coop_shot_targets", JsonObj().add("kinds", n).add("classes", static_cast<int64_t>(classes.size())).add("level", level)
         .add("ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()));
     found = n;
@@ -115,6 +119,9 @@ bool hit_here(const std::string& path)
 
 } // namespace
 
+// Dan's idea (2027-01-02): look at the shot itself too. That catches what stopping misses, a shot on the move and a target that came while the hero stood still.
+void fired() { if (s.now - last_look > kBetween) shot_now = true; }
+
 int kinds() { return std::max(found, 0); }
 bool hit_as_game(UObject* target) { return call_hit(target); }
 
@@ -136,7 +143,7 @@ void tick()
 {
     if (!world_ready() || !sharing()) return;
     static double next = 0;
-    if (s.now < next && next - s.now < 2.0) return;
+    if (!shot_now && s.now < next && next - s.now < 2.0) return;
     next = s.now + 0.5;
     if (const std::string here = game::current_level(); here != level) {
         level = here;
@@ -152,11 +159,14 @@ void tick()
         if (off(was_at) < 5.0 && off(looked_at) > kWalked && s.now - last_look > kBetween && next_look > s.now && found >= 0) next_look = s.now;
         std::copy(at, at + 3, was_at);
     }
+    if (shot_now && found >= 0) next_look = s.now;
     // Each look goes through all objects of the game once (some milliseconds): seldom, and not on top of other such work.
     if (s.now >= next_look || next_look - s.now > kLookLater) {
         if (!prof::claim_heavy("shot_targets")) return;
         prof::Scope p("shot_targets");
         look();
+        if (shot_now) log().write("coop_shot_look", JsonObj().add("kinds", found));
+        shot_now = false;
         last_look = s.now;
         std::copy(at, at + 3, looked_at);
         next_look = s.now + (found > 0 ? kLookLater : kLookAgain);

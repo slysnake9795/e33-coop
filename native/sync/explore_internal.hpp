@@ -534,6 +534,7 @@ namespace shots {
 int kinds();                                        // kinds of targets watched in this level
 bool hit_as_game(UObject* target);                  // test runner: like a shot of this player
 void received(const std::string& path);
+void fired();                                       // this player shoots in the world
 void tick();
 }
 
