@@ -1274,4 +1274,6 @@ Defense, from points, pictos or weapon, does nothing against a physical hit, not
 Besides, a fault in `ui/armor_menu.cpp` is caught: its part switches itself off for the session and `armor_menu_fault` says where. Launch option `-e33armormenu=0` leaves the menus as in the game.
 Every build now lists its functions by place (step "Where each function lies in main.dll"), to read crash files with.
 
-**To check**: `tools/dev/magic-test.ps1`, the fight and the menus in two launches. Not yet seen in the game.
+**Seen in the game** (build 271, one PC, 42 turns against the Lampmaster, `magic-test.ps1`): all 97 hits on heroes came out as calculated. Physical: whole on Lune with 118 Defense and no armor, 21 to 29% on Gustave with 300 armor. Others: whole on Gustave, 77% on Lune.
+Shell took a fifth off both kinds; Defenseless takes Shell off. The hero's numbers show Magic Defense and Armor, and three pictos' cards got their Armor line (by the log).
+**Not seen yet**: a card of a picto that gives Defense, the page for attribute points, the joining side, two real PCs.
