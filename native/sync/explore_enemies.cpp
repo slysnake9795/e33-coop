@@ -18,6 +18,7 @@ namespace {
 namespace hold = enemy_hold;
 
 constexpr double kSee = 7000;            // units, 70 m: closer enemies are looked at 10 times a second and shown in every frame, others now and then
+constexpr int kHunts = 2;                // CurrentAiState of an enemy that is after the hero. Also seen: 4 at its post, 6 notices somebody, 9 after its fight
 constexpr double kScan = 3.0;            // s between two searches for enemies that were loaded meanwhile (about 1 ms each)
 constexpr size_t kBytes = 1000;          // a message has to fit into one packet
 
@@ -202,8 +203,9 @@ void look(Enemy& e, UObject* o, const double me[3])
     e.gone = ue::get_bool(o, STR("bHidden")) || ue::get_bool(o, STR("IsInBattle"));
     const bool chases = ue::get_bool(o, STR("IsChasingPlayer")), sees = ue::get_bool(o, STR("HasCharacterInVisionCones")) && ue::get_double(o, STR("DetectionProgress")) > 0;
     const bool stunned = ue::get_bool(o, STR("IsStunned")) || ue::get_bool(o, STR("IsStun"));
-    e.after_me = !e.gone && (chases || sees || stunned);
     const int ai = static_cast<int>(ue::get_int(o, STR("CurrentAiState"), -1));
+    // While it runs at the hero the game says neither "chases" nor always "sees", only its state does (test of build 262).
+    e.after_me = !e.gone && (chases || sees || stunned || ai == kHunts);
     if (ai != e.ai) {
         static int written = 0;
         if (e.ai >= 0 && ++written <= 400)

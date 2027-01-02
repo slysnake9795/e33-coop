@@ -1251,5 +1251,7 @@ A new holder's enemy goes on from where it stands. Taken over somewhere else, it
 **Not synced**: enemies that the game makes while running (their names differ between PCs; `only_here` in `enemies_known` counts them), which point of its round a patrol goes to next (a patrol may turn around when it changes sides), growls.
 **Fights**: as before, the first touch on either PC starts the fight for both (D34). Beaten enemies and rests already counted for both (D67). `enemy_only_there` in the log: alive on one PC, beaten on the other.
 **Cost**: one search by class every 3 s (about 1 ms), none by path; `enemies` in the profile. Enemies further than 70 m are looked at once a second.
-**To find out**: what the numbers of `CurrentAiState` mean (`enemy_mind` writes down each change), and whether `IsChasingPlayer` and the vision fields cover every kind, Petanks too.
+**First runs, leader's side, one PC with a stand-in** (builds 254 and 262): an enemy walked by the other game goes the same way here (34 m, never off its place), and after it was let go it noticed the hero, came and started the fight. `CurrentAiState`: 4 at its post, 6 notices somebody, 2 after the hero, 9 after its fight. `IsChasingPlayer` stayed false while it ran at the hero, so state 2 counts as well from the next build on.
+
+**To find out**: whether these states cover every kind, Petanks too, and two real PCs.
 **Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side. Not seen in the game yet, nor between two real PCs.
