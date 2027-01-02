@@ -21,6 +21,7 @@ inline const wchar_t* const BattleChar = L"/Game/jRPGTemplate/Blueprints/Basics/
 inline const wchar_t* const BattleMgr = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_BattleManager.AC_jRPG_BattleManager_C:";
 inline const wchar_t* const Stats = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_CharacterBattleStats.AC_jRPG_CharacterBattleStats_C:";
 inline const wchar_t* const CtrlWorld = L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Controller_World.BP_jRPG_Controller_World_C:";
+inline const wchar_t* const Actions = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_ActionsManager.AC_jRPG_ActionsManager_C:";
 inline const wchar_t* const Timeline = L"/Game/Gameplay/Battle/SkillCombos/BP_BattleSequenceTimeline.BP_BattleSequenceTimeline_C:";
 inline const wchar_t* const Targeting = L"/Game/Gameplay/Battle/Targeting/FL_TargetingHelpers.FL_TargetingHelpers_C:";
 inline std::wstring fn(const wchar_t* cls, const wchar_t* name) { return std::wstring(cls) + name; }
@@ -144,6 +145,9 @@ struct Buff {
     int type = 0;            // E_BuffAndStatusEffectTypes (3 = agrégateur)
 };
 std::vector<Buff> buffs(UObject* stats);
+// Takes a status off the list that the game goes through, and puts it back in its old place. Only within one call of the game: nothing else holds it meanwhile. buffs() still names it.
+bool set_aside(UObject* stats, UObject* wrapper);
+bool put_back(UObject* stats, UObject* wrapper);
 bool is_helper_buff(const Buff& b);   // agrégateurs : exclus du hash et de la resynchro
 bool remove_buff(UObject* stats, UObject* instance);
 // source : stats du combattant qui l'a posé (nullptr : la cible elle-même) ; le jeu en tire les dégâts d'une brûlure.
@@ -216,6 +220,7 @@ bool set_pawn_visible(UObject* pawn, bool visible);    // SetActorHiddenInGame +
 std::vector<std::string> function_names(UObject* o, const std::vector<std::string>& needles, size_t max = 80);
 // Destination d'un changement de niveau en cours (GI : LevelDestinationAssetName, SpawnPointTag).
 bool map_destination(std::string& level, std::string& spawn_tag);
+bool jump_learned();   // in fights: the story teaches it at the end of the Manor (BP_GlobalVariablesFunctionLibrary_C:HasUnlockedJump). True if the game gives no answer
 bool change_map(const std::wstring& level, const std::wstring& spawn_tag);   // FL_jRPG_CustomFunctionLibrary_C:ChangeMapByAssetName
 // Points de passage du jeu entre niveaux (BP_jRPG_MapTeleportPoint_C : sorties de zone, entrées sur la carte du monde).
 struct TeleportPoint {
@@ -301,6 +306,9 @@ void unequip_skill(const std::string& hero, const std::string& asset);   // test
 // Empreinte du build (SaveCharacterState sans PV/PM).
 // worn: weapon and pictos, (kind of place, its number) -> item, empty places left out. leaves: everything that counts for the fingerprint.
 using Worn = std::map<std::pair<int, int>, std::string>;
+std::string unspent_points();   // "Frey 0+2, Lune 1+0": attribute points and skill points that each known hero could still spend, for the log
+// What the hero with this character data wears, also of a copy that a menu keeps to try something on.
+bool worn_of(UObject* character_data, Worn& worn);
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary = nullptr, Worn* worn = nullptr, reflect::Leaves* leaves = nullptr);
 // The hero wears exactly this afterwards (true) or the game refused (false, in the log as coop_build_equip).
 bool dress(const std::string& name, const Worn& want);
@@ -328,6 +336,11 @@ bool replay_item_use(const std::string& what, std::string& err);
 void economy_sample(std::map<std::string, int64_t>& out);
 // Applique une variation avec les fonctions du jeu (ReceiveGold / TrySpendGold, AddItemToInventory / RemoveItemFromInventory, ChangeLevel).
 bool economy_apply(const std::string& key, int64_t delta, std::string& err);
+// A rest at an expedition flag in the game's own three steps (D67): healing items refilled and everyone healed, then the area's beaten enemies back.
+bool rest_team(std::string& err);
+bool rest_area(std::string& err);
+int beaten_until_rest();       // enemies that come back with a rest
+std::string team_health();     // "Frey 80, Lune 80"
 
 // --- Drapeaux persistants (GI.NamedIDsStates : TMap<UNamedID*, bool>, D38) ---
 std::string named_id_name(UObject* id);                    // nom de l'objet (clé des feuilles « flags » de l'empreinte)

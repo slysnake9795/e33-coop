@@ -227,6 +227,20 @@ inline int mayhem_hits(double u) { return 6 + std::min(6, static_cast<int>(std::
 inline int mayhem_added(int hits, int own) { return own < 1 || own > kMayhemOwnHits ? 0 : (hits - kMayhemOwnHits) * own / kMayhemOwnHits - (hits - kMayhemOwnHits) * (own - 1) / kMayhemOwnHits; }
 inline double mayhem_share(int hits) { return kMayhemVeryHigh * kMayhemOwnHits / hits; }
 
+// Thunderfall and Electrify: the Stain that makes their shock conductive, out of those that were there when the skill was chosen and aren't spent on its own effect. 0: none.
+inline int second_stain(std::vector<int> start, const std::vector<int>& used)
+{
+    for (int e : used) if (const auto it = std::find(start.begin(), start.end(), e); it != start.end()) start.erase(it);
+    for (int e : {Lightning, Light}) if (std::count(start.begin(), start.end(), e)) return e;
+    return 0;
+}
+
+// Does a skill that spends these give Lune 1 AP back? Any Stain counts; 0 is an empty place in the game's list.
+inline bool pays_back(std::string_view skill, const std::vector<int>& used)
+{
+    return !skill.empty() && std::any_of(used.begin(), used.end(), [](int e) { return e != 0; });
+}
+
 // Does the skill's co-op effect come on with these stains spent? A Light Stain stands in for any other in the game.
 inline bool stain_effect(std::string_view skill, const std::vector<int>& used)
 {

@@ -13,6 +13,7 @@
 #include <map>
 #include <set>
 
+#include "../common/armor.hpp"
 #include "../common/frost.hpp"
 #include "../common/jsonlog.hpp"
 #include "../hooks/game.hpp"
@@ -23,6 +24,7 @@
 #include "balance.hpp"
 #include "coop_internal.hpp"
 #include "hero_skills.hpp"
+#include "ward.hpp"
 
 using namespace RC;
 using namespace RC::Unreal;
@@ -139,10 +141,7 @@ std::string label(UObject* who)
 {
     std::string name = game::hardcoded_name(who);
     if (game::is_player(who)) return coop::hero_label(name);
-    if (const size_t at = name.find('_'); at != std::string::npos && at <= 3) name.erase(0, at + 1);   // "SM_Portier"
-    if (name.rfind("Boss_", 0) == 0) name.erase(0, 5);
-    std::replace(name.begin(), name.end(), '_', ' ');
-    return name;
+    return e33::armor::shown_name(name);
 }
 
 void tell(const char* event, UObject* who, const Unit& u)
@@ -169,6 +168,7 @@ void melt(UObject* stats, UObject* who, Unit& u, const char* why)
     thaw(u.s);
     put_speed(stats, u);
     tell(why, who, u);
+    ward::give_back(stats, "freeze");
     ui::toast("frozen_thawed", {label(who)}, 3.0);
     changed(stats, who, u);
 }
@@ -207,6 +207,7 @@ void own_turn_ends(UObject* stats, UObject* who, Unit& u)
     const State before = u.s;
     if (turn_ends(numbers(), u.s)) {
         tell("frost_out", who, u);
+        ward::give_back(stats, "freeze");
         if (u.s.after > 0) ui::toast("brittle_start", {label(who), std::to_string(u.s.after)}, 4.0);
     } else if (before.after > 0 && u.s.after == 0) tell("frost_over", who, u);
     changed(stats, who, u);
@@ -248,10 +249,11 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
         }
     }
     if (element != Ice || b.burn || !landed || !other_side || dead || lost <= 0) return;
+    if (ward::up(b.target)) { log().write("frost_warded", JsonObj().add("spot", game::spot(who)).add("lost", lost), turn()); return; }
     Unit& u = unit(b.target);
     if (u.s.frozen > 0 || u.s.after > 0) { log().write("frost_immune", JsonObj().add("spot", game::spot(who)).add("enemy", !game::is_player(who)).add("lost", lost), turn()); return; }
-    const int n = gained(numbers(), lost, max_hp, u.own, u.step);
-    if (n <= 0) return;
+    const int n = gained(numbers(), lost, max_hp);
+    if (n <= 0 || u.step <= 0) return;
     game_speed(b.target, u);
     u.s.frost += n;
     put_speed(b.target, u);

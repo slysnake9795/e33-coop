@@ -26,10 +26,15 @@
 #include "../../sync/fight_stats.hpp"
 #include "../../sync/skills.hpp"
 #include "../../sync/hero_skills.hpp"
+#include "../../sync/marks.hpp"
 #include "../../sync/pictos.hpp"
 #include "../../sync/armor.hpp"
 #include "../../sync/frost.hpp"
 #include "../../sync/bleed.hpp"
+#include "../../sync/fixed_hit.hpp"
+#include "../../sync/shock.hpp"
+#include "../../sync/ward.hpp"
+#include "../../sync/landed.hpp"
 #include "../../sync/four.hpp"
 #include "../../sync/camera_watch.hpp"
 #include "../../testrunner/runner.hpp"
@@ -40,6 +45,7 @@
 #include "../../ui/plates_ui.hpp"
 #include "../../ui/hero_menu.hpp"
 #include "../../ui/menu_lock.hpp"
+#include "../../ui/armor_menu.hpp"
 #include "../../ui/skill_texts.hpp"
 
 using namespace RC;
@@ -112,11 +118,16 @@ public:
         e33::four::init(e33::HookBus::get());
         e33::balance::init(e33::HookBus::get());
         e33::skills::init(e33::HookBus::get());
+        e33::marks::init(e33::HookBus::get());   // first: what follows sees a hit as the game will deal it
         e33::hero_skills::init(e33::HookBus::get());
         e33::pictos::init(e33::HookBus::get());
         e33::armor::init(e33::HookBus::get());   // after the others that change a hit: it is worked out last and taken back first
         e33::frost::init(e33::HookBus::get());   // on top of plates and armor
         e33::bleed::init(e33::HookBus::get());   // counts what they left of a hit
+        e33::fixed_hit::init(e33::HookBus::get());   // overrules all of them for damage that is no hit
+        e33::shock::init(e33::HookBus::get());   // reads a hit last of all
+        e33::ward::init(e33::HookBus::get());    // after frost and shock: the hit that breaks a Ward gives neither
+        e33::landed::init(e33::HookBus::get());   // only looks at what came of a hit
         e33::fight_stats::init(e33::HookBus::get());
         e33::coop::init();          // avant le test runner : ses hooks de début de tour fixent les propriétaires
         e33::testrunner::init();
@@ -171,6 +182,7 @@ private:
             { e33::prof::Scope p("frozen_look"); e33::frozen_look::tick(dt); }
             { e33::prof::Scope p("hero_menu"); e33::hero_menu::tick(dt); }
             { e33::prof::Scope p("menu_lock"); e33::menu_lock::tick(dt); }
+            { e33::prof::Scope p("armor_menu"); e33::armor_menu::tick(dt); }
             { e33::prof::Scope p("skill_texts"); e33::ui::skill_texts::tick(dt); }
             { e33::prof::Scope p("testrunner"); e33::testrunner::tick(dt); }
             { e33::prof::Scope p("remote"); e33::remote::tick(dt); }

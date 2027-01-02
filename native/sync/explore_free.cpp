@@ -9,7 +9,7 @@
 //  - Enemies hunt in both games (-e33freefights=0 turns it off), each the hero of the player who sits there. Who is caught asks the host for that fight, and it starts for both.
 //  - The ways out of an area work for both (-e33freeexits=0 turns it off). Who walks into one takes the lead, and the other
 //    game loads the same area. Not on the world map, where the leader alone moves, and not while the other player is in a scene or a talk.
-// Enemies don't walk the same way on both PCs.
+// Enemies are in the same place on both PCs: explore_enemies.cpp.
 //
 // One player has the whole team (the prologue: Gustave alone, given to either player in the F5 menu): the others only watch (D50). That player leads
 // for as long as it is so, and the watcher's own hero goes exactly where theirs does (watch_tick in explore_own.cpp). A second hero for the watcher ends it.

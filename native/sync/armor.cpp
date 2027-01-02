@@ -1,10 +1,12 @@
 // Every hit goes through ReceiveDamageFromObject of the fighter that is hit, heroes and enemies alike. Just before it, the hit's own multiplier
 // (FinalDamageMultiplier) is changed, and put back right after, since the game may use the same object for several hits.
 //  - A hit on an enemy with plates: each plate blocks its share, whatever the kind of hit.
-//  - A physical hit on a hero: the hero's armor, and the game's Defense is taken out of it (its formula is known, see common/armor.hpp). Other hits
-//    are left alone: there Defense works as in the game, as magic defense.
+//  - A physical hit on a hero: the hero's armor (worn pictos), and the game's Defense is taken out of it, wherever it comes from (its
+//    formula is known, see common/armor.hpp). Other hits are left alone: there Defense works as in the game, as magic defense.
+//  Every hit on a hero is in the log with its element, armor, Defense, and the damage without protection, in the game and as it came out.
 // The limit per attack needs the finished damage (critical hits, weakness, statuses), so it is applied where the game takes the health (ReduceHP).
-// Damage that skips the multiplier (Burn and the like) gets its plates there too. One attack: everything that hits an enemy within one turn, a counterattack counts on its own.
+// Damage that skips the multiplier (Burn and the like) gets its plates there too. One attack: everything that
+// hits an enemy within one turn, but the aimed shots before the turn's skill or basic attack count together on their own, and so does a counterattack.
 // A Break (the enemy's yellow bar) takes a plate off, whoever causes it. Until the enemy recovers (any enemy, with plates or not) its other plates are ignored, physical hits do more, and the limit is higher.
 // Against Sciel's own hits in Twilight only half of the plates count, for the block and for the limit. Bleed (bleed.cpp) goes past both.
 // So does a list in the rules (common/armor.hpp): some skills, and Maelle's counterattack. Once per use, when it lands or, if what it needs is only
@@ -25,8 +27,8 @@
 #include "../hooks/ue.hpp"
 #include "../ui/ui.hpp"
 #include "balance.hpp"
-#include "bleed.hpp"
 #include "coop_internal.hpp"
+#include "fixed_hit.hpp"
 #include "hero_skills.hpp"
 
 using namespace RC;
@@ -40,12 +42,13 @@ constexpr int kAttackStat = 3, kDefenseStat = 6;   // E_jRPG_StatType
 constexpr int kPictoPlace = 2;                     // kind of place in what a hero wears
 
 struct Plates { int start = 0, left = 0; };
-struct Attack { int number = -1; bool counter = false; double left = 0; int taken = 0; bool struck = false; double whole = 0; bool open = false; };   // what one attack may still take from an enemy
+struct Attack { int number = -1; bool counter = false, acted = false; double left = 0; int taken = 0; bool struck = false; double whole = 0; bool open = false; };   // what one attack may still take from an enemy
 struct Fight {
     uint64_t id = 0;
     uint32_t turn = 0;
     bool looked = false;
     int number = 0;                     // turns begun, counted here
+    bool acted = false;                 // the turn's skill or basic attack has been chosen: what hits from here on is no aimed shot any more
     std::map<UObject*, Plates> plates;  // by stats
     std::map<int, int> armor;           // by the hero's spot
     std::map<UObject*, Attack> attacks;
@@ -63,7 +66,8 @@ struct Blow {
     double had = 0, times = 1, hp = 0, allowed = -1;
     bool enemy = false, physical = false, armored = false, plates_done = false, reduced = false, cut = false, pierced = false, open = false, half = false;
     double attack = 0, defense = 0, power = 0;
-    int element = 0, plates = 0;
+    int element = 0, plates = 0, armor = 0;
+    std::string by;
     int64_t bar = 0;
 };
 std::vector<Blow> g_blows;
@@ -89,27 +93,17 @@ double item_defense(UObject* item)
     return 0;
 }
 
+int hero_total(UObject* hero) { const auto it = g.armor.find(game::spot(hero)); return balance::now().hero_armor && it != g.armor.end() ? it->second : 0; }
+
 // Once, when the fight begins: what each hero wears.
 void look_at_pictos()
 {
-    const auto items = game::item_instances_by_name();
     for (UObject* h : game::players()) {
         const std::string name = game::hardcoded_name(h);
-        uint64_t hash = 0;
-        game::Worn worn;
-        const bool ok = game::character_build(name, hash, nullptr, &worn);
-        int total = 0;
-        std::string from;
-        for (const auto& [place, item] : worn) {
-            if (place.first != kPictoPlace) continue;
-            const auto it = items.find(item);
-            const double defense = it == items.end() ? 0 : item_defense(it->second);
-            const int a = balance::now().hero_armor ? picto_armor(numbers(), defense) : 0;
-            total += a;
-            from += (from.empty() ? "" : ", ") + item + " " + std::to_string(std::lround(defense)) + ":" + std::to_string(a) + (it == items.end() ? " not found" : "");
-        }
-        g.armor[game::spot(h)] = total;
-        log().write("armor_hero", JsonObj().add("hero", name).add("spot", game::spot(h)).add("armor", total).add("pictos", from).add("defense", stat(game::stats(h), kDefenseStat)).add("read", ok), turn());
+        const Wear w = wear_of(game::character_data(name), false);
+        g.armor[game::spot(h)] = w.armor;
+        log().write("armor_hero", JsonObj().add("hero", name).add("spot", game::spot(h)).add("armor", hero_total(h)).add("pictos", w.list)
+                                            .add("defense", stat(game::stats(h), kDefenseStat)).add("max_hp", game::max_hp(h)).add("read", w.read), turn());
     }
 }
 
@@ -151,10 +145,11 @@ Attack* attack_on(UObject* stats, UObject* enemy, bool half = false)
     const bool counter = countering();
     Attack& a = g.attacks[stats];
     const double plates = counted(plates_of(stats, enemy).left, half);
-    if (a.number != g.number || a.counter != counter) {
+    if (a.number != g.number || a.counter != counter || a.acted != g.acted) {
         a = {};
         a.number = g.number;
         a.counter = counter;
+        a.acted = g.acted;
         a.left = a.whole = attack_limit(numbers(), plates, game::max_hp(enemy));
     }
     if (!a.open && a.left >= 0 && is_broken(stats)) {   // also in the middle of the attack that broke it
@@ -194,15 +189,16 @@ void hit_on_enemy(Blow& b, UObject* enemy, UObject* hero, HookCtx& ctx)
 
 void hit_on_hero(Blow& b, UObject* hero, UObject* attacker_stats, double straight)
 {
-    if (!balance::now().hero_armor || !attacker_stats || straight != 0 || b.had <= 0) return;
+    if (!attacker_stats || straight != 0 || b.had <= 0) return;
     UObject* attacker = ue::component_owner(attacker_stats);
-    if (!attacker || game::is_player(attacker) || !b.physical) return;
-    const auto it = g.armor.find(game::spot(hero));
+    if (!attacker || game::is_player(attacker)) return;
+    b.by = game::hardcoded_name(attacker);
     b.attack = stat(attacker_stats, kAttackStat);
     b.defense = stat(b.target, kDefenseStat);
     b.power = b.attack * b.had * ue::get_double(b.builder, STR("AttackPowerMultiplier"), 1);
-    // Armor counts in place of Defense, but never makes a hit worse than in the game: in the first test it did by a fifth, with early pictos.
-    b.times = physical_hit(numbers(), it == g.armor.end() ? 0 : it->second, b.power, b.attack, b.defense);
+    if (!balance::now().hero_armor || !b.physical) return;
+    b.armor = hero_total(hero);
+    b.times = physical_hit(numbers(), b.armor, b.power, b.attack, b.defense);
     b.armored = true;
 }
 
@@ -265,7 +261,7 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
             }
         }
     }
-    if (!b.enemy && !b.armored && !landed) return;
+    if (!b.enemy && !b.armored && b.by.empty() && !landed) return;
     if (b.enemy && b.plates == 0 && b.allowed < 0 && !b.open) return;
     const int element = damages ? static_cast<int>(ue::get_int(damages, STR("FinalAttackElement"), -1)) : -1;
     JsonObj o;
@@ -275,16 +271,56 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
         UObject* by = damages ? ue::get_object(damages, STR("SourceCharacter")) : nullptr;
         o.add("by", by ? game::hardcoded_name(ue::component_owner(by)) : std::string()).add("attack", by ? stat(by, kAttackStat) : 0.0).add("power_mult", b.power).add("critical", damages && ue::get_bool(damages, STR("IsCriticalHit")));
     }
-    if (b.enemy) o.add("plates", b.plates).add("pierced", b.pierced).add("half", b.half).add("broken", b.open).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("bar_before", b.bar).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
+    if (b.enemy) o.add("plates", b.plates).add("pierced", b.pierced).add("half", b.half).add("shot", !g.acted && !countering()).add("broken", b.open).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("bar_before", b.bar).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
     else {
-        const auto it = g.armor.find(game::spot(who));
-        o.add("armored", b.armored).add("armor", it == g.armor.end() ? 0 : it->second).add("attack", b.attack).add("defense", b.defense).add("power", b.power)
+        // From what came out: the same hit without any protection, and as the game alone would have done it. Critical hits and statuses are in all three.
+        const double dealt = out && std::isfinite(*out) ? std::max(0.0, *out) : 0, in_game = b.times > 0 ? dealt / b.times : 0;
+        const auto statuses = [](UObject* st) {
+            std::string all;
+            for (const auto& x : game::buffs(st)) if (!game::is_helper_buff(x)) all += (all.empty() ? "" : " ") + (x.cls.starts_with("BP_BattleBuff_") ? x.cls.substr(14) : x.cls) + (x.stacks > 1 ? ":" + std::to_string(x.stacks) : "");
+            return all;
+        };
+        UObject* source = damages ? ue::get_object(damages, STR("SourceCharacter")) : nullptr;
+        if (landed) o.add("statuses", statuses(b.target)).add("by_statuses", source ? statuses(source) : std::string());   // Shell and the like change a hit too
+        o.add("critical", damages && ue::get_bool(damages, STR("IsCriticalHit")));
+        o.add("by", b.by).add("unprotected", in_game * without_defense(b.attack, b.defense)).add("in_game", in_game).add("hp", ue::get_double(b.target, STR("CurrentHP"))).add("max_hp", game::max_hp(who))
+         .add("parried", parried).add("dodged", dodged).add("shield", shield).add("armored", b.armored).add("armor", b.armored ? b.armor : hero_total(who)).add("attack", b.attack).add("defense", b.defense).add("power", b.power)
          .add("ok", !landed || !damages || (!ue::get_bool(damages, STR("IgnoreTargetDefense")) && (element == kPhysical) == b.armored));   // false: Defense wasn't there to take out, or the kind of hit changed on the way
     }
     log().write("armor_hit", o, turn());
 }
 
 } // namespace
+
+bool menus_planned() { const auto& r = balance::planned(); return r.on && r.armor_on && r.hero_armor; }
+
+int armor_of(const std::string& picto, int level, double defense) { const auto& r = balance::planned(); return picto_armor(r.armor_numbers, r.pictos, picto, level, defense); }
+
+int armor_of_item(UObject* item, bool planned)
+{
+    const auto& r = planned ? balance::planned() : balance::now();
+    return item && r.hero_armor ? picto_armor(r.armor_numbers, r.pictos, ue::get_name_string(item, STR("ItemDefinitionID")), static_cast<int>(ue::get_int(item, STR("CurrentLevel"), 1)), item_defense(item)) : 0;
+}
+
+Wear wear_of(UObject* data, bool planned)
+{
+    Wear w;
+    game::Worn worn;
+    if (!data || !game::worn_of(data, worn)) return w;
+    w.read = true;
+    const auto items = game::item_instances_by_name();
+    for (const auto& [place, name] : worn) {
+        if (place.first != kPictoPlace) continue;
+        const auto it = items.find(name);
+        w.list += (w.list.empty() ? "" : ", ") + name;
+        if (it == items.end()) { w.list += " not found"; continue; }
+        const double defense = item_defense(it->second);
+        const int armor = armor_of_item(it->second, planned);
+        w.armor += armor;
+        w.list += " level " + std::to_string(ue::get_int(it->second, STR("CurrentLevel"), 0)) + " " + picto_kind((planned ? balance::planned() : balance::now()).pictos, name) + ": armor " + std::to_string(armor) + ", Defense " + std::to_string(std::lround(defense));
+    }
+    return w;
+}
 
 std::vector<std::pair<std::string, int64_t>> shared_fields(UObject* character)
 {
@@ -313,6 +349,16 @@ void set_shared(UObject* character, const std::vector<std::pair<std::string, int
         if (!value("Coop.Broken")) g.broken.erase(st);
         else if (!is_broken(st)) g.broken[st] = g.number;
     }
+}
+
+double let_through(UObject* stats, double amount)
+{
+    UObject* who = ue::component_owner(stats);
+    if (!who || game::is_player(who) || amount <= 0 || !ready()) return amount;
+    if (!is_broken(stats)) amount *= plates_let_through(numbers(), plates_of(stats, who).left);
+    amount = std::round(amount);
+    if (Attack* a = attack_on(stats, who)) { amount = std::min(amount, a->left); a->left -= amount; }
+    return amount;
 }
 
 View view()
@@ -349,7 +395,7 @@ void tick()
         if (sundered && numbers().broken_bonus > 0) add(ui::text("sundered_line", {std::to_string(std::lround(numbers().broken_bonus))}));
         std::string heroes;
         for (UObject* h : game::players())
-            if (const auto it = g.armor.find(game::spot(h)); it != g.armor.end() && it->second > 0) heroes += (heroes.empty() ? "" : ", ") + coop::hero_label(game::hardcoded_name(h)) + " " + std::to_string(it->second);
+            if (const int a = hero_total(h); a > 0) heroes += (heroes.empty() ? "" : ", ") + coop::hero_label(game::hardcoded_name(h)) + " " + std::to_string(a);
         if (!heroes.empty()) add(ui::text("armor_line", {heroes}));
     }
     ui::set_status_text("armor", "armor_line", line);
@@ -360,6 +406,7 @@ void init(HookBus& bus)
     using game::path::fn;
     bus.pre(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx&, UFunction*) {
         ++g.number;
+        g.acted = false;
         g.actor = -1;
         g.skill.clear();
         g_blows.clear();
@@ -377,7 +424,9 @@ void init(HookBus& bus)
         }
     });
     bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
-        if (!on()) return;
+        const bool now = on();   // starts a new fight's state first
+        g.acted = true;          // on both PCs once per action, after the last aimed shot (two-PC logs, build 228)
+        if (!now) return;
         g.actor = -1;
         g.skill.clear();
         g.foretold.clear();
@@ -397,7 +446,7 @@ void init(HookBus& bus)
         }
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (bleed::paying() || !on()) return;
+        if (fixed_hit::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
         if (!who || !builder) return;
@@ -430,7 +479,7 @@ void init(HookBus& bus)
         g.broken[ctx.Context] = g.number;
     });
     bus.pre(fn(game::path::Stats, L"ReduceHP"), [](HookCtx& ctx, UFunction* f) {
-        if (bleed::paying() || !on()) return;
+        if (fixed_hit::paying() || !on()) return;
         UObject* who = ue::component_owner(ctx.Context);
         if (!who || game::is_player(who)) return;
         Blow* b = !g_blows.empty() && g_blows.back().target == ctx.Context ? &g_blows.back() : nullptr;
@@ -452,7 +501,7 @@ void init(HookBus& bus)
         log().write("armor_reduce", JsonObj().add("enemy", game::hardcoded_name(who)).add("asked", asked).add("taken", *amount).add("left", a->left).add("in_hit", b != nullptr), turn());
     });
     bus.post_first(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (bleed::paying() || g_blows.empty() || g_blows.back().target != ctx.Context) return;
+        if (fixed_hit::paying() || g_blows.empty() || g_blows.back().target != ctx.Context) return;
         const Blow b = g_blows.back();
         g_blows.pop_back();
         if (b.times != 1) ue::set_double(b.builder, STR("FinalDamageMultiplier"), b.had);

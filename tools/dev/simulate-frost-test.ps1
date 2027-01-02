@@ -27,8 +27,8 @@ if ($sc.name -eq "frost_look") {   # the list of looks must be there, where the 
     $n = @(Get-Content $at | Where-Object { $_ -match '^\+?(skin|surface|effect|piece)\|/Game/[^|;]+/(\w+)\.\2([;|]|$)|^own\|\|' }).Count
     if ($n -lt 20 -or $n -ne @(Get-Content $at).Count) { exit 1 }
 }
-$l += '{"ts":1798765522.5,"ev":"ice_show","turn":1,"data":{"number":1,"of":2,"over":false,"words":"Stalact","kind":"skin","name":"x","bodies":4,"bad":""}}'
-$l += '{"ts":1798765526.5,"ev":"ice_show","turn":1,"data":{"number":3,"of":2,"over":true,"words":"","kind":"","name":"","bodies":0,"bad":""}}'
+$l += '{"ts":1798765522.5,"ev":"look_show","turn":1,"data":{"number":1,"of":2,"over":false,"words":"Stalact","kind":"skin","name":"x","bodies":4,"bad":""}}'
+$l += '{"ts":1798765526.5,"ev":"look_show","turn":1,"data":{"number":3,"of":2,"over":true,"words":"","kind":"","name":"","bodies":0,"bad":""}}'
 Add "frost_unit" 1 '{"who":"SM_Portier","spot":0,"enemy":true,"base":177,"now":177,"level":4,"step":11.5,"needs":8}'
 foreach ($t in 1..9) { Add "tr_turn" $t '{"actor":"A"}' }
 $u = '"who":"SM_Portier","spot":0,"enemy":true,"frost":3,"frozen":0,"after":0,"game":133'

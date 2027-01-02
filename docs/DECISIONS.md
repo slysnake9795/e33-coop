@@ -811,7 +811,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
   but only when it cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
   Of the starting skills only Overcharge can Break (the game's own texts), so with Gustave down a new team takes no plates off until someone learns a skill that can:
   Rockslide, Mayhem with four Stains, Fleuret Fury, Payback, Revenge, or Sciel's Shadow Drop, Doom and Final Path.
-- Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
+- Heroes (**replaced by D76**): a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
   out of physical hits and counts for all the others.
 - Switches in the host's `balance.txt`, read when the game starts and sent with each fight: `plates SM_Boss_Eveque = 0` (no plates), `hero_armor off` (heroes as in the
   game), `broken = 0, 25` (no extra physical damage on a broken enemy), `armor off` (all three).
@@ -821,7 +821,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
 undone by numbers. Plates block every kind of hit, or Lune's elements would pass them by.
 
 **Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
-Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. The menus still say Defense and don't show armor.
+Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. Heroes' armor and the menus: changed by D76.
 
 **While it is broken** (Dan's idea): until the enemy recovers, its other plates are ignored and physical hits do 20% more; one attack can then take up to 25% of its health
 (`broken 20 25`; that limit is a proposal). The physical part counts for every enemy, also without plates; those have no limit. The game itself already
@@ -903,6 +903,24 @@ the card holds the fight and closes with Space. On by default since then; `-e33p
 The card comes at the first enemy with plates, so now at a Portier.
 **The first Portier has none** (`SM_First_Portier`): it is the game's teaching fight, its yellow bar needs ten times its health, so it can't be broken and the card
 would promise what doesn't work there. With the game's tutorials off it is `SM_First_Portier_NoTuto` (80%), which has 2. `SM_Portier` is also used in some later areas.
+**Évêque in the story had none** (Dan, 2027-01-01): with the game's tutorials on the boss is `SM_Boss_Eveque_ShieldTutorial`, and the rules only knew `SM_Boss_Eveque`, which the tests fight.
+The game gives an enemy the name of its row in `DT_jRPG_Enemies`, not that row's `EnemyHardcodedName` (seen with `SM_Boss_EvequeLuneScript`). Such names now count as the usual one (`usual_name`), the
+Portiers of other colors (`SM_Portier_AlternativA` to `E`) too. `armor-test.ps1 -Against story` fights the story's Évêque.
+**Seen in the game** (build 232, one PC, hands off, in Évêque's own arena): `SM_Boss_Eveque_ShieldTutorial` starts with 3 plates, they are drawn, two full Overcharges took one each (one of them also broke him), the popup came once.
+**All story bosses of Act 1** (Dan, 2027-01-01; the numbers are Claude's): Évêque, Goblu, Ultimate Sakapatate and François 3, Lampmaster 4, the Curator at the Manor 2 (both of its entries: `GO_Curator_JumpTutorial`, with
+`_NoTuto` while the tutorials are off). **None, on purpose**: Maelle's duel in Lumière (Break bar of ten times her health), the tournament in Gestral Village with Sciel (duels, and most heroes have no skill that takes a
+plate off), Renoir on the cliffs (scripted, can't be won). Each of the others has one entry in `DT_jRPG_Enemies`; the same bosses in later areas (`CFH_`, `_ALPHA`, `_CleaTower`, `_Gold`) have none yet.
+**Act 1's special bosses and merchants** (Dan, 2027-01-01: "the merchants and special bosses like the chromatic enemies"; the numbers are Claude's). Chromatics 3 by one rule, `chromatic` (`armor::kind_of`, also for Wards: a row
+each would make the host's rule text too long); the slow Bruler 4, the three Orphelins 1 each. Bourgeon 3, Hexga 2, Scavenger 3, Glaise as the boss 4, the quests' Bourgeon and Sakapatate 3. Merchants: Noco, Jujubree and Eesda 1,
+Jerijeri and Pinabby 2. Two heroes fight a merchant, and the two players may well bring nobody who can Break (the first such skills of Lune, Maelle and Sciel cost 2 to 3 points). A plate that stays up
+takes 9.5% off each hit (two: 19%) and makes the fight at least five attacks long (six), so it can always be won. **None**: Petanks (they run away after three or four turns), mimes (hardly take damage until broken anyway),
+arena duels, the Chromatic Sakapatates of the later hidden arena, and everything of later areas. Not seen in the game yet.
+**The tournament** in Gestral Village, Sciel included, and the hidden arena's same four fighters have 1 plate since build 241 or later: two heroes fight there with the mod, as against a merchant. This replaces the "none" above.
+**Act 1's normal enemies** (Dan, 2027-01-01: "we need plates and stuff for the rest of act one normal enemies"; numbers from Claude's list): Bruler 1, Cruler 2, Robust Sakapatate 2, Cultist with two swords 1,
+Greatsword Cultist 3, Reaper Cultist (`SC_CultistMage`) 2, Chevalière B 1 and C 3, Jar 2, Glaise 3; the Portier keeps 2. All other normal ones have none. They keep these numbers as helpers in other fights and in the groups on the world map.
+**Who really stands in Act 1** (Dan, 2027-01-01: "Check all act one areas"): an area's prefix in an enemy's name doesn't say where it stands. The game's tables don't either, so the list comes from several guides
+(`act-1-plates-and-wards.md`). From later areas' files: the Troubadour (Flying Waters), the Orphelins (Yellow Harvest), Pelerin and Benisseur (continent; whether already in Act 1 is unclear, 3 plates to be safe).
+The log line `area_enemy` now lists each fight that an area has loaded, on the PC whose enemies are passive, so a playthrough shows it for real.
 **The numbers** (Hard, level 3, data test): 696 health, bar full after 278 (40%), so one Break per fight. Two plates hold back 19%, one attack takes 127 at most, 139
 with one plate, 174 while broken. Early hits do 50 to 190, so the block is felt a little and the limit mostly by a full Overcharge, which would do about 600.
 **Pictures**: in the canvas of the enemy's own health bar, found among the widgets that the enemy or its parts point at, by shape and name; else along with
@@ -937,18 +955,22 @@ fight, real ones too, the log says when scenery stood between the camera and the
 
 ## D55 — Frost and freezing (2026-12-31, Dan's design)
 
-**Frost**: an ice hit gives 1, and 1 more for every 3% of the target's maximum health it takes (after plates, armor and the limit per attack). Each frost takes the same
+**Frost**: an ice hit gives 2, and 1 more for every 8% of the target's maximum health it takes (after plates, armor and the limit per attack). Each frost takes the same
 amount of speed from everyone: 5% of an ordinary enemy's speed at the fight's level. At half of its own speed the target is frozen, so a faster one needs more (level 3:
-Portier 9, Lancelier 13, Évêque 18). Only the speed lost to frost counts, not the game's own Slow: with 70% one Ice Lance, which brings a Slow along, would freeze a Portier by itself (Claude's choice, Dan told). Frost stays until the freeze, the thaw or the end of the fight.
+Portier 9, Lancelier 13, Évêque 18). Only the speed lost to frost counts, not the game's own Slow, which Ice Lance brings along (Claude's choice, Dan told). Frost stays until the freeze, the thaw or the end of the fight.
 **Frozen**: misses one own turn, 75% less physical damage. A fire skill thaws it: one of the other side that hits it (50% more fire damage for that whole skill), or an ally's,
 whoever that is meant for. Burn, counterattacks and basic attacks don't.
 **Not thawed**: it comes out by itself, then for three own turns 25% slower, no frost, and 25% more physical and earth damage. On a broken enemy that multiplies with the Break: 1.8 for physical.
-**Added to Dan's rules**: one hit gives at most 70% of the frost that freezes its target (Dan agreed, 2026-12-31; 40% before hid how much the damage counts), so that nobody freezes from a single hit.
+**No limit per hit** (Dan, 2027-01-01, same as for Shock: who goes all in may freeze on turn one, it just shouldn't be easy). Before, one hit gave at most 70% of the frost that freezes its target.
+By the logs of builds 142 to 194 (Hard, level 3, Lune level 2 in starting gear): Ice Lance does 141 to everyone in Spring Meadows, since all but the Mime are weak to ice. With 1 frost per hit and 1 per 3% that would freeze a Lancelier (21 of 13) and an Abbest (21 of 10) at once. So it is 2 and 1 per 8% now (Claude's choice, not Dan's own):
+by calculation 9 for both of them, 13 with 50% more damage; a Portier 4 of 8 (3 of 9 at the health for four heroes), Évêque 2 of 17 as before. Ice skills with many hits gain the most from it. Everything "seen" below is from 1 and 3%.
 **How** (`common/frost.hpp`, `sync/frost.cpp`): own counters; the lowered speed is written where the game keeps it (it works it out anew when its own statuses change), the missed turn
 is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage ends it. Numbers and switches in balance.txt (`frost`, `freeze`, `after_freeze`, `thaw`, `frost off`).
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
 Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
-Build 189 (host's side): one Ice Lance, 171 of a Portier's 1125 health, gave 6 of its 9 frost (70%), and with its Slow on top the Portier didn't freeze.
+Build 189 (host's side): one Ice Lance, 171 of a Portier's 1125 health, gave 6 of its 9 frost (what it gives without the limit too), and with its Slow on top the Portier didn't freeze.
+**Fixed after build 268** (2027-01-02): the ice look gave a thawed body a wrong animation speed back (`GlobalAnimRateScale` is a float and was read as a double), so it stayed in one pose and its next attack never ended, which stopped the fight. In every build with the ice look
+(from about 183 on); no earlier log has an enemy that attacks after a thaw. Seen on build 275: after a thaw by fire the Évêque attacked and ended its turn as before the freeze (one PC, host's side).
 **Open**: two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
 
 ## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
@@ -1073,3 +1095,273 @@ and the mod asked the old body where it is. The address in the crash is the one 
 **Test**: `talk-fight-test.ps1 -Stages film,body`: Lune's body is destroyed and thrown away three times, the old address is used on purpose, and then that cutscene runs. Not shown by it: that the cutscene, when skipped, makes the game replace the body, and two real PCs.
 **First run** (build 203, one PC): the film was skipped out of a wait three times and the next area came each time, without a crash. Lune's body was let go in the frame after it was destroyed, and the call on the old address was refused. The game made no new body by itself and not when asked either (`SpawnAllCompanions`, three times), so the other two rounds had nothing to destroy; the cutscene brought a new one, which was taken at once. The mod's time per frame didn't rise (0.77 ms with her body, 0.86 in the session on build 199). **Open**: a cutscene that replaces a body which is there, the joining side at the film, two real PCs. If the game ever destroys a body and makes none, her hero stays away until the next scene, fight or loading.
 **Another crash, while closing the game** (the second PC, build 199, 21:38:46, two crash files): 2 s after the last frame, UE4SS had already noted the end of its loop, Steam's own library crashed twice, once called by the mod. The mod's "busy" thread runs on when the game stands still, and it was most likely still sending through Steam while Steam was being shut down. It now stops once the game's window is gone. Nothing was lost by it but the error message at the end. Not seen in the game yet; D61's checks don't cover it.
+
+## D62 — Shock and Overloaded, and Critical Burn (2027-01-01, Dan: "only on crits does a shock stack get applied", "I need the stack to scale like the frost stack", "if someone truly wants to go full ham on this they should be able to do it on turn one")
+Heroes and enemies follow the same rules. The numbers are first guesses and stand in `balance.txt` (`shock`, `overload`, `shock off`).
+1. **Shock** comes from critical lightning hits only: 1 stack, and 1 more for every 3 % of its health that the hit takes. Every critical hit counts, also of skills that hit at random. It ends after the target's own next turn.
+2. While somebody is shocked, a share of each hit on them, whatever the element, **jumps** to the living ones right next to them: 50 % at full stacks, in proportion below (since D79 from 25 to 60 %). What jumps can't jump on, shock, be critical or be parried. The neighbor's plates and its limit per attack count. Nothing jumps from attacks that hit the whole side, from Burn and bleed, or from effects that strike in somebody else's turn.
+3. **Conductive Shock** lasts three turns: Electrify and Thunderfall spend a Lightning Stain (or a second Light one) on top of their Fire Stain, at the end of the turn, and only if their shock is still on somebody then (2027-01-01: a Thunderfall without a critical hit used it up for nothing); Mayhem with four Lightning Stains gives it too.
+4. **Overloaded**: an enemy takes a third of its Break bar's percent of health in stacks (Évêque 10, Portier 13, Lampmaster 20, Simon 30), a hero 13. (Since D79 fewer.) The stacks are gone, and for three turns every element does 25 % more, physical hits don't, no new shock comes, and it has Rush. No limit per skill and none that grows (Dan took both out).
+**The Break bar is the game's own** (`DT_jRPG_Enemies`), read once. Changing it *there* would change shock too; a shorter bar belongs in the fight's own numbers. Small enemies have bars of 120 to 160 % of their health, the first Portier and some bosses 1000 %: no measure for this, so those take 13, bosses 30.
+**Critical Burn** (picto): 25 % more critical damage on a burning enemy instead of 25 % more critical chance, as a nerf, since many skills play off critical hits now. Immolation's own +25 % chance stays.
+**Shared with bleed**: damage that is a fixed number and no hit is now in `sync/fixed_hit.cpp`.
+**Test**: `tools/dev/shock-test.ps1`, one short fight. Not seen in the game yet: all of it, above all how the second Stain is spent (`hs_second_stain`) and whether the picto's chance is really taken off (`pi_burn_chance`).
+**First run** (build 210): a fight without enemies, because the script asked for `SM_Portier*3`, which the game doesn't have; nothing of shock was tested. Only the picto's new text was seen to be put in. The dry run now checks the lineup against `native/common/lineups.hpp`.
+**Second run** (build 210, Portier, Lancelier, Volester at level 6): Seen in the game: shock from critical lightning hits only, the jump to both neighbors with the exact amount (the Portier's plates took 34 down to 28), shock over after the target's own turn, the icon and its count, Overloaded for three turns with Rush and 25 % more lightning and fire, no new shock meanwhile, Critical Burn (a critical hit did 1.87 times a normal one on a burning target, 1.5 times otherwise; its chance stayed 0). The second Stain was spent and left the screen too. Level 4 Lune's plain Electrify gives a Portier 1 stack per critical hit.
+**Found there**: a jump used up a sure critical hit (Offensive Switch's, too), fixed. Electrify's text was a line too long for its box, shortened. A Volester in the air dodges skills, so it got no shock on Conductive Shock's turn, but what jumps does reach it. **Open**: Conductive Shock (`shock-test.ps1 -Stage long`), shock on heroes, the joining side, two real PCs.
+**Third run** (build 212, the same enemies, `-Stage long`): Conductive Shock from Electrify works: three turns on the Portier, 12 % of later fire hits jumps to both neighbors, gone after its third own turn.
+
+**Gustave** (2027-01-01, Dan: "he makes whatever shock there is on an enemy conductive at max stacks with overcharge. he wont add stacks"): an Overcharge with full Charges that hurts a shocked enemy makes the shock there conductive, three turns again also when it already was, with as many stacks as before. Without shock it does nothing more. None of his critical lightning hits add shock, whichever skill it is. The Overcharge itself already jumps in the usual share. Test: `shock-test.ps1 -Stage gustave`. Seen in the game on build 216: 12 stacks stayed 12 and lasted three turns, 46 % of every hit jumped to both neighbors, Overcharge on a Portier without shock did nothing more.
+
+## D63 — Spring Meadows enemies gain something when their attack lands (2027-01-01, Dan: "so you get punished for sucking", "that is the bare basics they get now")
+Longer fights only for those who miss their parries. A hit that is parried, dodged, jumped over or taken by a shield doesn't land. The numbers stand in `balance.txt` (`landed = 3, 1, 1, 25, 20`, `landed off`).
+| Enemy | Attack | Effect |
+|---|---|---|
+| Portier | slam on everybody | Shell: 1 turn for one hero hit, 2 for some, 3 for all it was aimed at |
+| Portier | attack on one hero, all of it | 1 shield for each of its allies |
+| Lancelier | slow attack | takes 1 AP |
+| Volester | any | heals itself by a quarter of the health it took (half up to build 214) |
+| Abbest | strike from close by, all of it | heals the ally that is worst off by 20 % |
+| Abbest | shot | a Ward for an ally, **once Wards exist** |
+| Évêque | ground attack | a Ward for itself, **once Wards exist** |
+**Whole families**: all variants, Chromatic, gold, alternative and Monolith, in every area, by the name in their class. An extra for a variant is one more row in `rules()` (`native/common/landed.hpp`).
+**Left out**: `SM_First_Portier`, the story's teaching fight, as with its plates (D53). Helpers beside a Petank keep their own effect (Slow or Powerless).
+**Real attacks** (`coop_enemy_hit` in the logs up to 2026-12-31, about 350 attacks): the Portier has only the slam and a single jump attack, no melee combo; the Abbest strikes once, not twice. The files of both exist,
+so the effects sit on the attack on one hero, whatever its number of hits. Of the variants only the Chromatic Lancelier was seen attacking (`SlowHitNoCounter`, then `Effect_FastHit`).
+**When**: AP at the hit, all else as the next turn begins (`StartCharacterTurn`): the Lampmaster's and the Sakapatates' hits come 2 to 4 s after their own `OnTurnEnded`, and by then the game has taken a turn off the attacker's statuses.
+**Test**: `tools/dev/landed-test.ps1`, one short fight, every hero takes every hit.
+**First run** (build 211, one PC, level 4, heroes still dodged part of the hits): all five effects came and matched their numbers: Shell 3 times, a shield for each ally once, 1 AP twice, the Volester's healing 7 times, the Abbest's once (20 %); none of the 15 dodged attacks gave anything. Two landed shots of the Abbest wait for Wards.
+**Found there**: Shell lasted one turn longer than meant (4 and 2 instead of 3 and 1), because the game adds a turn when it puts a status on; fixed. A Volester has only 96 health there and a landed hit does 146, so half of it healed it from half to full every time; a quarter since then, about 36.
+**Both sides** (build 217, `-Stage sync`, one PC with a stand-in as the other player): 40 turns compared, no difference and nothing to correct, all five effects among them, Shell with 3 turns and then 2. **Open**: the Évêque, the variants, two real PCs.
+
+## D64 — The look of shock and Overloaded on the body (2027-01-01, Dan: "exactly like we did with frost and frozen", "can look at burn as a good refrence...but obviously a lightning effect instead")
+`ui/frozen_look.cpp` now keeps two layers per body, ice and lightning, which come and go by themselves, so that a target can have frost and shock at once. Where both would change the surface, ice wins; effects of both stay. Only frozen stops the animations.
+**New sort of effect** (`spread`): five of them all over the body, each at another place whenever it starts again, so that it clings to the whole body as Burn does.
+**Trial**: `shock-test.ps1 -Stage look` shows 19 looks made of the game's own lightning, for Dan to pick one for shock (`kShock`) and one for Overloaded (`kOverloaded`). A state without a pick shows nothing in a normal fight.
+**First run** (build 220): 1 to 11 came on all four bodies, then a crash on the way to 12: recoloring an effect read all of its `ExposedParameters`, whose `Owner` is a weak reference, an index and a serial number (0x0001A761 and 0x69F6 in the dump). `reflect::flatten` took every sort of reference for an address. Now only real ones (`FObjectProperty`), and the recoloring reads just the list of names (`knobs`). What an effect lets us change goes into the log of a trial (`look_effect`); one without a color there keeps the game's. Dan liked look 1, `FX_PermeateLightning`, now `kShock`. It spreads over the whole body by itself but looks thin on a Portier, so a large body gets up to four of it (`more`).
+**Second run** (build 221, looks 12 to 19): no crash. Dan liked 17 and 19 a lot. **Overloaded** (`kOverloaded`): 19, `MI_Eveque_Metal_Lightning_Alpha` over the whole body with four sets of the sparks, and one burst (`FX_ExplosionLightning`, `once`) as it happens. **Conductive Shock** (`kConductive`): 17, the outline of `M_MimeFXOverlay` with four sets, so that one sees who holds the longer shock. Dan confirmed the three ("send it", 2027-01-01); the burst is Claude's idea, told to Dan. **Found there**: the bounds of an actor count its weapon and its effects, so effects at the middle stood beside the body and heroes got four times the sparks; sizes now come from the capsule, and a hero always gets one.
+**Third run** (build 224): the three looks come and go by the real rules, no crash. The recoloring found no names, because the list belongs to the structure that `ExposedParameters` comes from. Effects stand in the middle of a hero now, but every enemy has a person's capsule (34 x 88), so a Portier got one set of sparks; sizes of enemies now come from their main mesh. The metal of Overloaded is hard to see on a Volester far away in the dark: a brighter one (`MI_Eveque_Wood_Lightning_Alpha`) is look 23 of the next fight.
+**Fourth run** (build 225, 20 to 23): no crash, the looks come and go by the rules on all bodies, recoloring works (`User.Maximum_Color`, `User.Minimum_Color`). Dan: "yellow for now". On a Portier the dark metal (22) only looks burnt and the bright one (23) is clear at once: `kOverloaded` is 23 (Dan: "we will run the recommended for now"). Its sparks were specks even in four sets, so a large enemy now gets larger ones (`User.Size`) and more (`User.SpawnRate`), from the effect's own numbers, by its height (`look_larger`).
+**Fifth run** (build 226): no crash, larger sparks clearly visible on a Portier and a Lancelier (up to 2.9 times the size, twice the rate), the bright metal from the Overload to its end, everything off afterwards. Dan: "it might be a bit much but it works for now". All runs were on one PC, the host's side: the joining side and two real PCs are not seen yet.
+
+## D65 — The heroes' skill texts say all that the mod adds (2027-01-01, Dan: "we really need to update all the descriptions. at least for lune so my wife can plan around all the new cool changes")
+**Decision**: 23 of Lune's 25 skills have a text of their own (`common/hero_texts.hpp`), in place of the game's words with a sentence added. Only Revitalization and Tree of Life keep the game's: the mod changes nothing there.
+New in them: Frost on ice skills, thawing and 50 % more damage on fire skills, 25 % more on Brittle targets for earth skills, Shock on lightning critical hits and the second Stain for Conductive Shock, the plate that a Break takes off.
+Lines about frost, shock and plates go away when `balance.txt` turns those off, and their numbers come from there.
+**Why whole texts**: the box in a fight holds six lines, and Immolation already ran over it. Lengths were worked out with a similar font, set so that it breaks the lines of Electrify, Thunderfall and Immolation where the pictures of build 212 do. All English texts come to six at most; in French Mayhem comes to seven.
+**Limits**: in a game in another language these texts are English, as Mayhem's was before. Not seen in the game yet. Typhoon, Storm Caller and Fire Rage act outside Lune's own skill turn: that their damage gives frost and shock, or thaws, is read from the code only.
+**Gustave, Maelle and Sciel** (same day): 39 of their skills have whole texts in the same file, in English; a French game keeps its own words with our sentences added. New in them: thawing on fire skills, 25 % more on Brittle targets for skills that the game
+calls Physical, Shock on Gustave's Memory, the plate that a Break takes off, Overcharge's own plate, Percée going past plates, and which of Sciel's skills are Sun (allies' skills add Foretell and heal) or Moon (they use it up for 20 % more damage).
+The others were right already, so are the ten changed pictos. Skills with the weapon's element say nothing about frost, fire or shock, since that depends on the weapon. All fit six lines by the same measure.
+
+## D66 — Nobody starts a fight without a hero (2027-01-01, first session on two real PCs with build 226)
+**What happened**: before the first Portier, Gustave was alone in the team and the host gave that hero to the second player with F5. Lune was noted as that player's too. Lune joins the team in the scene
+right before the fight, which began 0.2 s after it, so `host_heroes_tick`, which looks once a second and not in fights, came too late. `fight_owner` leaves the heroes of the team alone. The second player had both for all 8 turns.
+**Decision**: as a fight begins, the host looks once more (`share_fight_heroes`): while a player has no hero and another has two or more, one of those changes hands, the last one in the team's order. The hero
+last given away with F5 stays where it was put, unless there is no other. The look outside fights chooses the same way now. Nothing changes while both have a hero, and F5 during a fight still does what it says.
+**Limit**: a player who gives all heroes away on purpose gets one back at the next fight.
+**Test**: `tools/dev/hero-fight-test.ps1 -Stages late`, one launch, six turns, this very case. Log: `coop_hero_shared`. Not seen in the game yet.
+
+## D67 — A rest at an expedition flag counts for both (2027-01-01)
+**Seen**: in the session on build 226 a rest healed the heroes and gave the healing item back on the PC of the player who rested. Only the item went to the other PC by itself; the health came along up to 39 s later with a hero's build.
+The mod knows nothing about a rest, and doesn't compare `TransientBattledEnemies`, so enemies that came back on one PC only would go unnoticed.
+**Decision**: a rest by either player heals all heroes and refills the healing items on both PCs, and the area is reset on both: beaten enemies come back as in the game alone,
+those that never come back (bosses, one-time fights) stay gone. A player who is in a fight, a scene or a menu at that moment gets it right afterwards.
+**What a rest is** (Dan's rest by hand on build 231, one PC): `AC_jRPG_InventoryManager_C:RefillConsumables`, `BP_jRPG_GI_Custom_C:ResetStateByRestPointUsed` (empties `TransientBattledEnemies` and the
+saved places of the enemies, and every enemy of the loaded area looks up its state again), and 0.7 s later `AC_jRPG_CharactersManager_C:FullHealAllCharacters`. None takes a parameter. `BattledEnemies`, which holds the
+one-time fights, stays as it is.
+**How**: when the game resets the area, the part `rest` goes to the others in an `EconomyDelta` (`builds::on_rest`), and their mod calls the same three functions (`rest_tick`). Items and health wait for the end of a
+fight or a loading screen, the area also for the end of a talk or a cutscene; an open menu is no reason to wait. The refilled items themselves are not sent, or they would come twice. A note says who rested.
+**Limit**: a fight that begins within the same moment as the rest can leave its enemy on one of the two PCs only.
+**Test**: `tools/dev/rest-test.ps1`, one launch by itself, both directions on the host's side and a rest during a fight. Log: `coop_rest_local`, `coop_rest_team`, `coop_rest_area`. Not seen in the game yet, nor between two
+real PCs. The first version of that script said BAD about the healing items by mistake: it healed without using one up, so nothing was missing.
+
+## D68 — Faults of the first whole area on two real PCs (2027-01-01, Spring Meadows, build 228)
+**Seen**: 18 fights, 209 turns, no crash, every turn alike after small repairs. Four things went wrong besides the rest (D67):
+1. The second player opened the pictos and character pages first. The game noted those tutorials as flags on that PC alone, the repair can't take a flag back, so that PC loaded the host's save again.
+2. A chest opened by the second player in the very frame of the economy reading was opened on the host as well as sent as an item: the host had it twice, and the repair then gave it to the other PC too.
+3. `HealParty` heals but doesn't take the item, the game's menu does. The replay on the other PC therefore kept it until the repair, about 30 s later.
+4. The Volester's tutorial fight starts from a scene, on both PCs by itself. The second player's reached its first turn 0.15 s before the host's `BattleStart` and chose another target.
+**Decision**: 1. flags with "Tutorial" in their name are left out of the comparison, the leader's are still mirrored. 2. an event up to 0.25 s before the last reading counts as after it. 3. after 4 s without the item being
+taken, the mod takes it. 4. the host sends the early notice with the seed for every fight that starts by itself, as for enemies of the map; the second player waits for the host at the first turn.
+**Limit**: a fight from a scene doesn't wait for the host's pictos at the start, as that would freeze the image for about 2 s; the first turn checks them.
+**Open**: the gold markers beside Upgrade Attributes and Learn Skills stay on with all points spent. `coop_unspent_points` now logs each hero's points when a menu opens and closes.
+**Test**: none of this seen in the game yet. Log: `coop_battle_notice` with "scene", `coop_setup_late_notice`, `coop_item_use_settled`.
+
+## D69 — Wards: enemies' shield against frost and Shock (2027-01-01, Dan: "something like plates that shields an enemy from taking those kind of thresholds unless they are removed first", "I like the look. go for it.")
+**Rules**: while a Ward is up, its owner takes no frost and no shock. Damage of any element wears it down and hurts as usual; physical hits don't touch it, and bleed ignores it. Each hit of a skill counts by itself, and what is more than a Ward can take
+goes on to the next one. The hit that breaks the last Ward gives no frost or shock yet, the next one does. Gone for the fight; a boss gets one back once it comes out of a freeze (also by a thaw) and once Overloaded is over, never more than it began with.
+**Numbers** (`common/ward.hpp`, `balance.txt`: `wards <enemy> = 1`, `ward = 35, 1`, `wards off`): a Ward takes 35 % of an ordinary enemy's health at the fight's level on Hard (level 3: 81, 8: 273, 12: 507, 16: 845, 19: about 1180), which is about one good
+elemental hit of Lune's all through Act 1. Plates / Wards: Évêque 3/1, Goblu 3/2, Ultimate Sakapatate 3/2, François 3/1, Lampmaster 4/3. The names are found as for plates (`armor::plates_for`), also under the story's other names.
+**The others of Act 1** (2027-01-01, Dan: "now the merchants and special bosses like the chromatic enemies"; the numbers are Claude's, by speed): Chromatics 2, but 1 for the slow ones (Bruler, Cruler, Bourgeon, Glaise, Jar, Cultist mage) and those of the meadows, the elemental Évêques too;
+Curator 1, each merchant 1, Bourgeon 1, Hexga, Scavenger and the big Glaise 2, Orphelins 1 each, Troubadour, Pelerin and Benisseur 2. To the game merchants are no bosses, so theirs doesn't come back. The Gestral arena's fighters have a plate but no Ward on purpose: twice an ordinary enemy's health, no faster than one, and Wards are for the fast. Left out as with the plates: Petanks, mimes, the quests' friendly Nevrons, the Endless Tower.
+**How**: `sync/ward.cpp` counts the health that a hit took, after plates and limit, the number that the player sees. Burn and what jumps from a shocked neighbor don't count, as for frost. It looks at a hit after `frost.cpp` and `shock.cpp`, which ask it before they give anything,
+so that they still see the Ward that breaks. Shock that is there already goes on jumping when a Ward comes back. `Coop.Wards` and `Coop.WardWorn` are compared between the PCs each turn.
+**Look** (approved by Dan): blue gems right of the plates, `ward_*.png` from `assets/plates/draw.js`; the light drains out as one wears down, it shatters, a dashed outline stays.
+**Normal enemies of Act 1** (2027-01-01, Dan: "we need plates and stuff for the rest of act one normal enemies. Wards as well"), one each and never back: Luster, Catapult and Ranger Sakapatate (`AS_PotatoBag_Mage`, `_Ranger`), the Cultists with two swords, with the greatsword, the flying one and the mage, Rocher,
+and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cruler, Robust Sakapatate, Mimes.
+**Seen in the game** (one PC, host's side): Évêque on build 237; Luster, both Cultists and the Lampmaster on build 245, with the plates of Cruler, the Cultists and the Lampmaster. A hit that the game's own shields swallow does no damage, so it neither wears a Ward
+nor gives frost or Shock. Small health bars, with their plates and Wards, show only while an enemy is aimed at or hit. At level 19 a Ward (1172) took about two skills of a level 20 Lune without pictos, at levels 3 and 8 one Electrify.
+**Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
+**Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen yet: the joining side and two real PCs.
+
+**Burn too** (2027-01-02, Dan: "wards protect from burn stacks as well right?", then yes to the proposal): while a Ward is up, its owner gets no new Burn, from whatever it comes; the hit that breaks the last Ward gives none yet, the next one does. Burn that is there already goes on,
+also when a Ward comes back, but Thermal Transfer doesn't double it then. Burn's damage still doesn't wear a Ward down. Bleed is the only ailment that goes past a Ward.
+How: the game gives Burn itself (`ActivateBuff`, right after the hit), one status per cast with its stacks. The mod makes the game's roll for it fail (the same `RandomFloatInRange` that `coop_draws.cpp` replaces), so that nothing of it shows; should it stick all the same, it is taken off at once
+(`burn_warded` in the log: `rolled`, `taken_off`). Test: `ward-test.ps1 -Stage burn`, about 10 turns.
+**Seen** (build 268, one PC, host's side): Burn kept off twice by a Ward and once after the hit that broke it, each time by the failed roll; Burn stuck once the Ward was gone. That fight then stopped because of the ice look (D55), so the rest was seen on build 275: the Ward came back at the thaw, no new Burn, and the old one went on under it.
+
+## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
+**Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.
+**Decision**: a normal fight with fewer than four enemies in the game's tables is filled up to four, in every act and with any number of heroes, as soon as co-op is ready (always, once a save is loaded). Stronger stats still need four heroes.
+**Who joins** (`common/lineups.hpp`, 548 fights): a kind that the fight lacks, from the same area, light ones first. At most one heavy one (the game's "Strong") joins, where there is no light kind left and no heavy one yet, and in Spring Meadows never in a fight of one or two
+light enemies. After that, a second light one. Color variants of an enemy get the same company as the enemy itself. Plates and Wards come by the enemy's own name.
+**As before**: tutorials and the story's first fights under all their names (also those ending in NoTuto), scenes, the prologue, fights that are not about winning; the helpers of bosses, the Bourgeon, Chromatics, mimes, Petanks, merchants and the arena. Also left out: the Endless Tower, the one-hero doors of the Chosen Path, the quests' Nevrons.
+**New in the list**: the first Robust Sakapatate of the Ancient Sanctuary, Coastal Cave, Flying Cemetery, the gold Ultimate Sakapatate of the Monolith.
+**Is it fair for two?** In the two-PC session on build 228 (Gustave and Lune, level 3, Hard) about a third of the enemies' hits landed in normal fights, 60 to 120 health each, of about 190 to 210 a hero has. Light fights were over after one turn each. The Portier with Lancelier and Volester took 11 turns; an Abbest more is 23 %
+more health. The same two also beat the Chromatic Lancelier with Portier, Abbest and Volester, on the fourth try. So nothing in the meadows looks unfair, but four enemies give up to four attacks a round, and whoever misses them all at first loses a hero. Flying Waters has not been measured.
+**Side effect**: most likely more experience per fight, since every enemy gives its own.
+**No jump attacks before the jump** (2027-01-02, Dan, playing build 276: "an enemy in the shallows has a jump attack skill. needs fixing"): the game teaches the jump at the end of the Manor in Flying Waters and refuses it before. The list put a Cruler in three fights there (`GO_Demineur*2`, `GO_Luster*1_Demineur*1`, `GO_Luster*2_Demineur*1`), and only a jump avoids some of its attacks (11 of 32 hits in the logs so far; none of about 1,600 of the other enemies of these two areas that join fights). Until the game's `HasUnlockedJump` says yes, a Demineur joins instead. The host asks and sends the answer with its rules (`jump off`), so both PCs get the same enemies. Fights that the game itself gives a Cruler stay as they are. Log: `balance_jump`.
+**Tests by script** that count enemies pass `-e33rules=extra=off`. **Test**: `tools/dev/four-enemies-test.ps1`, one fight of two heroes against a Portier. Not seen in the game yet.
+
+## D71 — Aimed shots don't use up the limit of the attack after them (2027-01-01)
+
+**What was wrong**: the limit per attack (D46) counted everything that hit an enemy within one turn. In the two-PC run on build 228 one shot at a weak spot used all of it, and the
+skill or basic attack after it did 0 damage, in 8 turns, among them two full Overcharges and an Immolation.
+
+**Now**: the aimed shots of a turn share one limit, however many there are, and the turn's skill or basic attack has its own. Counterattacks count on their own as before. The numbers
+are unchanged. The split is where the game starts the action (`RequestActionExecution`). In the logs of that run it came once per action on both PCs, after the last shot and before the
+action's first hit. A plate can now come off for a Break by a shot and another for the skill after it, since those are two attacks.
+
+**To check**: `armor_hit` lines have `shot`. After a shot with `cut` true, the line of the skill must have `allowed` above 0. Not yet seen in the game.
+
+## D72 — A skill of Lune's that spends a Stain gives 1 AP back (2027-01-01, Dan: "small enough help but not large enough to compromise a larger data pool")
+
+**Why**: in the two-PC run on build 228 Lune parried once, Gustave 74 times, and parries are what pays AP. 17 of Lune's 39 skills spent a Stain there.
+
+**Rule**: 1 AP for Lune when the skill spends its first Stain, once however many it spends. Any kind counts, a Light Stain too. The second Stain for Conductive Shock, spent at the end of
+the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits stays as it was. A second turn (Thermal Transfer, Mayhem) is a new skill and pays again. Damage, frost, shock and dodges are unchanged.
+
+**How**: `stains_spent` in `sync/hero_skills.cpp`, on both PCs by itself, nothing is sent. In that run's logs the skill's cost is off 1.6 to 6.7 s before its Stain goes, so a full AP bar doesn't swallow the point.
+
+**Texts**: "(+1 AP)" right after the Stains in every text of Lune's that says "Consumes", and Mayhem's. Revitalization has a whole text of its own for that now. All still fit six lines by the measure of D65.
+**Limit**: Sky Break and Elemental Genesis don't say in the game's text whether they spend Stains. If they do so the way the other skills do, they pay too, but their text doesn't promise it.
+
+**To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
+
+## D73 — Enemies walking around are in the same place on both PCs (2027-01-01, Dan: "I also want to sync up enemies now")
+**Before**: since players walk freely (D42) each PC ran all enemies by itself, so a patrol stood elsewhere on each, and a chase was seen only by the player who was chased.
+**Why not simply the host's**: the game's enemies only know the hero who is played on that PC (`BP_jRPG_Character_World_C`; the other player's hero is a follower's body), and only the part of the level around that hero is loaded.
+**Decision**: each enemy is run by one game at a time, and that one tells the others where it is (`EnemyStates`, 10 times a second while it moves, once a second while it stands). There its walking is switched off and it is put in place frame by frame, 0.2 s late, as with heroes (D44).
+Its eyes and its mind stay awake, so it notices and can touch either player without anything being made up. The rules (`common/enemy_hold.hpp`, unit tests with a slow and lossy way):
+1. An enemy that is after somebody belongs to that player's game. Who was first keeps it until it gives up.
+2. Otherwise the closest hero's, with 8 m of margin and at least 2 s between two changes.
+3. Who takes one counts its number up by one; the higher number wins, then the lower player id. Nothing heard for 2.5 s: free.
+4. A game in a pause, a scene, a fight or a loading lets go of its enemies, and the others have them at once.
+A new holder's enemy goes on from where it stands. Taken over somewhere else, it walks there within 0.3 to 3 s; more than 15 m off it is put there.
+**Not synced**: enemies that the game makes while running (their names differ between PCs; `only_here` in `enemies_known` counts them), which point of its round a patrol goes to next (a patrol may turn around when it changes sides), growls.
+**Fights**: as before, the first touch on either PC starts the fight for both (D34). Beaten enemies and rests already counted for both (D67). `enemy_only_there` in the log: alive on one PC, beaten on the other.
+**Cost**: one search by class every 3 s (about 1 ms), none by path; `enemies` in the profile. Enemies further than 70 m are looked at once a second.
+**First runs, leader's side, one PC with a stand-in** (builds 254 and 262): an enemy walked by the other game goes the same way here (34 m, never off its place), and after it was let go it noticed the hero, came and started the fight. `CurrentAiState`: 4 at its post, 6 notices somebody, 2 after the hero, 9 after its fight. `IsChasingPlayer` stayed false while it ran at the hero, so state 2 counts as well from the next build on. **Joining side** (build 267, stand-in as the host): an enemy that the host's game ran noticed the joining player after 0.2 s, was taken over there, ran over, caught that player after 6 s, and the host was asked for the fight.
+
+**First session of two real PCs** (build 276, 2027-01-01, about 3 hours, leader's log): within 70 m of the hero 31 handovers, none a jump, and a shown enemy was never off its place. But a Bourgeon and a Mime of Flying Waters were gone.
+The game puts enemies whose part of the level isn't loaded to sleep (`CurrentAiState` 10) and parks them at the level's zero point, all at the same one; awake again it puts them back where they were. The holder told the others that place. There the enemy
+was put to the zero point, awake, fell out of the level and was deleted, and a rest didn't bring it back. Nothing of that is saved: loading the area anew does.
+**Rule since**: a game holds no enemy that sleeps there, is parked at the zero point, falls faster than 10 m/s or is 30 m below its post. Such places are never followed: an enemy that was shown goes back to its last firm place.
+One that sleeps here is left alone, and only walks again once the game has woken it. `enemy_astray` in the log: an awake one in such a place, or another game telling one.
+
+**To find out**: Petanks. The joining player's side of a session, and whether all enemies are there with this rule.
+**Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side, where the stand-in also tells the zero point, with `-Joining 1` one on the joining side.
+
+## D74 — A Mark is for the others (2027-01-01, Dan: "make it only an ally useable thing", "that mark has to come from somewhere else. coop baby")
+
+**Why**: in the two-PC run on build 228 Gustave's own hits, mostly parry counters, used up 3 of 4 Marks from Marking Shot, so the ally got its AP once.
+
+**Rule**: whoever places a Mark on an enemy hits as if it weren't there and leaves it on. That goes for basic attacks, skills, counterattacks, aimed shots and Burn, and for Marks from skills and pictos. Every other hero uses it as in the game. It goes by hero, not by player.
+No exception for Maelle: Percée, Momentum Strike, Gustave's Memory and Mezzo Forte want a Mark of somebody else's, so does Immolation's 5 Burn. One exception: with every other hero down, one's own Mark works. Marks on heroes are unchanged.
+**Marked twice**: whoever marked last is the one who placed it. Also where the game only makes the old Mark last longer.
+
+**How** (`sync/marks.cpp`): the game never asks who placed a Mark, but notes it on the status (`SourceCharacterStats`), and StateSync compares that already. So the Mark leaves the enemy's `ActiveBattleBuffs` while its own hero's skill effect
+(`ActivateActionEffect`, where the skills look for a Mark: logs of 2026-12-30) or hit (`ReceiveDamageFromObject`) runs, and returns to its place before the call is over. `IgnoreMarkedRemoval` is set for such a hit as well.
+Nothing is sent. Rewarding Mark and Healing Mark look at the hit, so they follow by themselves.
+
+**Texts**: the skills that want a Mark say "an ally's Mark"; Marking Shot, Marking Card, Mezzo Forte, Rewarding Mark and Healing Mark say who can use it. All still fit six lines by the measure of D65. Other pictos that speak of Marks keep the game's words.
+
+**Test**: `tools/dev/mark-test.ps1`, one fight of three heroes, two turns each. Not seen in the game yet, as are the joining side and two real PCs.
+
+## D75 — No more crash in the first seconds: threads are paused while UE4SS changes the game's code (2027-01-01)
+
+**What happened**: now and then the game closed in its first seconds, before the main menu and before the mod's first log line: on 2026-12-31 (build 183) and 2027-01-01 (build 236).
+Both crash reports are the same: the game thread at `SandFall-Win64-Shipping.exe+119e425`, which is 5 bytes into `FName::FName` (`+119e420` in every UE4SS.log). The bytes there are
+already UE4SS's 6-byte jump (`ff 25 ...`), and the stack shows that the function's own first instruction (5 bytes) had run. So the thread stood between the first and second
+instruction, and went on with the last byte of the jump as if it were code.
+
+**Cause**: UE4SS hooks `FName::FName` about 3 s after the start, while the game runs. Its hook library, PolyHook, copies the jump over the function without stopping anyone.
+It is not E33Coop's own code, but it is in the `UE4SS.dll` that we build and install, and the plain game doesn't have it.
+
+**Now**: `native/common/live_patch.hpp` pauses the other threads for the copy and waits until none stands inside the bytes. `native/cmake/patch_polyhook.cmake` puts it into PolyHook at
+build time, for every hook UE4SS sets or takes off. The RE-UE4SS submodule stays as it is. The build stops if PolyHook's source ever changes.
+
+**Test**: `tools/tests/test_live_patch.cpp` does the same to a small function that starts with the same instructions, in every build. Without the pause ("unsafe") it is meant to crash. In build 252 the
+unsafe one crashed, and with the pause 614 of 1551 copies first waited for a thread inside the bytes, with no crash and no wrong result.
+
+**To check**: an install (setup.ps1) brings `UE4SS.dll` along, but the one-PC test scripts swap only `main.dll`, so they still run with the installed one. Launches with the new one; the crash was rare, so only many launches show that it is gone.
+
+## D76 — Hero armor from pictos by kind, and the game's Defense as Magic Defense (2027-01-01, Dan: "I think it is a good starting place" and "make sure we change how defense works. can only work on everything that is not physical")
+
+**Rule**: a hero's armor is the sum of the three worn pictos, nothing else. A picto is heavy, medium, light or none (`kPictos` in `common/armor.hpp`, Act 1's 51 pictos; one that isn't listed goes by its own Defense and health). Its armor is 18, 10, 5 or 0%
+of the attack of a Regular enemy on Hard at the level where such a picto is found (three times its own level), and never less than the Defense it gives. A physical hit lets through 1 - armor / (armor + 25% of the hit before any protection).
+Defense, from points, pictos or weapon, does nothing against a physical hit, not even as a floor: the old "never worse than in the game" is gone. All other hits are the game's own, with Defense as Magic Defense.
+**What that changes in Act 1** (calculated): ordinary physical hits 8 to 31% smaller with three armor pictos, 18 to 23% bigger with none; the biggest slams up to 28% bigger for sets that had much Defense.
+**Why the old floor went**: with builds up to 250, armor never changed a single hit, because the game's Defense always held back more.
+**Shell** stays as in the game (Dan: "shell stays the same"). It takes a fifth off every hit by itself and doesn't go through Defense: in the data test the same hit on a hero with the same Defense went from 107 to 86, and enemies with 0 Defense took 20% less too.
+
+**Menus** (`ui/armor_menu.cpp`): Defense is called Magic Defense, a picto's card has an Armor line, the hero's numbers have Armor beside Magic Defense. Made from the game's own parts, filled only when the game fills them, so no steady work.
+**Logs**: `armor_hero` at the start of a fight (worn pictos with level, kind, armor and Defense), `armor_hit` for every hit on a hero of any element (power before protection, dealt, health, armor, Defense, critical, statuses on both sides).
+**balance.txt**: `picto_armor 18 10 5 25` (the three shares and the curve), `picto HealingMark heavy` (or medium, light, none, or a number).
+
+**Crashes in builds 260 and 266**, while the fight was being loaded: a label on a picto's card (`fill_picto`, by the list of functions below; most likely the number of a stat) is a plain text block, whose field `Text` is the text itself, while other labels are a part of the game's own with a text block called `Text` inside.
+`block_of` took the text's data for an object. The first fix (266) went by what the content looks like, but a text's data begins like an object and comes in more than one shape. Now `get_object` goes by the kind of the field (`ue_no_object_field` in the log names each refused one).
+Besides, a fault in `ui/armor_menu.cpp` is caught: its part switches itself off for the session and `armor_menu_fault` says where. Launch option `-e33armormenu=0` leaves the menus as in the game.
+Every build now lists its functions by place (step "Where each function lies in main.dll"), to read crash files with.
+
+**Seen in the game** (build 271, one PC, 42 turns against the Lampmaster, `magic-test.ps1`): all 97 hits on heroes came out as calculated. Physical: whole on Lune with 118 Defense and no armor, 21 to 29% on Gustave with 300 armor. Others: whole on Gustave, 77% on Lune.
+Shell took a fifth off both kinds; Defenseless takes Shell off. The hero's numbers show Magic Defense and Armor, and three pictos' cards got their Armor line (by the log).
+**Not seen yet**: a card of a picto that gives Defense, the page for attribute points, the joining side, two real PCs.
+
+## D77 — Hooks found through an object are never searched for by path (2027-01-02, crash on the second PC on 2027-01-01, 20:37)
+
+**Seen**: build 276, two PCs. The second PC crashed inside `HookBus::try_register`, in UE4SS's walk over all objects of the game, while looking for `BP_Battle_SkillScript_IceGust_C:OnActionEffect`. Since 20:09 both PCs made such a round every second, with a freeze of about 90 ms each time.
+Most likely (not proven) the walk met an object that the game was just making or throwing away.
+**Cause**: the fallback for silent enemy hooks (`coop_enemy_hooks_silent`) counted enemy turns without a seed. A frozen Cruler does nothing, so it seeds nothing: two such turns and all 246 moved hooks of the whole session were let go, 203 of them of classes that were no longer loaded. Those were then looked for again and again.
+In that session 11 enemy turns had no seed; in none of them did the enemy hit a hero.
+**Now**: a path that once came from a living object (`recheck(path, function)`) is hooked only through such an object. The function is kept (`ue::Kept`) while the game refuses it, and dropped once it is gone. The fallback counts only turns in which the enemy hit a hero without any seed, and lets go only hooks whose function is still there.
+**To check in the logs**: no `coop_enemy_hooks_silent`, no `hooks_missing`, no `hooks` step in `frame_hitch` after the start; every `hook_error` has a later `hook_registered` for the same path. Not yet seen in the game.
+
+## D78 — What the session on build 276 showed: a wheel without keys, jump counters, paint cages, area reloads (2027-01-02, both PCs' logs of 2027-01-01, 17:24 to 20:37)
+
+**A turn that couldn't be played** (18:34): a hero was stunned, so that player's menu was "nothing". The other PC copies the menu and took "nothing" for "the first page": it opened the wheel for a hero who can't act. On that PC's next own turn the game then
+left out the keys of the wheel (`IMC_Battle_MainWheel`); only Escape and skip turn worked. **Now** nothing is opened when neither PC shows a menu. Besides, `wheel_keys_tick` gives the keys back if the wheel of an own hero has been open for 0.7 s without them (`coop_wheel_keys`).
+
+**Jumping against the Curator**: two faults on the joining side. The picture stands still at a hit (16 to 94 ms) until the other player's result is there, and a jump pressed in that moment was lost; a parry already had a rescue, a jump now has the same (`coop_jump_from_wait`).
+And a press of one's own key right after the other hero's jump was taken for a stray defense of that hero and undone, together with the jump that had just been copied: 13 of Gustave's counterattacks never came on the other PC, whose boss got the right health one turn later.
+Now a defense that was copied within the last 1.5 s is left alone (`coop_stray_defense_kept`).
+
+**Paint cages and other targets**: the projectile's `OnCollision`, which shots were shared by, is never called in the world, so no hit was ever passed on. `sync/explore_shots.cpp` hooks the targets' own `FreeAimHit` instead. It finds the kinds of targets that are loaded
+by one look through the game's classes: 3 s after a level comes up, every 15 s until there is one, then every 60 s. A hit goes to the other PC whoever leads, and waits there until the target is loaded.
+
+**Area reloads**: the joining PC loaded the host's game again three times (17:47, 18:46, 19:21), 5 to 8 s each. Twice because something had been used on one PC only (a cage's target, a door in the Manor), once because of the name that the mod itself gives to a merchant's duel. Now:
+a door or device waits behind the other player's talk (up to 300 s) instead of being dropped after 3 s; the duel's name doesn't count; and things used on one PC only are asked for, written down (`coop_interacted_differs`) and left alone. Only a chest that one PC alone has opened still loads the host's game.
+The price: such a door stays closed on the other PC until somebody opens it there.
+
+**Journals counted twice** on the joining PC: one reading was heard twice in the same moment and sent twice. Now once.
+
+**Trying a lost fight again**: the joining PC began the first turn 0.1 s before the host's start message, because the lost fight was still marked as ending; another attack and other damage until the next turn. Now it waits there as in every other fight.
+
+**To check in the logs**: `coop_shot_target_kind` and `coop_freeaim_world_hit` on the PC that shoots, `coop_freeaim_world_replayed` with `ok` on the other; no `coop_wheel_keys` (it would mean that the first fix missed a case); `coop_jump_from_wait`. None of this has run in the game yet.
+
+## D79 — Shock: fewer stacks for big enemies, jumps that can be felt (2027-01-02, Dan: "the only change I want to make now is shock")
+**What the log showed** (two PCs, build 276, 22 fights, 374 turns): 25 critical lightning hits of Lune's left shock on an enemy, nobody was Overloaded, and 30 jumps did 135 damage together. Two reasons. Brulers and Crulers have a Break bar of 80 % and so needed 27 stacks, while a critical hit gives them 2 or 3. And with so few stacks of 27 only 4 to 11 % of a hit jumped. In the Cruler fights the shock came when the Cruler was the last one alive: then nothing can jump, and only Overloaded pays.
+1. **Overloaded**: an enemy takes 5 stacks and 1 more for every 10 % of health in its Break bar (was: a third of that percent). Cruler and Bruler 27 to 13, Simon 30 to 14, Lampmaster 20 to 11, Portier 13 to 9, Évêque and Goblu 10 to 8. Bosses whose bar says nothing 30 to 15. Small enemies and heroes stay at 13. It still grows with the enemy, and a critical hit still gives more the more of its health it takes.
+2. **Jumps**: 25 % with the first stacks, growing to 60 % at full (was: 0 to 50 %). Last night's 30 jumps, worked out again: 135 before, about 620 now, from 880 damage dealt to the shocked ones. The same goes for shock on heroes.
+Stacks still come only from critical hits, and nothing limits a turn. `shock` and `overload` in `balance.txt` each have one more number at the end (least share, stacks on top); without it they work as before.

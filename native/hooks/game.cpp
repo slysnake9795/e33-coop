@@ -822,11 +822,51 @@ bool incoming_attack_jumpable(UObject* damage_builder)
     return ue::get_bool(damage_source_character(damage_builder), STR("IsCurrentAttackJumpable"));
 }
 
+namespace {
+
+struct Aside { UObject* stats; UObject* wrapper; int at; };
+std::vector<Aside> g_aside;
+
+FScriptArray* active_buffs(UObject* st) { return ue::value_ptr<FScriptArray>(ue::get_object(st, STR("BattleBuffComponent")), STR("ActiveBattleBuffs")); }
+
+}
+
+bool set_aside(UObject* st, UObject* wrapper)
+{
+    FScriptArray* arr = active_buffs(st);
+    if (!arr) return false;
+    auto** data = static_cast<UObject**>(arr->GetData());
+    const int n = arr->Num(), at = static_cast<int>(std::find(data, data + n, wrapper) - data);
+    if (at == n) return false;
+    std::memmove(data + at, data + at + 1, static_cast<size_t>(n - at - 1) * sizeof(UObject*));
+    *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(arr) + sizeof(void*)) = n - 1;   // the number of entries comes right after the pointer
+    g_aside.push_back({st, wrapper, at});
+    return true;
+}
+
+bool put_back(UObject* st, UObject* wrapper)
+{
+    const auto it = std::find_if(g_aside.begin(), g_aside.end(), [&](const Aside& a) { return a.stats == st && a.wrapper == wrapper; });
+    if (it == g_aside.end()) return false;
+    const int want = it->at;
+    g_aside.erase(it);
+    FScriptArray* arr = active_buffs(st);
+    if (!arr) return false;
+    const int n = arr->Num(), at = std::min(want, n);
+    arr->AddZeroed(1, static_cast<int32>(sizeof(UObject*)), static_cast<uint32>(alignof(UObject*)));   // may move the list
+    auto** data = static_cast<UObject**>(arr->GetData());
+    std::memmove(data + at + 1, data + at, static_cast<size_t>(n - at) * sizeof(UObject*));
+    data[at] = wrapper;
+    return true;
+}
+
 std::vector<Buff> buffs(UObject* st)
 {
     std::vector<Buff> out;
     UObject* comp = ue::get_object(st, STR("BattleBuffComponent"));
-    for (UObject* w : ue::get_object_array(comp, STR("ActiveBattleBuffs"))) {
+    std::vector<UObject*> all = ue::get_object_array(comp, STR("ActiveBattleBuffs"));
+    for (const Aside& a : g_aside) if (a.stats == st) all.push_back(a.wrapper);
+    for (UObject* w : all) {
         UObject* inst = ue::get_object(w, STR("BattleBuffInstance"));
         if (!inst) continue;
         Buff b;
@@ -1472,6 +1512,17 @@ bool map_destination(std::string& level, std::string& spawn_tag)
     return !level.empty() && level != "None";
 }
 
+bool jump_learned()
+{
+    UObject* lib = ue::find_object(STR("/Game/Gameplay/GlobalVariables/BP_GlobalVariablesFunctionLibrary.Default__BP_GlobalVariablesFunctionLibrary_C"));
+    UObject* ctx = explore_pawn();
+    if (!ctx) ctx = controller();
+    ue::Call c(lib, STR("HasUnlockedJump"));
+    if (!c || !ctx) return true;
+    c.set_object(STR("__WorldContext"), ctx);
+    return !c.invoke() || c.out_bool(STR("ReturnValue"), true);
+}
+
 bool change_map(const std::wstring& level, const std::wstring& spawn_tag)
 {
     UObject* lib = ue::find_object(STR("/Game/jRPGTemplate/Blueprints/Basics/FL_jRPG_CustomFunctionLibrary.Default__FL_jRPG_CustomFunctionLibrary_C"));
@@ -1701,8 +1752,24 @@ bool battle_params(std::string& encounter, std::string& enemy_global_id, int& en
 // Ennemis rendus passifs par le mod (nom court), pour les rendre au jeu quand ce joueur redevient meneur.
 static std::vector<std::string> g_passive_capsules, g_passive_detection;
 
+// Who stands in which area, for the rules by enemy name (plates, Wards): a Chromatic of a later area's files can stand in Act 1. Each fight once per area.
+static void note_world_enemy(UObject* enemy, const std::string& level)
+{
+    auto* sp = CastField<FStructProperty>(ue::prop(enemy, STR("SelectedEncounter")));
+    FProperty* rn = sp ? ue::struct_member(sp->GetStruct(), STR("RowName")) : nullptr;
+    if (!rn) return;
+    const std::string encounter = ue::to_utf8(static_cast<FName*>(rn->ContainerPtrToValuePtr<void>(sp->ContainerPtrToValuePtr<void>(enemy)))->ToString());
+    static std::set<std::string> seen;
+    if (encounter.empty() || encounter == "None" || !seen.insert(level + "/" + encounter).second) return;
+    JsonObj o;
+    o.add("level", level).add("encounter", encounter).add("class", ue::short_name(enemy->GetClassPrivate()));
+    if (auto l = actor_location(enemy)) o.add("x", (*l)[0]).add("y", (*l)[1]);
+    log().write("area_enemy", o);
+}
+
 int passive_world_enemies()
 {
+    const std::string level = current_level();
     std::vector<UObject*> all;
     ue::find_all_of(STR("BP_jRPG_Enemy_World_Base_Seamless_C"), all);
     int n = 0;
@@ -1711,6 +1778,7 @@ int passive_world_enemies()
     };
     for (UObject* e : all) {
         if (!e || e->GetName().rfind(STR("Default__"), 0) == 0) continue;
+        note_world_enemy(e, level);
         const std::string name = ue::short_name(e);
         // Pas de combat au contact : la capsule de rencontre ne génère plus de chevauchements (le jeu peut la remettre :
         // appelé régulièrement). StartBattle appelé directement (par le mod) marche toujours.
@@ -2199,6 +2267,37 @@ static Worn worn_in(FProperty* state_prop, void* state)
         if (!item.empty() && item != "None") out[{*pair, *reinterpret_cast<int32_t*>(pair + 4)}] = item;
     }
     return out;
+}
+
+std::string unspent_points()
+{
+    std::string out;
+    for (const auto& n : character_names()) {
+        UObject* cd = character_data(n);
+        if (!cd) continue;
+        std::string attributes = "?";
+        if (UFunction* f = cd->GetFunctionByNameInChain(STR("GetAttributePointsToAssign"))) {
+            ue::Call c(cd, f);
+            if (c && c.invoke())
+                for (FProperty* p : TFieldRange<FProperty>(f, EFieldIterationFlags::IncludeDeprecated))
+                    if (p->HasAnyPropertyFlags(EPropertyFlags::CPF_OutParm) && p->GetSize() <= 8) { attributes = std::to_string(c.out_int(p->GetName().c_str(), -1)); break; }
+        }
+        out += (out.empty() ? "" : ", ") + n + " " + attributes + "+" + std::to_string(ue::get_int(ue::get_object(cd, STR("SkillGraphSystem")), STR("SkillPointsFromLeveling"), -1));
+    }
+    return out;
+}
+
+bool worn_of(UObject* cd, Worn& worn)
+{
+    ue::Call c(cd, STR("SaveCharacterState"));
+    if (!c || !c.invoke()) return false;
+    FProperty* p = c.param_property(STR("OutState"));
+    void* v = c.param_ptr(STR("OutState"));
+    if (!p || !v) return false;
+    worn = worn_in(p, v);
+    p->DestroyValue(v);   // copies, as in character_build
+    if (FProperty* p2 = c.param_property(STR("StructOut"))) p2->DestroyValue(c.param_ptr(STR("StructOut")));
+    return true;
 }
 
 bool character_build(const std::string& name, uint64_t& hash, std::string* summary, Worn* worn, reflect::Leaves* leaves)
@@ -2864,6 +2963,44 @@ bool replay_item_use(const std::string& what, std::string& err)
     if (!c) { err = "UseItemOnCharacter not found"; return false; }
     const std::wstring item = ue::from_utf8(what.substr(0, at)), ch = ue::from_utf8(what.substr(at + 1));
     return c.set_fname(STR("ItemToUse"), item.c_str()).set_fname(STR("CharacterHardcodedName"), ch.c_str()).invoke();
+}
+
+static bool call_plain(UObject* o, const wchar_t* fn, std::string& err)
+{
+    ue::Call c(o, fn);
+    if (o && c && c.invoke()) return true;
+    err += (err.empty() ? "" : "; ") + ue::to_utf8(fn) + " failed";
+    return false;
+}
+
+bool rest_team(std::string& err)
+{
+    ModCall mod;
+    const bool items = call_plain(inventory_manager(), STR("RefillConsumables"), err);
+    return call_plain(ue::get_object(controller(), STR("AC_jRPG_CharactersManager")), STR("FullHealAllCharacters"), err) && items;
+}
+
+bool rest_area(std::string& err)
+{
+    ModCall mod;
+    return call_plain(gi(), STR("ResetStateByRestPointUsed"), err);
+}
+
+int beaten_until_rest()
+{
+    std::vector<std::pair<void*, void*>> pairs;
+    return reflect::map_pairs(gi(), STR("TransientBattledEnemies"), pairs, nullptr, nullptr) ? static_cast<int>(pairs.size()) : -1;
+}
+
+std::string team_health()
+{
+    std::string out;
+    std::vector<std::pair<void*, void*>> pairs;
+    if (!reflect::map_pairs(gi(), STR("CharactersCollection"), pairs, nullptr, nullptr)) return out;
+    for (auto& [k, v] : pairs)
+        if (UObject* cd = *static_cast<UObject**>(v))
+            out += (out.empty() ? "" : ", ") + ue::to_utf8(static_cast<FName*>(k)->ToString()) + " " + std::to_string(static_cast<int64_t>(ue::get_double(cd, STR("CurrentHP"), -1)));
+    return out;
 }
 
 bool economy_apply(const std::string& key, int64_t delta, std::string& err)

@@ -18,6 +18,16 @@ struct Plated { RC::Unreal::UObject* enemy = nullptr; int spot = 0, start = 0, l
 struct View { uint64_t fight = 0; uint32_t turn = 0; std::vector<Plated> enemies; };
 View view();
 
+// What is left of damage that jumps to this one from a neighbor (shock.cpp): its plates block their share, and its limit per attack counts.
+double let_through(RC::Unreal::UObject* stats, double amount);
+
+// Armor of the worn pictos.
+struct Wear { int armor = 0; std::string list; bool read = false; };
+Wear wear_of(RC::Unreal::UObject* character_data, bool planned);   // planned: by this PC's rules, for the menus; else by those of the fight
+int armor_of(const std::string& picto, int level, double defense);   // by this PC's rules
+int armor_of_item(RC::Unreal::UObject* item, bool planned);        // a picto from the inventory
+bool menus_planned();    // armor is on: the menus show it, and call Defense Magic Defense
+
 // Plates left and armor, for the comparison between the PCs. Part of hero_skills::shared_fields and set_shared, same rules as there.
 std::vector<std::pair<std::string, int64_t>> shared_fields(RC::Unreal::UObject* character);
 void set_shared(RC::Unreal::UObject* character, const std::vector<std::pair<std::string, int64_t>>& wanted);

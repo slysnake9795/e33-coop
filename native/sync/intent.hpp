@@ -47,6 +47,9 @@ void receive(const proto::AimView& m);
 void receive(const proto::MenuState& m);
 void tick(double now);                              // game thread : envoi des aperçus d'ici, affichage de ceux des autres
 
+// It is the turn of a hero from here and the wheel with Attack, Skills and Items is open, nothing chosen yet.
+bool at_action_wheel();
+
 // Miroir des menus : avant d'exécuter l'action (ou de rejouer la visée libre) d'un héros d'un autre joueur. Referme les
 // menus rejoués (un appel au jeu par image) ; true quand l'état est celui d'avant le miroir (ou après 1,5 s au plus).
 // action_key ("type|compétence" de la commande, vide pour la visée libre) : action exécutée dans la même image que la

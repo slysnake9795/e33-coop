@@ -1,6 +1,8 @@
 // Abonnements aux fonctions du jeu (hooks) du mode coop.
 #include "coop_internal.hpp"
+#include "fixed_hit.hpp"
 #include "hero_skills.hpp"
+#include "ward.hpp"
 
 namespace e33::coop::detail {
 
@@ -52,7 +54,7 @@ void subscribe()
         // garde donc le dernier BattleStart tant que ce combat n'a pas commencé son premier tour.
         const proto::BattleStart* p = s.pending_start ? &*s.pending_start
                                     : (s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && !s.battle.finalized) ? &*s.last_start
-                                    : (s.early_start && s.now - s.early_start_at < 20.0) ? &*s.early_start
+                                    : (s.early_start && s.now - s.early_start_at < 20.0 && !scene_notice(*s.early_start)) ? &*s.early_start
                                     : nullptr;
         if (!p) {
             bump("world_battle_without_host_start");
@@ -110,7 +112,7 @@ void subscribe()
     // de la mise en place (D30), avant le BeginPlay des héros (roue de Monoco) et l'équipement de début de combat.
     bus.pre(fn(game::path::BattleMgr, L"StartBattleNEW"), [](HookCtx& ctx, UFunction* f) {
         duel_prepare(ctx, f);
-        if (s.role == Role::Host) { host_setup_open(false); duel_notice(); }
+        if (s.role == Role::Host) { host_setup_open(false); duel_notice(ctx, f); }
         else if (s.role == Role::Client) client_setup_open();
     });
 
@@ -132,7 +134,9 @@ void subscribe()
             s.battle.next_enemy = slot && *slot && !game::is_player(*slot);
             return;
         }
-        if (s.role != Role::Client || s.battle.ending) return;
+        // After a lost fight that is tried again, the fight before is still marked as ending here while the new one is already being set up. Its first turn then
+        // began without the host's word: another attack, other damage (two PCs, 2027-01-01, 17:52).
+        if (s.role != Role::Client || (s.battle.ending && (s.battle.active || !s.setup.open))) return;
         ++s.battle.sct_seq;
         if (ue::get_bool(game::battle_manager(), STR("HasActiveCounterAttack"))) return;
         // Premier tour d'un combat engagé ici avant que le mod le lance (pion suiveur) : le combat n'est pas encore
@@ -158,6 +162,8 @@ void subscribe()
         }
         auto it = b.host_turns.find(next);
         if (it == b.host_turns.end()) return;   // combat fini chez l'hôte
+        // Taken over now, not at the next frame: this turn's enemy picks its attack before that, with its own dice.
+        if (first && !b.active && game::in_battle()) { s.next_trigger_try = 0; start_pending_battle(); }
         auto** slot = static_cast<UObject**>(ue::param_address(ctx, f, STR("Character")));
         if (!slot) return;
         UObject* local = *slot;
@@ -205,6 +211,7 @@ void subscribe()
     // Amélioration d'arme faite par ce joueur (Curateur du camp) : envoyée aussitôt (builds, D13).
     bus.pre(L"/Game/Gameplay/Pictos/BP_ItemUpgradeSystem.BP_ItemUpgradeSystem_C:UpgradeWeaponFromInstance", [](HookCtx&, UFunction*) { builds::on_upgrade_pre(); });
     bus.post(L"/Game/Gameplay/Pictos/BP_ItemUpgradeSystem.BP_ItemUpgradeSystem_C:UpgradeWeaponFromInstance", [](HookCtx&, UFunction*) { builds::on_upgrade_post(); });
+    bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_GI_Custom.BP_jRPG_GI_Custom_C:ResetStateByRestPointUsed", [](HookCtx&, UFunction*) { builds::on_rest(); });
     // Objet utilisé hors combat par ce joueur (élixir de chroma, objet donné à un personnage) : effet rejoué chez les autres.
     bus.pre(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Controller_World.BP_jRPG_Controller_World_C:HealParty", [](HookCtx&, UFunction*) { builds::on_item_use_pre("heal_party"); });
     bus.post(L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Controller_World.BP_jRPG_Controller_World_C:HealParty", [](HookCtx&, UFunction*) { builds::on_item_use_post(); });
@@ -760,7 +767,7 @@ void subscribe()
         record_hit_target(game::spot(attacker), es, trace_frames(ctx.TheStack.PreviousFrame(), 6));
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
-        if (s.role == Role::Solo || !s.battle.active) return;
+        if (fixed_hit::paying() || s.role == Role::Solo || !s.battle.active) return;
         UObject* hero = ue::component_owner(ctx.Context);
         if (!hero || !game::is_player(hero)) return;
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
@@ -774,6 +781,7 @@ void subscribe()
         it->second.perfect_dodge = ue::read_out_bool(ctx, f, STR("IsPerfectDodge")).value_or(false);
     });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
+        if (fixed_hit::paying()) return;
         auto& b = s.battle;
         const bool parried = ue::read_out_bool(ctx, f, STR("ParrySuccess")).value_or(false);
         const bool dodged = ue::read_out_bool(ctx, f, STR("DodgeSuccess")).value_or(false);
@@ -804,7 +812,7 @@ void subscribe()
     // Entrées de défense parasites sur un héros d'un autre joueur (ex. parade d'un joueur sur une attaque de groupe) :
     // la fenêtre est annulée, seul le résultat du propriétaire compte.
     for (const wchar_t* name : {L"TryStartParry", L"TryStartDodge", L"TryStartJump", L"TryStartGradientParry"}) {
-        bus.post(fn(game::path::BattleChar, name), [name](HookCtx& ctx, UFunction*) {
+        bus.post(fn(game::path::BattleChar, name), [name](HookCtx& ctx, UFunction* f) {
             if (s.role == Role::Solo || !s.battle.active || s.imposing) return;
             UObject* hero = ctx.Context;
             if (!game::is_player(hero)) return;
@@ -814,6 +822,14 @@ void subscribe()
                 if (++s.defense_try_logs <= 60)
                     log().write("coop_defense_try", JsonObj().add("fn", ue::to_utf8(name)).add("spot", game::spot(hero))
                                                        .add("block_all", ue::get_bool(game::battle_manager(), STR("BlockAllDefensiveMoves"))), s.battle.turn);
+                return;
+            }
+            // Right after a hit, what runs on this hero is the defense of its own player. Undoing that took the counterattack away as well: 13 of Gustave's
+            // jump counters against the Curator never came on the other PC, whose player had pressed a moment later (two PCs, 2027-01-01).
+            if (auto it = s.battle.imposed_at.find(game::spot(hero)); it != s.battle.imposed_at.end() && s.now - it->second < 1.5) {
+                bump("stray_defenses_after_hit");
+                log().write("coop_stray_defense_kept", JsonObj().add("fn", ue::to_utf8(name)).add("spot", it->first).add("after_s", s.now - it->second)
+                                                           .add("success", ue::read_out_bool(ctx, f, STR("Success")).value_or(false)), s.battle.turn);
                 return;
             }
             game::cancel_defense(hero);
@@ -843,6 +859,7 @@ void subscribe()
             if (!s.battle.active || s.battle.turn == 0) { offturn_draw(ctx, f, kind, fname); return; }
             const std::string stream = gameplay_stream(ctx, fname);
             if (!stream.empty()) replace_draw(ctx, f, kind, stream);
+            if (kind == RandomKind::FloatInRange && stream.find(":ActivateBuff:") != std::string::npos && ward::fails_burn_roll()) *static_cast<double*>(ctx.RESULT_DECL) = 2;   // between 0 and 1, a status needs at most its chance
         });
     }
 

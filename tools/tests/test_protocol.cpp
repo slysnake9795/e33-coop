@@ -6,8 +6,10 @@
 #include <string>
 #include <vector>
 
+#include "../../native/common/enemy_hold.hpp"
 #include "../../native/common/scene_wait.hpp"
 #include "../../native/common/victory.hpp"
+#include "../../native/common/world_diff.hpp"
 #include "../../native/net/link.hpp"
 #include "../../native/net/steam.hpp"
 #include "../../native/protocol/messages.hpp"
@@ -81,7 +83,8 @@ static std::vector<proto::Message> samples()
             proto::DuelHero{1, "Lune"},
             proto::Reached{1, proto::ReachedWhat::Scene, 0, "MyFlowerP1"}, proto::Reached{0, proto::ReachedWhat::Question, 2, "BP_Dialogue_Gardens_Maelle_FirstDuel_C_"},
             proto::Reached{1, proto::ReachedWhat::Line, 255, "BP_Dialogue_Gardens_Maelle_FirstDuel_C_"},
-            proto::ScenePos{1, true, 61250, "MyFlowerP1"}};
+            proto::ScenePos{1, true, 61250, "MyFlowerP1"},
+            proto::EnemyStates{1, 61250, "Level_SpringMeadows_Main_V2", {{0xABCD1234u, 7, proto::kEnemyAlert, -4190.5f, 8590.25f, 12, 90, 350, 0, 0, "/Game/A/AM_Roar.AM_Roar", 0.5f, 1.25f}, {1, 2, proto::kEnemyLetGo, 1, 2, 3}}}};
 }
 
 static void test_roundtrip()
@@ -554,8 +557,134 @@ static void test_scene_wait()
     }
 }
 
+// Enemies walking around (D73): two games with a slow, lossy way between them always agree on who runs an enemy, and it is the right one.
+static void test_enemy_hold()
+{
+    namespace h = enemy_hold;
+    CHECK(h::same_everywhere("BP_EnemyWorld_SpringMeadowElementalGrunt_C_UAID_18C04D921BE3793601_2147027147"));
+    CHECK(h::same_everywhere("BP_EnemyWorld_Portier2_3"));
+    CHECK(!h::same_everywhere("BP_EnemyWorld_Luster_C_2147471234"));
+    CHECK(!h::same_everywhere("Default__BP_EnemyWorld_Luster_C"));
+    CHECK(h::id_of("a") != h::id_of("b"));
+
+    struct Word { double at; uint8_t from; uint32_t number; bool alert, let_go; };
+    std::mt19937 rng(5);
+    for (int run = 0; run < 20; ++run) {
+        h::Claim c[2] = {h::Claim(0), h::Claim(0)};
+        std::deque<Word> way[2];   // to player 0, to player 1
+        double both = 0, none = 0;
+        int changes = 0, last = -1;
+        for (double now = 0; now < 60; now += 0.05) {
+            // 0-15 s: player 1 closer. 15-30: player 0. 30-40: it is after player 1, who is further away. 40-50: after both. 50-60: player 1 pauses.
+            const double d0 = now < 15 ? 3000 : 1000, d1 = now < 15 ? 1000 : 3000;
+            const bool after[2] = {now >= 40 && now < 50, now >= 30 && now < 50};
+            const bool may[2] = {true, now < 50};
+            for (int me = 0; me < 2; ++me) {
+                while (!way[me].empty() && way[me].front().at <= now) {
+                    const Word w = way[me].front();
+                    way[me].pop_front();
+                    if (w.let_go) c[me].let_go(w.from, w.number); else c[me].hear(w.from, w.number, w.alert, now, static_cast<uint8_t>(me));
+                }
+                const bool had = c[me].holder() == me;
+                c[me].decide(static_cast<uint8_t>(me), {may[me], after[me], me ? d1 : d0, me ? d0 : d1}, now);
+                const bool has = c[me].holder() == me;
+                if ((has && rng() % 10 != 0) || (had && !has && !may[me]))
+                    way[1 - me].push_back({now + 0.08, static_cast<uint8_t>(me), c[me].number(), after[me], had && !has});
+            }
+            const bool a = c[0].holder() == 0, b = c[1].holder() == 1;
+            if (now > 3) { both += a && b ? 0.05 : 0; none += !a && !b ? 0.05 : 0; }
+            if (a != b && (a ? 0 : 1) != last) { last = a ? 0 : 1; ++changes; }
+            auto near = [&](double t) { return std::abs(now - t) < 0.024; };
+            if (near(14)) CHECK(b && !a && c[0].holder() == 1);
+            if (near(29)) CHECK(a && !b && c[1].holder() == 0);
+            if (near(39)) CHECK(b && !a);
+            if (near(49)) CHECK(b && !a);    // who it was after first keeps it
+            if (near(59)) CHECK(a && !b && c[1].holder() == 0);
+        }
+        CHECK(both < 2.0);
+        CHECK(none < 1.0);
+        CHECK(changes <= 6);
+    }
+    {   // the Bourgeon of Flying Waters, 2027-01-01: asleep at the zero point, then falling from there
+        const double post[3]{-143431, 3002, 8036}, zero[3]{0, 0, 0}, near[3]{-143000, 3100, 7900}, low[3]{0, 0, -90}, home[3]{0, 50, 20};
+        CHECK(h::parked(zero, post) && h::parked(zero, nullptr) && h::parked(low, post));
+        CHECK(!h::parked(near, post) && !h::parked(near, nullptr) && !h::parked(zero, home));
+        CHECK(h::falling(4000, -200, post) && h::falling(8000, -1500, nullptr) && !h::falling(7900, -400, post) && !h::falling(0, 0, nullptr));
+    }
+    {   // the other game goes without a word
+        h::Claim c(0);
+        CHECK(c.hear(1, 9, true, 1.0, 0));
+        CHECK(!c.decide(0, {true, true, 100, 100}, 3.0));
+        CHECK(c.decide(0, {true, false, 100, -1}, 3.6) && c.number() == 10);
+        CHECK(!c.hear(1, 9, true, 3.7, 0) && c.holder() == 0);
+        CHECK(c.hear(1, 11, true, 3.8, 0) && c.holder() == 1);
+        CHECK(c.hear(2, 3, false, 9.0, 0) && c.holder() == 2);   // somebody who came new, with low numbers
+        CHECK(c.hear(2, 3, false, 9.1, 0));
+    }
+    {   // shown 0.2 s late on a shaky way: smooth, and where it really was
+        h::Clock clock;
+        h::Track track;
+        std::deque<std::pair<double, std::pair<double, h::Pose>>> way;
+        auto real = [](double t) { h::Pose p; const double w = 0.7; p.pos[0] = 300 * std::cos(w * t); p.pos[1] = 300 * std::sin(w * t); p.vel[0] = -300 * w * std::sin(w * t); p.vel[1] = 300 * w * std::cos(w * t); p.yaw = std::remainder(w * t * 57.29578 + 90, 360.0); return p; };
+        double next = 0, worst = 0, step = 0, turn = 0;
+        h::Pose was;
+        for (double now = 0; now < 20; now += 1 / 60.0) {
+            if (now >= next) { next += 0.1; way.push_back({now + 0.04 + (rng() % 30) / 1000.0, {now + 1000, real(now)}}); }
+            while (!way.empty() && way.front().first <= now) { clock.heard(way.front().second.first, now); track.add(way.front().second.first, way.front().second.second); way.pop_front(); }
+            if (now < 1) { if (!track.empty()) was = track.at(now - clock.here(0) - h::kDelay); continue; }
+            const h::Pose p = track.at(now - clock.here(0) - h::kDelay), r = real(now - h::kDelay - 0.04);
+            worst = std::max(worst, std::hypot(p.pos[0] - r.pos[0], p.pos[1] - r.pos[1]));
+            step = std::max(step, std::hypot(p.pos[0] - was.pos[0], p.pos[1] - was.pos[1]));
+            turn = std::max(turn, std::fabs(std::remainder(p.yaw - was.yaw, 360.0)));
+            was = p;
+        }
+        CHECK(worst < 5);
+        CHECK(step < 5);     // 3.5 a frame at that speed
+        CHECK(turn < 3);
+    }
+    {   // it stood, told once a second, and starts to walk: it must not glide through that second
+        h::Track t;
+        h::Pose p;
+        for (int i = 0; i < 4; ++i) t.add(i, p);
+        p.pos[0] = 20; p.vel[0] = 350;
+        t.add(4.0, p);
+        CHECK(std::fabs(t.at(3.8).pos[0]) < 1);
+        CHECK(std::fabs(t.at(9).pos[0] - 90) < 1 && t.at(9).vel[0] == 0);   // nothing comes any more: it stops
+    }
+    {   // taken over half a meter away it walks there, far away it is put there
+        h::Blend b;
+        h::Pose is, want;
+        is.pos[0] = 500;
+        CHECK(b.begin(is, want, 10));
+        h::Pose p = want; b.apply(p, 10); CHECK(std::fabs(p.pos[0] - 500) < 1 && p.vel[0] < -400);
+        p = want; b.apply(p, 10.5); CHECK(std::fabs(p.pos[0] - 250) < 1);
+        p = want; b.apply(p, 11.01); CHECK(p.pos[0] == 0 && p.vel[0] == 0);
+        is.pos[0] = 5000;
+        CHECK(!b.begin(is, want, 10));
+    }
+}
+
+void test_world_diff()
+{
+    namespace w = e33::world_diff;
+    const w::Leaves beaten = {{"BattledEnemies#", "2"}, {"BattledEnemies{E33CoopTest}", "1"}, {"BattledEnemies{LD_Battle_Eveque}", "1"}};
+    CHECK(w::battled(beaten) == w::Leaves({{"BattledEnemies{LD_Battle_Eveque}", "1"}}));
+    const w::Leaves host = {{"I{ChestID_1}", "1"}, {"I{ObjectID_1}", "1"}, {"I{ObjectID_2}", "1"}};
+    w::Leaves here = {{"I{ChestID_1}", "1"}, {"I{ObjectID_1}", "1"}, {"I{ObjectID_3}", "1"}};
+    const auto k = w::difference(here, host);
+    CHECK(k.only_host == std::set<std::string>{"I{ObjectID_2}"} && k.only_here == std::set<std::string>{"I{ObjectID_3}"});
+    CHECK(!w::worth_loading(k) && w::as_on_host(here, k) == host);
+    CHECK(w::as_on_host(here, {}) == here && w::difference(host, host).empty());
+    here.emplace_back("I{ObjectID_2}", "1");   // the target is hit here later on: the same once more, nothing counted twice
+    CHECK(w::as_on_host(here, k) == host);
+    here.erase(here.begin());                  // a chest that only the host opened
+    CHECK(w::as_on_host(here, k) != host && w::worth_loading(w::difference(here, host)));
+}
+
 int main()
 {
+    test_world_diff();
+    test_enemy_hold();
     test_scene_wait();
     test_victory();
     test_steam();

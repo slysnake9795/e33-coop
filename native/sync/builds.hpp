@@ -41,6 +41,7 @@ void on_upgrade_post();
 // Objet utilisé hors combat ici : « heal_party » (contrôleur HealParty) ou « <objet>@<personnage> » (UseItemOnCharacter).
 void on_item_use_pre(const std::string& what);
 void on_item_use_post();
+void on_rest();             // the game has just reset the area for a rest at an expedition flag here (D67)
 double menu_age();          // seconds since a menu was last opened or closed here
 bool menu_open();           // un menu de jeu est ouvert ici (les changements partent à sa fermeture)
 

@@ -15,9 +15,8 @@ enum Element : int { Physical = 1, Fire = 2, Ice = 3, Earth = 5 };   // EAttackT
 
 struct Numbers {
     double step = 5;             // speed that one frost takes, in percent of the usual speed of an enemy of the fight's level
-    double per_hit = 1;          // frost of an ice hit at least
-    double share = 3;            // and one more for each time it takes this many percent of the target's health; 0: none
-    double most = 70;            // but one hit gives at most this many percent of the frost that freezes this target
+    double per_hit = 2;          // frost of an ice hit at least
+    double share = 8;            // and one more for each time it takes this many percent of the target's health; 0: none
     double at = 50;              // frozen once the speed is down to this many percent of its own
     double turns = 1;            // own turns that it misses
     double physical = 75;        // while frozen: percent less physical damage
@@ -50,12 +49,11 @@ inline int needed(const Numbers& n, double own_speed, double step)
     return step > 0 ? std::max(1, static_cast<int>(std::ceil(own_speed * (1 - n.at / 100) / step - 1e-9))) : 0;
 }
 
-// lost: health that the hit took.
-inline int gained(const Numbers& n, double lost, double max_hp, double own_speed, double step)
+// lost: health that the hit took. No limit: one big hit may freeze (Dan).
+inline int gained(const Numbers& n, double lost, double max_hp)
 {
-    if (lost <= 0 || max_hp <= 0 || step <= 0) return 0;
-    const int got = static_cast<int>(n.per_hit) + (n.share > 0 ? static_cast<int>(std::min(1000.0, std::floor(lost / max_hp * 100 / n.share + 1e-9))) : 0);
-    return std::min(got, std::max(1, static_cast<int>(std::floor(needed(n, own_speed, step) * n.most / 100))));
+    if (lost <= 0 || max_hp <= 0) return 0;
+    return static_cast<int>(n.per_hit) + (n.share > 0 ? static_cast<int>(std::min(1000.0, std::floor(lost / max_hp * 100 / n.share + 1e-9))) : 0);
 }
 
 struct State {
@@ -73,7 +71,7 @@ inline double speed(const Numbers& n, const State& s, double game, double step)
     return std::max(1.0, game - s.frost * step);
 }
 
-// Only what frost took counts, not the game's own Slow: Ice Lance brings one along and would freeze a target all by itself.
+// Only what frost took counts, not the game's own Slow, which Ice Lance brings along.
 inline bool freezes(const Numbers& n, const State& s, double own, double step)
 {
     return s.frost > 0 && !s.frozen && !s.after && n.turns >= 1 && own > 0 && step > 0 && s.frost >= needed(n, own, step);

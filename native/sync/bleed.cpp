@@ -4,7 +4,7 @@
 // Harvest and End Slice, in Twilight, use up the stacks of the enemy they hit. What comes of it happens at the end of Sciel's turn, for the same reason: Harvest heals all heroes and
 // with enough stacks raises the fallen (also when it killed the enemy), End Slice deals what was left at once, and more.
 // The damage goes through the game's own ReceiveDamage, as Burn's does (no attack, only a fixed number), so that the number, the death and a boss's phases come with it.
-// Plates and the limit per attack don't count for it (armor.cpp asks paying()).
+// Plates and the limit per attack don't count for it (fixed_hit.cpp).
 // Both PCs work this out from the same hits, so nothing is sent; what the host has at the start of a turn wins (shared_fields).
 #include "bleed.hpp"
 
@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 
+#include "../common/armor.hpp"
 #include "../common/bleed.hpp"
 #include "../common/jsonlog.hpp"
 #include "../hooks/game.hpp"
@@ -22,6 +23,7 @@
 #include "../ui/ui.hpp"
 #include "balance.hpp"
 #include "coop_internal.hpp"
+#include "fixed_hit.hpp"
 #include "hero_skills.hpp"
 
 using namespace RC;
@@ -43,8 +45,6 @@ struct Fight {
 Fight g;
 struct Hit { UObject* target = nullptr; double hp = 0; int cards = 0; };
 std::vector<Hit> g_hits;
-UObject* g_paying = nullptr;          // stats of the enemy that bleeds right now
-double g_pays = 0;
 
 uint32_t turn() { return coop::s.battle.turn; }
 
@@ -62,10 +62,7 @@ bool countering() { return ue::get_bool(game::battle_manager(), STR("HasActiveCo
 std::string label(UObject* who)
 {
     std::string name = game::hardcoded_name(who);
-    if (const size_t at = name.find('_'); at != std::string::npos && at <= 3) name.erase(0, at + 1);   // "SM_Portier"
-    if (name.rfind("Boss_", 0) == 0) name.erase(0, 5);
-    std::replace(name.begin(), name.end(), '_', ' ');
-    return name;
+    return e33::armor::shown_name(name);
 }
 
 void forget_skill()
@@ -88,13 +85,10 @@ void take(UObject* stats, UObject* enemy, int amount, const char* event, int sta
     if (amount <= 0) return;
     const double before = ue::get_double(stats, STR("CurrentHP"));
     std::string info;
-    g_paying = stats;
-    g_pays = amount;
-    const bool called = game::fixed_damage(stats, sciel(), amount, info);
-    g_paying = nullptr;
-    const double lost = before - ue::get_double(stats, STR("CurrentHP"));
+    bool ok = false;
+    const double lost = fixed_hit::deal(stats, sciel(), amount, ok, info);
     log().write(event, JsonObj().add("enemy", game::hardcoded_name(enemy)).add("spot", game::spot(enemy)).add("wanted", amount).add("lost", lost).add("hp_before", before).add("stacks", stacks)
-                           .add("dead", game::is_dead_fast(enemy)).add("ok", called && std::abs(lost - std::min<double>(amount, before)) <= 1).add("info", info), turn());
+                           .add("dead", game::is_dead_fast(enemy)).add("ok", ok).add("info", info), turn());
 }
 
 void harvest(int stacks)
@@ -158,8 +152,6 @@ void after_hit(const Hit& h, HookCtx& ctx, UFunction* f)
 }
 
 } // namespace
-
-bool paying() { return g_paying != nullptr; }
 
 int stacks_on(UObject* stats)
 {
@@ -249,18 +241,7 @@ void init(HookBus& bus)
     });
     bus.pre(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {
         UObject* builder = ue::read_param_object(ctx, f, STR("DamageBuilder"));
-        if (g_paying) {
-            if (g_paying != ctx.Context) return;
-            // Only the fixed number counts. It doesn't use up a Mark or a shield and doesn't fill the yellow bar.
-            for (const wchar_t* name : {STR("IgnoreMarkedRemoval"), STR("IgnoreShields")})
-                if (!ue::set_bool(builder, name, true)) log().write("bleed_error", JsonObj().add("what", "no " + ue::to_utf8(name)), turn());
-            if (!ue::set_double(builder, STR("INPUT_BreakBarMultiplier"), 0)) log().write("bleed_error", JsonObj().add("what", "no INPUT_BreakBarMultiplier"), turn());
-            // These three together make the game's own number, also the one in the air, the bleed alone (build 186). With the multiplier at 0 it was a hit of Sciel's more (177), or nothing at all (184).
-            if (!ue::set_double(builder, STR("FinalDamageMultiplier"), 1)) log().write("bleed_error", JsonObj().add("what", "no FinalDamageMultiplier"), turn());
-            if (!ue::set_double(builder, STR("AttackPowerMultiplier"), 0)) log().write("bleed_error", JsonObj().add("what", "no AttackPowerMultiplier"), turn());
-            if (!ue::set_bool(builder, STR("BypassModifiers"), true)) log().write("bleed_error", JsonObj().add("what", "no BypassModifiers"), turn());
-            return;
-        }
+        if (fixed_hit::paying()) return;
         if (g.skill.empty() || !on() || g.skill.empty() || countering()) return;
         UObject* who = ue::component_owner(ctx.Context);
         UObject* by = ue::component_owner(game::damage_source_character(builder));
@@ -268,19 +249,8 @@ void init(HookBus& bus)
         const int cards = g.cards;
         if (cards > 0 && (drinks(g.skill) || rips(g.skill) || weight(balance::now().bleeds, g.skill) > 0)) g_hits.push_back({ctx.Context, ue::get_double(ctx.Context, STR("CurrentHP")), cards});
     });
-    // Whatever the game makes of the number on the way, a bleed takes what it says.
-    bus.pre(fn(game::path::Stats, L"ReduceHP"), [](HookCtx& ctx, UFunction* f) {
-        if (!g_paying || g_paying != ctx.Context) return;
-        int size = 0;
-        auto* amount = static_cast<double*>(ue::param_address(ctx, f, STR("Amount"), &size));
-        if (!amount || size != sizeof(double) || !std::isfinite(*amount)) return;
-        if (std::abs(*amount - g_pays) > 0.5) {
-            log().write("bleed_changed", JsonObj().add("wanted", g_pays).add("game", *amount), turn());
-        }
-        *amount = g_pays;
-    });
     bus.post(fn(game::path::Stats, L"ReceiveDamageFromObject"), [](HookCtx& ctx, UFunction* f) {   // when armor.cpp has settled the damage
-        if (g_paying || g_hits.empty() || g_hits.back().target != ctx.Context) return;
+        if (fixed_hit::paying() || g_hits.empty() || g_hits.back().target != ctx.Context) return;
         const Hit h = g_hits.back();
         g_hits.pop_back();
         if (on()) after_hit(h, ctx, f);
