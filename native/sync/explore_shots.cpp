@@ -58,7 +58,7 @@ void look()
     std::vector<UObject*> classes;
     if (kind) UObjectGlobals::ForEachUObject([&](UObject* o, int32, int32) {
         if (o && o->GetClassPrivate() == kind) classes.push_back(o);
-        return LoopAction::Continue;
+        return RC::LoopAction::Continue;
     });
     std::erase_if(classes, [](UObject* o) { return !ue::in_use(o); });
     static std::set<std::wstring> watched;
