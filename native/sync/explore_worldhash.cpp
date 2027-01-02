@@ -39,7 +39,16 @@ reflect::Leaves interacted_leaves(reflect::Leaves in)
         if (k.find("_BP_GameActionTriggerZone") != std::string::npos || k.find("ObjectID_LevelSequence_") != std::string::npos) continue;
         out.push_back(std::move(kv));
     }
-    return out;
+    std::sort(out.begin(), out.end());
+    return s.host ? out : world_diff::as_on_host(std::move(out), s.interacted_kept);
+}
+
+// A tutorial that one player has seen in a menu: a flag that the game keeps per PC and that the repair can't take back. The second player opened the pictos and
+// character pages first, and that PC loaded the host's save again for it (two PCs, 2027-01-01). The leader's are still mirrored, for talks that depend on one.
+reflect::Leaves flag_leaves(reflect::Leaves in)
+{
+    std::erase_if(in, [](const auto& kv) { return kv.first.find('#') != std::string::npos || tutorial_flag(kv.first); });
+    return in;
 }
 
 std::vector<proto::HashPart> world_parts(std::map<std::string, reflect::Leaves>* leaves)
@@ -52,6 +61,8 @@ std::vector<proto::HashPart> world_parts(std::map<std::string, reflect::Leaves>*
     for (const auto& p : kWorldParts) {
         reflect::Leaves l = std::string_view(p.name) == "inventory2" ? inventory_leaves() : reflect::field(gi, p.field);
         if (std::string_view(p.name) == "interacted2") l = interacted_leaves(std::move(l));
+        if (std::string_view(p.name) == "battled") l = world_diff::battled(std::move(l));
+        if (std::string_view(p.name) == "flags") l = flag_leaves(std::move(l));
         out.push_back({p.name, reflect::hash(l)});
         if (leaves) (*leaves)[p.name] = std::move(l);
     }
@@ -264,6 +275,7 @@ void start_resync(const std::string& differ, const std::vector<std::string>& par
 void send_world_resync(std::string differ)   // copie : l'appelant peut passer s.resync_deferred
 {
     s.resync_deferred.clear();
+    s.interacted_kept.clear();   // the host's game comes as it is
     if (s.now - s.last_motion_at < 0.5) bump("resyncs_while_moving");
     ui::set_status("session", "resyncing");
     s.resync_at = s.now;

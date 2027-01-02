@@ -56,6 +56,7 @@ std::vector<std::pair<uint8_t, std::string>> players();  // joueurs connus, noms
 bool steam_transport();
 // Hôte : le personnage d'indice index dans l'équipe passe au joueur suivant (touche F6, test runner).
 void reassign_character(size_t index);
+void delay_heroes_check(double seconds);                 // test runner: the next look at who has which hero outside fights comes that much later
 bool give_hero(const std::string& hero, int dir);         // host: the hero goes to the next (1) or the previous player (-1); saved and sent. In a fight from the next turn on
 bool in_fight();                                         // a fight of the session is on
 struct FightHero { std::string name; uint8_t player = 0; bool from_next_turn = false; };

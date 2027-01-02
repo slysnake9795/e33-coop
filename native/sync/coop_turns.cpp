@@ -132,6 +132,10 @@ void host_turn_start(UObject* actor)
             for (UObject* p : ps)
                 if (const std::string n = game::hardcoded_name(p); (std::find(team.begin(), team.end(), n) != team.end()) == known)
                     b.owner_by_spot[game::spot(p)] = fight_owner(game::spot(p), n, b.owner_by_spot);
+        std::vector<std::pair<int, std::string>> order;
+        for (UObject* p : ps) order.emplace_back(game::spot(p), game::hardcoded_name(p));
+        std::stable_sort(order.begin(), order.end(), [&](const auto& x, const auto& y) { return std::find(team.begin(), team.end(), x.second) < std::find(team.begin(), team.end(), y.second); });
+        share_fight_heroes(order, b.owner_by_spot);
         for (UObject* p : ps) bs.owners.push_back({static_cast<uint8_t>(game::spot(p)), game::char_class(p), b.owner_by_spot[game::spot(p)]});
         // Démarrage coordonné : personne ne commence un combat avant les autres. Les clients de la partie lancent le même
         // combat dès qu'ils peuvent (BattleStart) ; ce premier tour attend, jeu en pause, qu'ils y soient tous (BattleReady).
@@ -372,7 +376,8 @@ void give_start_pictos(UObject* hero, UObject* st)
 {
     if (s.role != Role::Client || !s.start_pictos || !s.accepted || s.ended || !hero || !st || !game::is_player(hero) || !on_game_thread()) return;
     if (!s.setup.open || !s.setup.bm_started || s.now - s.setup.opened_at > 120.0) return;   // héros arrivé en plein combat (réserve…)
-    const bool announced = s.pending_start || (s.early_start && s.now - s.early_start_at < 30.0)
+    // A fight that a scene starts: not held here, the image would freeze for about 2 s. The first turn checks the pictos.
+    const bool announced = s.pending_start || (s.early_start && s.now - s.early_start_at < 30.0 && !scene_notice(*s.early_start))
         || (s.last_start && s.last_start->battle_id == s.battle.id && s.battle.turn == 0 && !s.battle.finalized);
     if (!announced) return;
     // BattleStart reçu : s.battle est celui de ce combat (remis à zéro). Avant, il est encore celui du combat précédent.
@@ -618,6 +623,32 @@ void restore_turn_contexts()
         add.set_object(STR("MappingContext"), imc).set_int(STR("Priority"), it->second).invoke();
         bump("input_contexts_restored");
         log().write("coop_input_context", JsonObj().add("restored", ue::to_utf8(imc->GetName())).add("priority", it->second), s.battle.turn);
+    }
+}
+
+// Safety net for a wheel whose keys do nothing (two PCs, 2027-01-01, 18:34: Dan had to skip the turn): the game brings the keys for the turn and for the
+// wheel by itself when it opens the wheel. One that is still missing after a good half second isn't coming any more.
+void wheel_keys_tick()
+{
+    static double next = 0, open_since = -1;
+    if (s.now < next && next - s.now < 1.0) return;
+    next = s.now + 0.2;
+    if (!s.battle.active || s.battle.ending || !s.input_enabled || !intent::at_action_wheel()) { open_since = -1; return; }
+    if (open_since < 0 || s.now < open_since) open_since = s.now;
+    if (s.now - open_since < 0.7) return;
+    UObject* sub = game::input_subsystem();
+    if (!sub) return;
+    s.input_sub = sub;
+    constexpr int kPriority[] = {99, 100};   // as the game gives them to PlayerTurn and MainWheel
+    for (size_t i = 0; i < std::size(kPriority); ++i) {
+        UObject* imc = blocked_context(i);
+        if (!imc || context_priority(imc)) continue;
+        if (game::is_game_paused() || detail::game_menu_open() || game::in_dialogue()) return;   // taken away on purpose
+        ue::Call add(sub, STR("AddMappingContext"));
+        if (!add) return;
+        add.set_object(STR("MappingContext"), imc).set_int(STR("Priority"), kPriority[i]).invoke();
+        bump("wheel_keys_restored");
+        log().write("coop_wheel_keys", JsonObj().add("added", ue::to_utf8(imc->GetName())).add("priority", kPriority[i]).add("open_s", s.now - open_since), s.battle.turn);
     }
 }
 

@@ -13,6 +13,7 @@
 
 #include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 
+#include "../common/armor.hpp"
 #include "../common/hero_skills.hpp"
 #include "../common/jsonlog.hpp"
 #include "../common/shock.hpp"
@@ -25,6 +26,7 @@
 #include "coop_internal.hpp"
 #include "fixed_hit.hpp"
 #include "hero_skills.hpp"
+#include "ward.hpp"
 
 using namespace RC;
 using namespace RC::Unreal;
@@ -66,10 +68,7 @@ std::string label(UObject* who)
 {
     std::string name = game::hardcoded_name(who);
     if (game::is_player(who)) return coop::hero_label(name);
-    if (const size_t at = name.find('_'); at != std::string::npos && at <= 3) name.erase(0, at + 1);   // "SM_Portier"
-    if (name.rfind("Boss_", 0) == 0) name.erase(0, 5);
-    std::replace(name.begin(), name.end(), '_', ' ');
-    return name;
+    return e33::armor::shown_name(name);
 }
 
 // The game's own table, which nothing here changes: shorter or longer bars in a fight don't make anybody easier to overload. Read once. 0: not in it.
@@ -213,10 +212,15 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
     UObject* by = ue::component_owner(ue::get_object(damages, STR("SourceCharacter")));
     if (!who || !by) return;
     const bool gustave = game::hardcoded_name(by) == "Frey";   // he never adds shock: his full Overcharge makes what is there conductive (Dan, 2027-01-01)
-    const bool shocks = element == Lightning && !gustave && ue::get_bool(damages, STR("IsCriticalHit"));
+    bool shocks = element == Lightning && !gustave && ue::get_bool(damages, STR("IsCriticalHit"));
     const auto had = g.units.find(b.target);
     if (!shocks && (had == g.units.end() || !had->second.s.any())) return;
     if (game::is_player(by) == game::is_player(who) || hero_skills::from_burn(ctx)) return;
+    if (shocks && ward::up(b.target)) {   // no new shock. What is there already still jumps
+        shocks = false;
+        log().write("shock_warded", JsonObj().add("spot", game::spot(who)).add("lost", lost), turn());
+        if (had == g.units.end()) return;
+    }
     Unit& u = unit(b.target);
     if (u.s.over > 0) {
         log().write("shock_over_hit", JsonObj().add("spot", game::spot(who)).add("enemy", !game::is_player(who)).add("element", b.element).add("final_element", element).add("times", b.times).add("lost", lost).add("immune", shocks), turn());
@@ -246,7 +250,7 @@ void own_turn_ends(UObject* who, Unit& u)
     const State before = u.s;
     turn_ends(u.s);
     if (before.stacks > 0 && u.s.stacks == 0) tell("shock_gone", who, u);
-    if (before.over > 0 && u.s.over == 0) tell("shock_overload_gone", who, u);
+    if (before.over > 0 && u.s.over == 0) { tell("shock_overload_gone", who, u); ward::give_back(game::stats(who), "overload"); }
 }
 
 } // namespace

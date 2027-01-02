@@ -205,6 +205,7 @@ void on_session_end()
     s.last_pilot.reset();
     sprint_release();
     own::release_all("session_end");
+    enemies::release_all("session_end");
     follow_stats_flush(true);
     s.pilot = s.me;            // plus de pilote distant : le déplacement local est rendu (movement_lock_tick)
     mount::release("session_end");
@@ -234,6 +235,7 @@ void on_peer_left(uint8_t player)
 {
     s.peers.erase(player);
     own::forget(player);
+    enemies::forget(player);
     s.remote_narr.erase(player);
     s.remote_narr_since.erase(player);
     s.remote_pause.erase(player);
@@ -342,6 +344,14 @@ bool handle(uint8_t from, const proto::Message& m)
         if (mt.open && mt.pilot_at < 0 && p->level == mt.level && p->pilot == s.pilot) mt.pilot_at = wnow();   // pilote arrivé
         return true;
     }
+    if (auto* es = std::get_if<proto::EnemyStates>(&m)) {
+        if (s.host) {
+            if (es->player != from) return true;
+            s.net.relay(m, from, std::any_of(es->list.begin(), es->list.end(), [](const auto& e) { return (e.flags & proto::kEnemyLetGo) != 0; }));
+        }
+        if (es->player != s.me && sharing()) enemies::received(*es);
+        return true;
+    }
     if (auto* pr = std::get_if<proto::PilotRequest>(&m)) {
         if (!s.host) return true;
         const bool back = from == s.pilot;   // free walking: the lead given back after one thing
@@ -364,7 +374,7 @@ bool handle(uint8_t from, const proto::Message& m)
         return true;
     }
     if (auto* wi = std::get_if<proto::WorldInteract>(&m)) {
-        if (s.host) { if (from != s.pilot && !own::item(wi->actor)) return true; s.net.relay(m, from, true); }
+        if (s.host) { if (from != s.pilot && !own::anyones(wi->actor)) return true; s.net.relay(m, from, true); }
         s.interactions.push_back(*wi);
         touch();
         return true;
@@ -459,6 +469,7 @@ void tick(double now)
     if (is_pilot()) { sprint_release(); pilot_tick(); }
     else if (!scene_test_no_follow()) { prof::Scope p("follow"); follow_tick(); }
     { prof::Scope p("own_heroes"); own::tick(dt); }
+    { prof::Scope p("enemies"); enemies::tick(); }
     mount::tick(s.now);   // pion fantôme rendu si le suivi s'est arrêté
     follow_stats_flush(false);
     {   // Mouvement en cours (pilote vu d'ici, ou pion local) : pas de rechargement d'instantané (world_resync_tick).
@@ -467,6 +478,7 @@ void tick(double now)
         const bool local_moving_now = s.local_speed_at >= 0 && s.now - s.local_speed_at < 0.5 && s.local_speed > 50;
         if (pilot_moving || local_moving_now) s.last_motion_at = s.now;
     }
+    shots::tick();
     replay_tick();
     scene_tick();
     together_tick();
@@ -498,6 +510,8 @@ bool enemies_here() { return own::hunted(); }
 
 bool shared() { return sharing(); }
 
+std::string enemy_shown() { return enemies::closest_shown(); }
+
 void request_pilot()
 {
     if (own::watching()) return;   // the lead belongs to the one who plays
@@ -513,6 +527,7 @@ bool choice_pending() { return s.choice_pending; }
 
 bool sequence_playing() { return s.sequence_playing; }
 
+void note_event() { touch(); }
 double last_event_age() { return s.now - s.last_event_at; }
 
 void set_share_tutorial(bool on) { s.share_tutorial = on; }

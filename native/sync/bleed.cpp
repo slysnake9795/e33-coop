@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 
+#include "../common/armor.hpp"
 #include "../common/bleed.hpp"
 #include "../common/jsonlog.hpp"
 #include "../hooks/game.hpp"
@@ -61,10 +62,7 @@ bool countering() { return ue::get_bool(game::battle_manager(), STR("HasActiveCo
 std::string label(UObject* who)
 {
     std::string name = game::hardcoded_name(who);
-    if (const size_t at = name.find('_'); at != std::string::npos && at <= 3) name.erase(0, at + 1);   // "SM_Portier"
-    if (name.rfind("Boss_", 0) == 0) name.erase(0, 5);
-    std::replace(name.begin(), name.end(), '_', ' ');
-    return name;
+    return e33::armor::shown_name(name);
 }
 
 void forget_skill()

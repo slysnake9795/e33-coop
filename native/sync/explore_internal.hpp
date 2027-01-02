@@ -32,6 +32,7 @@
 #include "../common/jsonlog.hpp"
 #include "../common/prof.hpp"
 #include "../common/scene_wait.hpp"
+#include "../common/world_diff.hpp"
 #include "../hooks/game.hpp"
 #include "../hooks/hookbus.hpp"
 #include "../hooks/reflect.hpp"
@@ -217,6 +218,7 @@ struct S {
     double pending_world_at = 0;
     int world_mismatch_streak = 0;
     std::set<std::string> world_ignored;          // client : parties qu'un instantané n'a pas réparées (plus de resynchro)
+    world_diff::Kept interacted_kept;             // client: things used on one PC only, known and left alone (D78)
     std::set<std::string> resync_parts;           // client : parties en écart de la dernière demande d'instantané
     double resync_at = -1;                        // client : instant de cette demande (-1 : aucune en cours)
     std::map<std::string, int> resync_failures;   // client : instantanés de suite qui n'ont pas réparé cette partie
@@ -475,6 +477,7 @@ bool follow_render(const FollowCtl& c, double r, Rendered& out);
 // What a hero does besides walking: read here, shown on the body of the other side (explore_pose.cpp).
 namespace pose {
 bool special(const proto::PilotState& p);          // a move that a follower's body can't do by itself: climbing, a ledge, a rope, flying
+bool montage_of(UObject* pawn, std::string& name, float& pos, float& rate);   // what a character plays, the same way for heroes and enemies
 void read(UObject* pawn, proto::PilotState& m);    // of this player's hero, into what is sent; m's movement is filled in already
 struct Shown {                                      // on one body
     std::string playing, shown_name;    // what the player plays, and the name of the montage it is on this body
@@ -500,6 +503,7 @@ private:
 namespace own {
 void received(const proto::PilotState& p);          // where another player is, leader or not
 void tick(double dt);
+bool place_of(uint8_t player, const std::string& level, double pos[3]);   // where that player's hero is; false: not in this level, or unknown
 void forget(uint8_t player);
 void release_all(const char* why);
 bool scene_on_here();                               // a talk or a scene in this game
@@ -514,12 +518,31 @@ void walked_out();                                  // this player's hero just w
 bool grants(uint8_t player);                        // host: that player may take the lead now
 bool personal(const std::string& actor);            // ropes, holds, grapple points: not replayed for the other hero
 bool item(const std::string& actor);                // lying in the level: passed on without the lead
+inline const std::string kShot = "freeaim:";        // before the path of a target that was shot at
+inline bool shot(const std::string& actor) { return actor.rfind(kShot, 0) == 0; }
+inline bool anyones(const std::string& actor) { return item(actor) || shot(actor); }   // the host passes it on, whoever leads
 bool come_for_scene();                              // true: just brought to the leader, wait a moment
 void free_tick();
 void lead_tick();
 void lead_kept();                                   // F8: the lead is taken for good
 uint8_t settled_leader();                           // whose ways out of the area work
 bool hunted();                                      // enemies are awake in this game
+}
+
+// Shots at buttons and at the targets of paint cages (explore_shots.cpp).
+namespace shots {
+void received(const std::string& path);
+void tick();
+}
+
+// Enemies walking around are in the same place on every PC (explore_enemies.cpp).
+namespace enemies {
+void received(const proto::EnemyStates& m);
+void tick();
+void fight_begins();
+void forget(uint8_t player);
+void release_all(const char* why);
+std::string closest_shown();
 }
 void max_speed_restore(UObject* pawn);
 void sprint_start(UObject* pawn);
@@ -573,6 +596,8 @@ void scene_tick();
 void poll_tick();
 reflect::Leaves inventory_leaves();
 reflect::Leaves interacted_leaves(reflect::Leaves in);
+// A flag of a tutorial ("NID_PictosTutorial"), plain or as a leaf of NamedIDsStates.
+inline bool tutorial_flag(const std::string& name) { return name.find("Tutorial") != std::string::npos; }
 std::vector<proto::HashPart> world_parts(std::map<std::string, reflect::Leaves>* leaves = nullptr);
 std::string leaves_line(const reflect::Leaves& l);
 std::vector<std::string> split_csv(const std::string& csv);

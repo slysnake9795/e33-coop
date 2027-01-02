@@ -5,13 +5,14 @@
 #            and Breaks show and skills like Immolation, Rockslide and Shatter can be seen to take none, and Gustave is far too strong, so that the limit per attack does.
 #   client   by itself: the game joins that recorded fight and plays Lune and Sciel. Both sides must count the same plates and the same damage.
 #   play     by hand: all four heroes, one player, level 4, their starting skills, two pictos each, Eveque with the normal 3 plates. Ends when the fight is won or lost.
+# story (-Against story): one short fight by itself, Gustave and Lune against Eveque as the story has it while the game's tutorials are on, which is another entry in the game's files.
 # All three also show the plates as pictures behind the boss's health bar and the card that explains them (-e33platesui=1, D51). The first two close the card by themselves.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
     [Parameter(Mandatory = $true)][string]$Tools,   # folder with fakepeer.exe
     [string]$Stages = "host,client,play",
-    [ValidateSet("meadows", "eveque")][string]$Against = "meadows",
+    [ValidateSet("meadows", "eveque", "story")][string]$Against = "meadows",
     [int]$Seed = 1234,
     [int]$MaxTurns = 45,
     [int]$SettleSec = 8,
@@ -81,8 +82,11 @@ function Skill($hero, $skill) { @{ hero = $hero; type = "skill"; skill = $skill;
 
 $party = @("Frey", "Lune", "Maelle", "Sciel")
 $meadows = $Against -eq "meadows"
+$story = $Against -eq "story"
+if ($story) { $Stages = "play"; $NoWait = $true; $PlaySec = 480 }   # by itself: a few turns are enough to see the plates, the card and the blocked hits
 # The plates that each enemy has to have.
 function Get-Plates($stage) {
+    if ($story) { return @{ SM_Boss_Eveque_ShieldTutorial = 3 } }
     if (-not $meadows) { return @{ SM_Boss_Eveque = $(if ($stage -eq "play") { 3 } else { 10 }) } }
     if ($stage -eq "play") { @{ SM_Portier = 2 } } else { @{ SM_Lancelier_Alpha = 3; SM_Portier = 2 } }
 }
@@ -94,8 +98,16 @@ function New-Scenario($stage) {
         unlock_jump = $true; expect = @{ battle_end = "any" }; builds = @{}
     }
     if ($meadows) { $sc.encounter = $(if ($play) { "SM_Portier*1Lancelier*1Volester*1" } else { "SM_Lancelier_Alpha" }) }
-    if ($meadows -and $play) { $sc.add_heroes = @(); $sc.party = @("Frey", "Lune"); $sc.enemy_level = 3 }
+    if ($story) { $sc.encounter = "SM_Eveque_ShieldTutorial*1" }
+    if (($meadows -or $story) -and $play) { $sc.add_heroes = @(); $sc.party = @("Frey", "Lune"); $sc.enemy_level = 3 }
     foreach ($h in $sc.party) { $big = $h -eq "Frey" -and -not $play; $sc.builds[$h] = @{ level = $(if ($big) { 40 } elseif ($meadows -and $play) { 3 } else { 4 }); weapon = $(if ($big) { 25 } else { 2 }); attributes = "mixed"; pictos = $pictos[$h]; picto_level = 1 } }
+    if ($story) {
+        $sc.close_pause = $true; $sc.action_delay_s = 1.5; $sc.combo_auto_success = 0; $sc.timeout_s = $PlaySec - 60; $sc.max_turns = 12; $sc.hero_ap = 9; $sc.full_charge = @(2, 3)   # first his combo, which also takes the shields away, then full Overcharges: one plate each
+        $sc.immortal_heroes = $true; $sc.hero_hp = 99999; $sc.defense = @("parry")
+        $sc.actions = @((Skill "Frey" "Combo1_Gustave"), (Skill "Frey" "UnleashCharge"), (Skill "Frey" "UnleashCharge"), (Skill "Lune" "IceGust"))
+        $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1", "-e33platescard=6")
+        return $sc
+    }
     if ($play) {
         $sc.manual = $true; $sc.defense = @("manual"); $sc.max_turns = 1000; $sc.timeout_s = $PlaySec - 60
         $sc.launch_args = @("-e33solo=1", "-e33updates=off", "-e33platesui=1")
@@ -129,7 +141,7 @@ function Show-Armor($ev, $stage) {
     Say (-not $over -and ($hard.Count -or $stage -eq "play")) "limit per attack: $($over.Count) hits over it, largest loss in one hit $(@($onEnemy | ForEach-Object { [math]::Round($_.data.lost) } | Measure-Object -Maximum).Maximum)"
     $miss = @(& $ev '"ev":"armor_(limit_missed|error)"'); Say (-not $miss) "problems reported by the mod: $($miss.Count)$(if ($miss) { ' (' + ($miss[0].data | ConvertTo-Json -Compress) + ')' })"
     $broken = @(& $ev '"ev":"armor_plate_broken"')
-    Say ($broken.Count -or $stage -eq "play") "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
+    Say ($broken.Count -or ($stage -eq "play" -and -not $story)) "plates broken: $($broken.Count) ($(@($broken | ForEach-Object { "turn $($_.turn) $($_.data.why -replace '^(counter:.*|[A-Za-z]+).*$', '$1') -$($_.data.plates)" }) -join ', '))"
     if ($stage -ne "play") {
         $want = [ordered]@{ "UnleashCharge 1" = "Overcharge, full"; "break 1" = "a Break" }
         foreach ($k in $want.Keys) { Say (@($broken | Where-Object { "$($_.data.why) $($_.data.plates)" -eq $k }).Count) "   seen: $($want[$k]), $($k.Split(' ')[1]) off" }
@@ -164,7 +176,7 @@ function Show-Pictures($ev, $stage) {
     }
     $fail = @(& $ev '"ev":"plates_picture_error"'); if ($fail) { Write-Host "      $($fail[0].data | ConvertTo-Json -Compress)" }
     $fell = @($made | Where-Object { $_.data.falling -gt 0 }); $open = @($made | Where-Object { $_.data.broken })
-    Say (($fell.Count -and $open.Count) -or $stage -eq "play") "seen falling off: $($fell.Count) times, hanging loose during a Break: $($open.Count) times"
+    Say ($(if ($story) { $fell.Count } else { ($fell.Count -and $open.Count) -or $stage -eq "play" })) "seen falling off: $($fell.Count) times, hanging loose during a Break: $($open.Count) times"
     $card = @(& $ev '"ev":"plates_card"'); $shown = @($card | Where-Object { $_.data.open }); $closed = @($card | Where-Object { -not $_.data.open })
     Say ($shown.Count -eq 1 -and $closed.Count -eq 1) "card about plates: shown $($shown.Count) times, closed by $(@($closed | ForEach-Object { "$($_.data.why) after $([math]::Round($_.data.after_s)) s" }) -join ', ')"
     Say (@(& $ev '"ev":"coop_pause_local"' | Where-Object { $_.data.paused -and $_.data.in_battle }).Count) "the fight waited while the card was open"
@@ -202,13 +214,14 @@ try {
         }
         if ($peerArgs) { $peerArgs += @("--timeout", "$limit", "--log", (Join-Path $dir "fakepeer.jsonl")) }
         if ($stage -eq "client") { Start-Process $fakePeer -ArgumentList $peerArgs -WindowStyle Hidden }
-        if ($stage -eq "play") {
+        if ($story) { Write-Host "One short fight by itself against the story's Eveque, hands off. About 3 minutes." }
+        elseif ($stage -eq "play") {
             try { [console]::Beep(880, 400); [console]::Beep(1175, 600) } catch { }
             Write-Host ""
             Write-Host "YOUR TURN: the game opens now. You play $(if ($meadows) { "Gustave and Lune against a Portier, a Lancelier and a Volester" } else { "all four heroes against Eveque" }). Play until you win or lose, the game then closes by itself." -ForegroundColor Green
             if (-not $NoWait) { Read-Host "Press Enter when you are back at the PC" | Out-Null }
         } else { Write-Host "Fight '$stage': by itself, hands off." }
-        $size = $(if ($stage -eq "play") { @() } else { @("-windowed", "-ResX=1280", "-ResY=720") })
+        $size = $(if ($stage -eq "play" -and -not $story) { @() } else { @("-windowed", "-ResX=1280", "-ResY=720") })
         & $SteamExe -applaunch 1903340 @size "-e33test=$scenario" "-e33run=$dir"
         $t0 = Get-Date
         $game = $null
@@ -218,7 +231,7 @@ try {
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             Start-Sleep 1
-            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play") { 10 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
+            if (((Get-Date) - $shot).TotalSeconds -ge $(if ($stage -eq "play" -and -not $story) { 10 } else { 5 })) { Save-Picture $dir; $shot = Get-Date }
         }
         if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "   still open after $limit s, closing it."; Stop-Process -Name $proc -Force }
         Start-Sleep $SettleSec

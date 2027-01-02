@@ -31,31 +31,16 @@ void replay_tick()
             static double since = -1, looked = -1;
             if (since < 0 || s.now - looked > 1.0) since = s.now;
             looked = s.now;
-            if (own::item(wi.actor) || s.now - since < (game::pause_menu_visible() ? 60.0 : 3.0)) { s.interactions.push_front(wi); return; }
+            // A door or another device waits for a whole talk too: a secret door in the Manor opened on one PC only, because the other player was reading
+            // at that moment (two PCs, 2027-01-01, 18:44).
+            const double patience = wi.actor.find(".BP_GPE_") != std::string::npos ? 300.0 : game::pause_menu_visible() ? 60.0 : 3.0;
+            if (own::anyones(wi.actor) || s.now - since < patience) { s.interactions.push_front(wi); return; }
             since = -1;
             bump("interactions_dropped_busy");
             log().write("coop_interaction_busy", JsonObj().add("actor", wi.actor));
             return;
         }
-        // Tir du pilote sur un objet du monde : même coup ici (FreeAimHit avec notre pion, au centre de l'objet).
-        if (wi.actor.rfind("freeaim:", 0) == 0) {
-            const std::string path = wi.actor.substr(8);
-            UObject* target = ue::find_object(ue::from_utf8(path).c_str());
-            bool ok = false;
-            if (target) {
-                ue::Call c(target, STR("FreeAimHit"));
-                double loc[3]{};
-                game::location(target, loc);
-                if (c && c.param_size(STR("HitLocation")) == sizeof(loc)) {
-                    s.replaying = true;
-                    ok = c.set_object(STR("PlayerCharacterWorld"), game::world_pawn()).set_raw(STR("HitLocation"), loc).set_bool(STR("IsDisabled"), false).invoke();
-                    s.replaying = false;
-                }
-            }
-            bump(ok ? "freeaim_hits_replayed" : "freeaim_hit_errors"); touch();
-            log().write("coop_freeaim_world_replayed", JsonObj().add("actor", path).add("found", target != nullptr).add("ok", ok));
-            return;
-        }
+        if (own::shot(wi.actor)) { shots::received(wi.actor.substr(own::kShot.size())); return; }
         if (own::personal(wi.actor)) return;
         UObject* target = ue::find_object(ue::from_utf8(wi.actor).c_str());
         if (target && (ue::is_a(target, STR("BP_jRPG_NPC_Dialog_C")) || ue::is_a(target, STR("BP_jRPG_NPC_Base_C"))) && own::come_for_scene()) {

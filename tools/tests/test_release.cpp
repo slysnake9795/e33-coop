@@ -63,25 +63,36 @@ static void test_balance()
     CHECK(kind("DT_EnemyArchetype_OPBoss_Hard", "X") == "boss" && kind("DT_EnemyArchetype_Elite", "X") == "mini" && kind("DT_EnemyArchetype_Alpha_Easy", "X") == "mini");
     CHECK(kind("DT_EnemyArchetype_Weak", "X") == "normal" && kind("", "X") == "normal" && kind("DT_EnemyArchetype_Boss", "SM_Petank").empty());
     using V = std::vector<std::string>;
-    auto normal = [](const Rules& x, const char* e) { return extra_for(x, e, true, true); };
+    auto normal = [](const Rules& x, const char* e) { return extra_for(x, e, true); };
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
-    CHECK(normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier"});
+    CHECK((normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier", "SM_Abbest", "SM_Volester"} && normal(r, "SM_Lancelier*2") == V{"SM_Volester", "SM_Abbest"}));
+    // Left out for good: tutorials and the story's first fights under each of their names, scenes, the prologue.
+    for (const char* e : {"SM_FirstPortier*1", "SM_FirstPortier_NoTuto*1", "SM_FirstLancelier*1", "SM_FirstLancelierNoTuto*1", "SM_Volester_TutoFlying*1", "SM_EvequeLuneScript*1", "GO_Curator_JumpTutorial*1", "GO_Curator_JumpTutorial_NoTuto*1", "GO_Cruler_JumpTutorial*1", "FB_Chalier_GradientCounterTutorial*1",
+                          "FB_Chalier_GradientCounterTutorial_NoTuto*1", "MM_Stalact_GradientAttackTutorial*1", "OL_VersoDisappears_Chevaliere*2", "L_MaelleTutorial*1", "LU_Act1_Mime", "LU_Act1_MaelleTutorialCivilian", "LU_Act1_MaelleNoTutorialCivilian"}) CHECK(normal(r, e).empty());
+    CHECK(std::is_sorted(std::begin(kExtra), std::end(kExtra), [](const auto& a, const auto& b) { return a.first < b.first; }));
+    for (const auto& [e, list] : kExtra) { const V x = normal(r, std::string(e).c_str()); CHECK(x.size() >= 1 && x.size() <= 3 && boss_helpers(e).empty() && std::none_of(x.begin(), x.end(), [](const std::string& n) { return n.find("Tuto") != n.npos || n.find("First") != n.npos || n.find("ALPHA") != n.npos || n.find("Alpha") != n.npos || n.find("Mime") != n.npos; })); }
     for (const char* e : {"MM_MirrorRenoir", "Petank_Orange", "WM_Petank_Alpha", "SI_Mime*1", "GO_LusterAlpha", "Merchant_Reacher", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
     CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Eveque*1").empty());
-    CHECK(extra_for(r, "SM_Portier*1", false, true).empty() && extra_for(r, "SM_Portier*1", true, false).size() == 1);
-    CHECK(extra_for(r, "SM_Eveque*1", false, true) == V{"SM_Lancelier"} && extra_for(r, "SM_Eveque*1", true, false).empty() && normal(r, "GO_Goblu").empty());
-    CHECK((extra_for(r, "GO_Bourgeon*1", false, true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
-    for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, false, true).size() == 3 && extra_for(r, e, true, false).empty());
+    CHECK(extra_for(r, "SM_Portier*1", true).size() == 3 && extra_for(r, "SM_Portier*1", false).empty() && extra_for(r, "SM_Eveque*1", false).empty());
+    {   // before the jump is learned, and the joining PC hears it from the host
+        Rules early = r; early.jump = false;
+        CHECK(!from_host(text(early)).jump && from_host(text(r)).jump);
+        CHECK((normal(from_host(text(early)), "GO_Demineur*2") == V{"GO_Luster", "GO_Demineur"} && normal(r, "GO_Demineur*2") == V{"GO_Luster", "GO_Cruler"} && normal(early, "GO_Luster*2_Demineur*1") == V{"GO_Demineur"}));
+        for (const auto& [e, list] : kExtra) { const V x = normal(early, std::string(e).c_str()); CHECK(x.size() == normal(r, std::string(e).c_str()).size() && std::find(x.begin(), x.end(), "GO_Cruler") == x.end()); }
+    }
+    CHECK(extra_for(r, "SM_Eveque*1", true) == V{"SM_Lancelier"} && normal(r, "GO_Goblu").empty());
+    CHECK((extra_for(r, "GO_Bourgeon*1", true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
+    for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, true).size() == 3);
     {
         size_t helpers = 0;
-        for (const char* e : {"Merchant_GoblusLair", "Merchant_GestralVillage1", "Merchant_GestralVillage2", "Merchant_SeaCliff", "Merchant_YellowForest"}) { const V x = extra_for(r, e, false, true); CHECK(!x.empty() && x.size() <= 2 && extra_for(r, e, true, false).empty()); helpers += x.size(); }
+        for (const char* e : {"Merchant_GoblusLair", "Merchant_GestralVillage1", "Merchant_GestralVillage2", "Merchant_SeaCliff", "Merchant_YellowForest"}) { const V x = extra_for(r, e, true); CHECK(!x.empty() && x.size() <= 2); helpers += x.size(); }
         CHECK(helpers == 7);
         CHECK(r.duo && sent.duo && !from_host(text(parse("duo off", defaults()))).duo && !from_host("boss 1 1 1").duo);
         using namespace e33::duel;
         const std::vector<Member> four{{"Frey", 0}, {"Lune", 1}, {"Maelle", 0}, {"Sciel", 1}};
         CHECK(is_merchant("Merchant_SeaCliff") && !is_merchant("SM_Portier*1") && !is_merchant("QUEST_Merchant_"));
-        for (const char* e : {"QUEST_BertrandBigHands*1", "QUEST_DominiqueGiantFeet*1", "QUEST_MatthieuTheColossus*1", "QUEST_JulienTinyHead*1"}) CHECK(is_arena(e) && is_duel(e) && !is_merchant(e) && extra_for(r, e, false, true).size() == 1);
-        CHECK(is_duel("GV_Sciel*1") && extra_for(r, "GV_Sciel*1", false, true).empty() && is_duel("Merchant_SeaCliff") && !is_arena("Merchant_SeaCliff"));
+        for (const char* e : {"QUEST_BertrandBigHands*1", "QUEST_DominiqueGiantFeet*1", "QUEST_MatthieuTheColossus*1", "QUEST_JulienTinyHead*1"}) CHECK(is_arena(e) && is_duel(e) && !is_merchant(e) && extra_for(r, e, true).size() == 1);
+        CHECK(is_duel("GV_Sciel*1") && extra_for(r, "GV_Sciel*1", true).empty() && is_duel("Merchant_SeaCliff") && !is_arena("Merchant_SeaCliff"));
         for (const char* e : {"GV_Golgra", "QUEST_DominiqueGiantFeet_ScielTuto*1", "SC_MirrorRenoir_GustaveEnd", "L_MaelleTutorial*1", ""}) CHECK(!is_duel(e));
         for (const std::vector<std::string>& h : {std::vector<std::string>{"Frey"}, {"Sciel"}, {"Monoco", "Lune"}}) CHECK(pick_heroes(pick_code(h)) == h && pick_code(h) <= 255);
         CHECK(pick_code({}) == 0 && pick_code({"X"}) == 0 && pick_code({"Frey", "Lune", "Maelle"}) == 0 && pick_heroes(0).empty() && pick_heroes(7).empty() && pick_heroes(0x10).empty() && pick_heroes(255).empty());
@@ -93,10 +104,10 @@ static void test_balance()
     }
     CHECK(normal(r, "RE_OrphelinAlpha") == V{"SC_Hexga"});
     std::vector<std::string> mimes;
-    for (const char* e : {"SM_Mime*1", "GO_Mime*1", "AS_Mime*1", "EN_Mime*1", "YF_Mime*1"}) { const V x = extra_for(r, e, false, true); CHECK(x.size() == 1 && std::find(mimes.begin(), mimes.end(), x[0]) == mimes.end()); mimes.push_back(x[0]); }
+    for (const char* e : {"SM_Mime*1", "GO_Mime*1", "AS_Mime*1", "EN_Mime*1", "YF_Mime*1"}) { const V x = extra_for(r, e, true); CHECK(x.size() == 1 && std::find(mimes.begin(), mimes.end(), x[0]) == mimes.end()); mimes.push_back(x[0]); }
     CHECK((normal(sent, "SC_LampMaster") == V{"SC_Hexga", "SC_CultistHeavy", "SC_CultistFlying"}));
     const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra SC_LampMaster = SC_Hexga, SC_Rocher\nextra SM_Eveque*1 = none", defaults(), &bad)));
-    CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "SM_Eveque*1").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester"}));
+    CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "SM_Eveque*1").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester", "SM_Lancelier"}));
     CHECK((*find(own, "normal", "X", true) == Change{5, 10, 5}) && (*find(own, "boss", "X", true) == Change{15, 10, 10}) && (*find(own, "boss", "X") == Change{25, 15, 15}) && !find(own, "", "X", true) && (*find(own, "normal", "X") == Change{15, 10, 10}));
     CHECK(r.skills && sent.skills && !from_host("boss 1 1 1").skills && !from_host(text(parse("skills off", defaults()))).skills);
     {   // plates and armor
@@ -105,27 +116,39 @@ static void test_balance()
         auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
         CHECK(r.armor_on && sent.armor_on && sent.plates == r.plates && sent.armor_numbers == r.armor_numbers && !from_host("boss 1 1 1").armor_on && !from_host(text(parse("armor off", defaults()))).armor_on);
         bad.clear();
-        const Rules o = from_host(text(parse("plates SM_Boss_Eveque = 5\nplates boss 2\nplate = 8, 25, 4\npicto_armor = 80, 1, 50\nplates X 11\nplates X\nplate 1 2\nplate a b c", defaults(), &bad)));
-        CHECK(bad.size() == 4 && plates_for(o.plates, "SM_Boss_Eveque", true) == 5 && plates_for(o.plates, "GO_Goblu", true) == 2 && plates_for(o.plates, "SM_Lancelier", false) == 0 && o.by_name == defaults().by_name);
-        CHECK((o.armor_numbers == Numbers{8, 25, 4, 80, 1, 50}) && plates_for(r.plates, "SM_Boss_Eveque", true) == 3 && plates_for(r.plates, "GO_Goblu", true) == 0);
+        const Rules o = from_host(text(parse("plates SM_Boss_Eveque = 5\nplates boss 2\nplate = 8, 25, 4\npicto_armor = 30, 20, 9, 50\npicto HealingMark heavy\npicto Dodger = 40\npicto Dodger some\nplates X 11\nplates X\nplate 1 2\nplate a b c", defaults(), &bad)));
+        CHECK(bad.size() == 5 && plates_for(o.plates, "SM_Boss_Eveque", true) == 5 && plates_for(o.plates, "MM_Gargant", true) == 2 && plates_for(o.plates, "SM_Lancelier", false) == 0 && o.by_name == defaults().by_name);
+        CHECK((o.armor_numbers == Numbers{8, 25, 4, 30, 20, 9, 50}) && plates_for(r.plates, "SM_Boss_Eveque", true) == 3 && plates_for(r.plates, "GO_Bourgeon", true) == 3);
         CHECK(plates_for(r.plates, "SM_Portier", false) == 2 && plates_for(sent.plates, "SM_Portier", false) == 2 && plates_for(r.plates, "SM_First_Portier", false) == 0 && plates_for(r.plates, "SM_Lancelier_Alpha", true) == 3 && plates_for(r.plates, "SM_Abbest_Alpha", true) == 3);
+        for (const auto& [e, n2] : std::map<std::string, int>{{"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4}}) CHECK(plates_for(sent.plates, e, true) == n2);
+        for (const auto& [e, n2] : std::map<std::string, int>{{"GO_Bruler", 1}, {"GO_Cruler", 2}, {"AS_PotatoBag_Tank", 2}, {"SC_CultistDualSword", 1}, {"SC_CultistHeavy", 3}, {"SC_CultistMage", 2}, {"YF_Chevaliere_B", 1}, {"YF_Chevaliere_C", 3}, {"YF_Jar", 2}, {"YF_Jar_AlternativeB", 2}, {"YF_Glaise", 3},
+                                                              {"GV_Sciel_Arena", 1}, {"QUEST_BertrandBigHands", 1}, {"QUEST_DominiqueGiantFeet", 1}, {"QUEST_MatthieuTheColossus", 1}, {"QUEST_JulienTinyHead", 1}, {"GO_Luster_Alpha", 3}, {"GO_Goblu_ALPHA", 3}, {"SC_Hexga_Alpha", 3}, {"YF_GaultB_Alpha", 3}, {"GO_Bruler_ALPHA", 4}, {"FB_Troubadour_Alpha", 3}, {"MM_Pelerin_ALPHA", 3}, {"FB_Benisseur_Alpha", 3}, {"RE_OrphelinNail_Alpha", 1}, {"SC_Hexga", 2}, {"YF_Glaise_Boss", 4},
+                                                              {"Merchant_GoblusLair", 1}, {"Merchant_GestralVillage1", 1}, {"Merchant_GestralVillage2", 1}, {"Merchant_SeaCliff", 2}, {"Merchant_YellowForest", 2}}) CHECK(plates_for(sent.plates, e, false) == n2);
+        for (const char* e : {"Merchant_GestralVillage3", "Merchant_GestralVillage3_Minions", "Merchant_Lumiere", "AS_PotatoBag_Mage_ALPHA", "YF_Chevaliere_A_Alpha", "GO_Luster_Alpha_CleasTower", "Petank_Blue", "GO_Luster", "GO_Demineur", "AS_PotatoBag_Ranger", "YF_Chevaliere_A", "YF_GaultA", "YF_Potier_AlternativeC", "GO_Cruler_JumpTutorial"}) CHECK(plates_for(r.plates, e, true) == 0);
+        for (const char* e : {"L_MaelleTutorial", "L_MaelleTutorial_NoTutorial", "L_MaelleTutorial_Civilian", "L_MaelleTutorial_NoTutorial_Civilian", "GV_GestralScielTuto", "SC_MirrorRenoir_GustaveEnd"}) CHECK(plates_for(r.plates, e, true) == 0);
+        CHECK(plates_for(r.plates, "SM_Boss_Eveque_ShieldTutorial", true) == 3 && plates_for(r.plates, "SM_Boss_EvequeLuneScript", true) == 3 && plates_for(r.plates, "SM_Portier_AlternativC", false) == 2);   // the same enemies under the story's names
+        CHECK(plates_for(o.plates, "SM_Boss_Eveque_ShieldTutorial", true) == 5 && plates_for(r.plates, "SM_Lancelier_AlternatifA", false) == 0 && plates_for(r.plates, "SM_First_Portier_NoTuto", false) == 2 && plates_for(r.plates, "SM_Boss_Eveque_Ice_ALPHA", true) == 3);
         CHECK(plates_for(r.plates, "SM_Lancelier", false) == 0 && plates_for(r.plates, "SM_Abbest", false) == 0 && plates_for(r.plates, "SM_Volester", false) == 0 && plates_for(r.plates, "SM_Mime", false) == 0 && attack_limit(n, 2, 696) == 127);
         CHECK(near(plates_let_through(n, 0), 1) && near(plates_let_through(n, 3), 0.715) && near(plates_let_through(n, 10), 0.05) && near(plates_let_through(n, 99), 0.05));
         CHECK(attack_limit(n, 0, 6357) == -1 && attack_limit(n, 1, 1000) == 200 && attack_limit(n, 10, 1000) == 50 && attack_limit(n, 3, 6357) == 1059);
-        CHECK(picto_armor(n, 0) == 0 && picto_armor(n, 6) == 5 && picto_armor(n, 2361) == 1183);
-        CHECK(near(armor_lets_through(n, 16, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 16, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
+        const Pictos none;
+        CHECK(picto_armor(n, none, "CleansingTint", 1, 6) == 15 && picto_armor(n, none, "cleansingtint", 7, 0) == 142 && picto_armor(n, none, "RewardingMark", 3, 9) == 20 && picto_armor(n, none, "Dodger", 5, 0) == 22);
+        CHECK(picto_armor(n, none, "HealingMark", 1, 12) == 12 && picto_armor(n, none, "ManOfParry", 7, 30) == 0 && picto_armor(n, none, "SomethingLater", 99, 0) == picto_armor(n, none, "Dodger", 33, 0));
+        CHECK(o.pictos.size() == 2 && picto_armor(n, o.pictos, "HealingMark", 1, 12) == 15 && picto_armor(n, o.pictos, "dodger", 9, 0) == 40 && std::size(kPictos) == 51);
+        CHECK(picto_named("SOS Shell") == "SosShell" && picto_named("Aegis Revival").empty());
+        CHECK(near(armor_lets_through(n, 10, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 10, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
         CHECK(near(without_defense(110, 7) * 110 / 124, 1) && without_defense(0, 7) == 1 && without_defense(110, 0) == 1);
         CHECK(sent.breakers == r.breakers && sent.piercing == r.piercing && r.piercing.count("Percee") && text(r).size() < 3000 && from_host("boss 1 1 1").breakers.empty());
         CHECK(r.breakers.size() == 1 && (breaks(r.breakers, "UnleashCharge") == Breaks{0, 1}) && breaks(r.breakers, "Immolation") == Breaks{} && breaks(r.breakers, "counter:Maelle") == Breaks{});
         const Rules z = from_host(text(parse("breakers off\nbreak_plates = 2", defaults(), &bad)));
-        CHECK(bad.size() == 4 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
+        CHECK(bad.size() == 5 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
         const Rules v = from_host(text(parse("plates SM_Boss_Eveque = 0\r\nhero_armor off\r\nbroken = 0, 25\r\n", defaults(), &bad)));   // the three switches
-        CHECK(bad.size() == 4 && v.armor_on && plates_for(v.plates, "SM_Boss_Eveque", true) == 0 && !v.hero_armor && v.armor_numbers.broken_bonus == 0 && sent.hero_armor && r.hero_armor);
-        CHECK(!from_host(text(parse("# armor on\r\narmor off\r\n", defaults(), &bad))).armor_on && bad.size() == 4);
+        CHECK(bad.size() == 5 && v.armor_on && plates_for(v.plates, "SM_Boss_Eveque", true) == 0 && !v.hero_armor && v.armor_numbers.broken_bonus == 0 && sent.hero_armor && r.hero_armor);
+        CHECK(!from_host(text(parse("# armor on\r\narmor off\r\n", defaults(), &bad))).armor_on && bad.size() == 5);
         const Numbers w = from_host(text(parse("broken = 50, 0", defaults(), &bad))).armor_numbers;
-        CHECK(bad.size() == 4 && w.broken_bonus == 50 && broken_attack_limit(w, 3, 1000) == -1 && broken_attack_limit(n, 3, 1000) == 250 && broken_attack_limit(n, 0, 1000) == -1);
+        CHECK(bad.size() == 5 && w.broken_bonus == 50 && broken_attack_limit(w, 3, 1000) == -1 && broken_attack_limit(n, 3, 1000) == 250 && broken_attack_limit(n, 0, 1000) == -1);
         const Rules q = from_host(text(parse("breaker immolation = 0, 1\nbreaker Spark = 1, 1\nbreaker UnleashCharge = 0, 0\npierce Percee off\npierce Spark on", defaults(), &bad)));
-        CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 1 && breaks(q.breakers, "UnleashCharge") == Breaks{} && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
+        CHECK(bad.size() == 5 && breaks(q.breakers, "Immolation").more == 1 && breaks(q.breakers, "UnleashCharge") == Breaks{} && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
     }
     {   // Sciel in Twilight: half of the plates, and bleed
         using namespace e33::bleed;
@@ -225,6 +248,32 @@ static void test_balance()
         using e33::hero_skills::second_stain;
         CHECK(second_stain({2, 4}, {2}) == 4 && second_stain({2, 7}, {2}) == 7 && second_stain({7}, {7}) == 0 && second_stain({7, 7}, {7}) == 7 && second_stain({2, 5}, {2}) == 0 && second_stain({2, 7, 4}, {2}) == 4);
     }
+    {   // Wards (sync/ward.cpp): no frost and no shock until elemental hits have broken them
+        using namespace e33::ward;
+        const Numbers n;
+        bad.clear();
+        const Rules o = from_host(text(parse("ward = 50, 2\nwards GO_Goblu = 4\nward 1\nwards maybe\nwards GO_Goblu 11", defaults(), &bad)));
+        CHECK(defaults().wards_on && o.wards_on && bad.size() == 3 && (o.ward_numbers == Numbers{50, 2}) && o.wards.at("GO_Goblu") == 4 && o.wards.at("SC_LampMaster") == 3);
+        CHECK(!from_host(text(parse("wards off", defaults()))).wards_on && !from_host("boss 1 1 1").wards_on);
+        auto count = [](const char* who) { return e33::armor::plates_for(default_wards(), who, true); };
+        CHECK(count("SM_Boss_Eveque") == 1 && count("SM_Boss_Eveque_ShieldTutorial") == 1 && count("GO_Goblu") == 2 && count("AS_PotatoBag_Boss") == 2 && count("EN_Francois") == 1 && count("SM_Portier") == 0);
+        CHECK(count("GO_Luster_Alpha") == 2 && count("GO_Goblu_ALPHA") == 2 && count("GO_Bruler_ALPHA") == 1 && count("SM_Lancelier_Alpha") == 1 && count("SC_Hexga") == 2 && count("GO_Curator_JumpTutorial") == 1);
+        CHECK(count("Merchant_GoblusLair") == 1 && count("Merchant_YellowForest") == 1 && count("Merchant_GestralVillage3_Minions") == 0 && count("YF_Chevaliere_A_Alpha") == 0 && text(defaults()).size() < 3000 && count("SM_Lancelier") == 0);
+        for (const char* who : {"QUEST_BertrandBigHands", "QUEST_DominiqueGiantFeet", "QUEST_MatthieuTheColossus", "QUEST_JulienTinyHead", "GV_Sciel_Arena"}) CHECK(count(who) == 0);   // the arena: one plate, no Ward
+        using e33::armor::shown_name;
+        CHECK(shown_name("SM_Boss_Eveque_ShieldTutorial") == "Eveque" && shown_name("SM_Portier_AlternativA") == "Portier" && shown_name("AS_PotatoBag_Boss") == "PotatoBag Boss" && shown_name("Esquie") == "Esquie");
+        for (const char* who : {"GO_Luster", "AS_PotatoBag_Mage", "AS_PotatoBag_Ranger", "SC_Rocher", "SC_CultistHeavy", "YF_Glaise", "YF_Gault_AlternativB", "YF_Potier_AlternativeC"}) CHECK(count(who) == 1);
+        for (const char* who : {"GO_Demineur", "GO_Bruler", "GO_Cruler", "AS_PotatoBag_Tank", "SM_Volester", "SM_Abbest", "GO_Mime"}) CHECK(count(who) == 0);
+        CHECK(strength(n, 3) == 81 && strength(n, 8) == 273 && strength(n, 12) == 507 && strength(n, 16) == 845 && strength(n, 0) == 0 && strength(n, 19) > 1140 && strength(n, 19) < 1215);
+        State s{3, 3, 0};
+        CHECK(wear(s, 100, 60) == 0 && s.left == 3 && s.worn == 60 && look(s, 100) == 2);
+        CHECK(wear(s, 100, 60) == 1 && s.left == 2 && s.worn == 20 && look(s, 100) == 1);   // the rest goes on to the next one
+        CHECK(wear(s, 100, 0) == 0 && wear(s, 0, 50) == 0 && wear(s, 100, 500) == 2 && s.left == 0 && s.worn == 0 && wear(s, 100, 500) == 0 && look(s, 100) == 0);
+        CHECK(give_back(n, s) && s.left == 1 && s.worn == 0);
+        s = {1, 1, 40};
+        CHECK(!give_back(n, s) && s.left == 1 && s.worn == 40 && !give_back(Numbers{35, 0}, s = {2, 0, 0}) && look({1, 1, 90}, 100) == 3);
+        CHECK(!wears(0) && !wears(1) && wears(2) && wears(7));
+    }
     {   // what an enemy of Spring Meadows gains when its attack lands (sync/landed.cpp)
         using namespace e33::landed;
         const Numbers n;
@@ -254,7 +303,7 @@ static void test_balance()
     CHECK(goblu_skill({"HitEventBigHit", "SEQ_Goblu_BigHit_DirectorBP"}) == Skill::Slam && goblu_skill({"HitEventParryableDrain", "SEQ_Goblu_2hitCombox2_DirectorBP"}) == Skill::Punches);
     CHECK(goblu_skill({"PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "HighJumpAttackEvent"}) == Skill::Slam && goblu_skill({"ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "FlowerExplodes"}) == Skill::Unknown && goblu_skill({}) == Skill::Unknown);
     using e33::skills::petank_helper_effect;
-    CHECK(extra_for(r, "Petank_Blue", false, true) == V{"SM_Volester"} && extra_for(r, "Petank_Yellow", false, true) == V{"GO_Demineur"} && extra_for(r, "Petank_Blue", true, false).empty());
+    CHECK(extra_for(r, "Petank_Blue", true) == V{"SM_Volester"} && extra_for(r, "Petank_Yellow", true) == V{"GO_Demineur"});
     CHECK(petank_helper_effect("Petank_Blue", "BP_EnemyBattle_Volester_C", true) == "Slow" && petank_helper_effect("Petank_Yellow", "BP_EnemyBattle_Demineur_C", false) == "Powerless");
     CHECK(petank_helper_effect("Petank_Orange", "BP_EnemyBattle_Luster_C", false) == "Slow" && petank_helper_effect("Petank_Orange", "BP_EnemyBattle_Luster_C", true) == "Powerless");
     CHECK(petank_helper_effect("Petank_Blue", "BP_EnemyBattle_Petank_Blue_C", false).empty() && petank_helper_effect("WM_Petank_Alpha", "X", false).empty() && petank_helper_effect("SM_Portier*1", "X", false).empty());
@@ -390,7 +439,11 @@ static void test_hero_texts()
     const std::string over = of("DA_Skill_Gustave_UnleashCharge", false, {}), slow = of("DA_Skill_Gustave_UnleashCharge", false, {true, true, 50, 25, 3, 1, 0});
     CHECK(over.find("-1 plate, Shock lasts 3 turns") != std::string::npos && slow.find("plate") == std::string::npos && slow.find(": Shock lasts 3 turns") != std::string::npos);
     CHECK(of("DA_Skill_Sciel_BadOmen", false, {}).find("2 hits.\n") != std::string::npos && of("DA_Skill_Sciel_BadOmen", true, {}).empty());
-    CHECK(of("DA_Skill_Lune_Revitalization", false, {}).empty() && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
+    for (const Text& t : kTexts)   // nobody can use a Mark of their own
+        if (const std::string en = of(t.asset, false, {}); en.find("Mark") != std::string::npos) CHECK(en.find("Marked") == std::string::npos && en.find("ally") != std::string::npos);
+    for (const Text& t : kTexts)   // every skill of Lune's that spends Stains says that 1 AP comes back
+        if (t.asset.find("_Lune_") != std::string_view::npos && of(t.asset, false, {}).find("Consumes</>") != std::string::npos) CHECK(of(t.asset, false, {}).find("(+1 ") != std::string::npos && of(t.asset, true, {}).find("(+1 ") != std::string::npos);
+    CHECK(of("DA_Skill_Lune_TreeOfLife", false, {}).empty() && of("DA_Skill_Lune_Revitalization", false, {}).find("(+1 ") != std::string::npos && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
 }
 
 static void test_hero_skills()
@@ -416,6 +469,7 @@ static void test_hero_skills()
     CHECK(stain_effect(kRebirth, {Lightning, Lightning, Lightning}) && stain_effect(kRebirth, {Lightning, Light, Light}) && !stain_effect(kRebirth, {Lightning, Lightning}) && !stain_effect(kRebirth, {Lightning, Lightning, Fire}));
     CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
     CHECK(!stain_effect("Other", {Light, Ice, Earth}));
+    CHECK(pays_back(kImmolation, spent({7, 3, 0, 0}, {7, 0, 0})) && pays_back("Other", {Dark}) && !pays_back(kImmolation, {}) && !pays_back(kImmolation, {0}) && !pays_back("", {Fire}));
     CHECK(stain_effect(kThunderfall, {Fire}) && stain_effect(kThunderfall, {Light}) && !stain_effect(kThunderfall, {Lightning}) && !stain_effect(kThunderfall, {}) && stain_effect(kElectrify, {Fire}) && !stain_effect(kElectrify, {Ice}));
     CHECK(stain_effect(kEarthRising, {Lightning}) && stain_effect(kEarthRising, {Light}) && !stain_effect(kEarthRising, {Earth}) && !stain_effect(kEarthRising, {}));
     CHECK(stain_effect(kHealingLight, {Earth, Earth}) && stain_effect(kHealingLight, {Earth, Light}) && stain_effect(kHealingLight, {Light, Light}));
@@ -507,8 +561,10 @@ void test_pictos()
 void test_plates_card()
 {
     const e33::armor::Numbers n;   // hits of the first test: a heavy one, a light one
-    CHECK(e33::armor::physical_hit(n, 12, 181.5, 121, 25) == 1 && e33::armor::physical_hit(n, 0, 50, 100, 10) == 1);
-    CHECK(e33::armor::physical_hit(n, 12, 60.5, 121, 25) < 0.95 && e33::armor::physical_hit(n, 12, 60.5, 121, 25) > 0.94);
+    for (double defense : {0.0, 25.0, 300.0})   // the same physical hit does the same damage whatever the Defense: the game's share times ours is armor alone
+        CHECK(std::abs(e33::armor::physical_hit(n, 40, 121, 121, defense) * 121 / (121 + 2 * defense) - e33::armor::armor_lets_through(n, 40, 121)) < 1e-9);
+    CHECK(e33::armor::physical_hit(n, 0, 50, 100, 10) == 1.2);
+    CHECK(e33::armor::physical_hit(n, 37, 121, 121, 25) < 0.64 && e33::armor::physical_hit(n, 37, 121, 121, 25) > 0.63);
     using e33::plates_card::new_playthrough;
     CHECK(!new_playthrough(0, 1) && !new_playthrough(5, 5) && !new_playthrough(5, 6) && new_playthrough(5, 1) && !new_playthrough(5, 0));
 }

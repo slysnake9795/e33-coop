@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -206,6 +207,8 @@ struct Battle {
     std::map<int, uint16_t> hit_seq;                       // emplacement -> n° de coup reçu dans le tour
     std::map<UObject*, LocalHit> local_hits;               // composant de stats -> coup en cours (héros d'ici)
     ULONGLONG wait_parry_at = 0;                           // appui de parade vu pendant une attente figée (GetTickCount64), D32
+    ULONGLONG wait_jump_at = 0;                            // the same for a jump
+    std::map<int, double> imposed_at;                      // spot of another player's hero -> when a defense was last put on it here
     std::map<UObject*, int> imposed_check;                 // composant de stats -> défense imposée (vérification du verdict)
     // Parade en duo : défense retenue ici pour chaque coup reçu par un héros pendant le tour (résultat du propriétaire)
     bool duo_parry = false;                                // réglage de l'hôte pour ce combat (BattleStart)
@@ -311,6 +314,7 @@ struct State {
         double next = 0;
         std::vector<std::string> party;                    // host: the team and the players of the last look
         std::vector<uint8_t> players;
+        std::string chosen;                                // host: the hero last given to a player in the menu of F5
         std::vector<std::string> host_party;               // second player: the host's team, in its order (empty: not told yet)
         double other_since = -1;
         int tries = 0;
@@ -466,7 +470,9 @@ std::string player_name(uint8_t id);
 uint8_t character_owner(const std::string& name);
 // Merchant fights for two (duel.cpp).
 void duel_prepare(HookCtx& ctx, UFunction* f);                       // before StartBattleNEW: adds the second hero
-void duel_notice();                                                 // host, right after it: tells the others about a duel that starts from a dialogue
+bool scene_notice(const proto::BattleStart& n);                      // the notice of a fight that a scene or the story starts on both PCs by itself
+void late_notice(const proto::BattleStart& n);                       // second player: this PC was in that fight before the notice came
+void duel_notice(HookCtx& ctx, UFunction* f);                                                 // host, right after it: tells the others about a duel that starts from a dialogue
 void on_battle_request(uint8_t player, const proto::BattleStart& rq);   // host: a fight that the leading player asks for
 bool duel_request(uint8_t player, const proto::BattleStart& rq);      // host: false if it isn't about a duel
 void duel_choice(uint8_t player, const std::string& hero);
@@ -507,6 +513,7 @@ void pump_network();
 void advance_clock(double dt);
 void bump_max(const char* name, int v);
 bool parry_key_down();
+bool jump_key_down();
 bool handle_battle_common(Peer& p, proto::Message& m);
 uint8_t free_player_id();
 void send_roster();
@@ -549,6 +556,7 @@ void offturn_draw(HookCtx& ctx, UFunction* f, RandomKind kind, const std::string
 std::vector<std::wstring> party_wide(const std::vector<std::string>& v);
 uint8_t default_owner(int spot, const std::string& name);
 uint8_t fight_owner(int spot, const std::string& name, const std::map<int, uint8_t>& others);   // host: whose a hero of the fight that begins, or who joins it, is
+void share_fight_heroes(const std::vector<std::pair<int, std::string>>& order, std::map<int, uint8_t>& owners);   // host, at a fight's start: nobody without a hero while another has two
 void set_fight_owners(const proto::Owners& ow);          // now, or from its turn on
 void begin_turn_common(UObject* actor);
 void align_begin(uint32_t turn, const char* how);
@@ -564,6 +572,7 @@ proto::StateSync shift_host_state(const proto::StateSync& host, const proto::Sta
 UObject* blocked_context(size_t i);
 std::optional<int> context_priority(UObject* imc);
 void enforce_input_block();
+void wheel_keys_tick();
 void restore_turn_contexts();
 std::vector<uint8_t> align_missing(uint32_t turn);
 void align_tick();
@@ -604,6 +613,7 @@ bool wait_for(const char* site, Cond cond, double timeout_s)
     // Attente d'un résultat de défense : appui de parade d'ici relevé (front montant, voir parry_key_down).
     const bool watch_parry = std::strcmp(site, "defense") == 0;
     bool parry_was_down = watch_parry && parry_key_down();
+    bool jump_was_down = watch_parry && jump_key_down();
     ULONGLONG next_poll = 0;
     while (!cond()) {
         if (watch_parry && GetTickCount64() >= next_poll) {
@@ -611,6 +621,9 @@ bool wait_for(const char* site, Cond cond, double timeout_s)
             const bool down = parry_key_down();
             if (down && !parry_was_down) { s.battle.wait_parry_at = GetTickCount64(); bump("parry_presses_during_wait"); }
             parry_was_down = down;
+            const bool jump = jump_key_down();
+            if (jump && !jump_was_down) { s.battle.wait_jump_at = GetTickCount64(); bump("jump_presses_during_wait"); }
+            jump_was_down = jump;
         }
         const double elapsed = (GetTickCount64() - start) / 1000.0;
         if (elapsed > timeout_s || s.ended) { ok = false; break; }

@@ -1,8 +1,8 @@
 // The game computes the stats of every enemy in one place when it puts it in the arena (ComputeCharacterStats, from a table per kind of
 // enemy, difficulty and level). The result is changed there, before the enemy gets it: max HP, HP, speed and attack all follow.
 // XP and money are separate results of the same function and stay as they are.
-// The extra enemy (common/lineups.hpp) is put in the arena right after the last regular one, by the game's own function, while the game
-// is still placing enemies: it then goes through all the later steps with the others (sorting, places on the line, first turn). Two things only bosses need: in their fights the
+// Extra enemies (common/lineups.hpp) are put in the arena right after the last regular one, by the game's own function, while the game
+// is still placing enemies: they then go through all the later steps with the others (sorting, places on the line, first turn). Two things only bosses need: in their fights the
 // game doesn't line the enemies up, so the extra one is moved next to a boss that is too big for the arena's places; and an enemy that a
 // boss calls in later always asks for the same place, so it gets a free one when the extra enemy stands there.
 #include "balance.hpp"
@@ -69,7 +69,7 @@ void choose_extra(UObject* bm)
     int engage = 0;
     if (!g_now.on || !game::battle_params(encounter, id, engage)) return;
     const size_t regular = regular_spots(bm).size();
-    if (regular > 0 && regular < static_cast<size_t>(kSpots)) g_extra = extra_for(g_now, encounter, g_four, coop::role() != coop::Role::Solo);
+    if (regular > 0 && regular < static_cast<size_t>(kSpots)) g_extra = extra_for(g_now, encounter, coop::role() != coop::Role::Solo);
     if (g_extra.size() > kSpots - regular) g_extra.resize(kSpots - regular);
     g_mixed = !g_extra.empty();
     g_left = regular;
@@ -180,7 +180,7 @@ constexpr const char* kTemplate =
     "# normal = 15, 10, 10\r\n"
     "# One enemy only, by its name in the game's files:\r\n"
     "# MM_MirrorRenoir = 30, 15, 15\r\n"
-    "# Normal fights get one more enemy, some bosses get helpers. These are the numbers for those fights, normal enemies and bosses:\r\n"
+    "# Normal fights are filled up to four enemies, some bosses get helpers, with any number of heroes. These are the numbers for those fights with four heroes, normal enemies and bosses:\r\n"
     "# mixed = 5, 10, 5\r\n"
     "# mixed_boss = 15, 10, 10\r\n"
     "# No extra enemy, or other ones (three at most), in one fight:\r\n"
@@ -196,7 +196,7 @@ constexpr const char* kTemplate =
     "# landed off\r\n"
     "# Merchant and arena fights with one hero, as in the game:\r\n"
     "# duo off\r\n"
-    "# Plates of an enemy at the start of a fight, 0 to 10 (also: plates boss, plates normal):\r\n"
+    "# Plates of an enemy at the start of a fight, 0 to 10 (also: plates boss, plates normal, plates chromatic, plates merchant):\r\n"
     "# plates SM_Boss_Eveque = 3\r\n"
     "# plates SM_Portier = 2\r\n"
     "# Percent of a hit that each plate blocks, and percent of an enemy's health that one attack can take at most, with one plate and with ten:\r\n"
@@ -215,8 +215,10 @@ constexpr const char* kTemplate =
     "# breakers off\r\n"
     "# Skills that go past plates and limit when they cash in what they build up (Percee: its parries), on or off:\r\n"
     "# pierce Percee on\r\n"
-    "# Armor of a picto in percent of its Defense, armor on top, and how hard it is for armor to stop a big hit:\r\n"
-    "# picto_armor = 50, 2, 40\r\n"
+    "# Armor of a heavy, a medium and a light picto, in percent of an ordinary enemy's attack where pictos of its level lie, and how hard it is for armor to stop a big hit:\r\n"
+    "# picto_armor = 18, 10, 5, 25\r\n"
+    "# One picto, by its name inside the game: heavy, medium, light, none, or a number of armor:\r\n"
+    "# picto HealingMark = heavy\r\n"
     "# Heroes without armor, Defense against every hit as in the game (plates stay):\r\n"
     "# hero_armor off\r\n"
     "# No plates, no armor and nothing extra on a broken enemy, all as in the game:\r\n"
@@ -248,6 +250,11 @@ constexpr const char* kTemplate =
     "# overload = 3, 13, 30, 3, 25\r\n"
     "# No shock, lightning as in the game:\r\n"
     "# shock off\r\n"
+    "# Wards of an enemy at the start of a fight, 0 to 10 (also: wards boss, wards normal, wards chromatic, wards merchant). While one is up, no frost and no shock:\r\n"
+    "# wards SM_Boss_Eveque = 1\r\n"
+    "# Elemental damage that each Ward takes, in percent of an ordinary enemy's health at that level, and Wards that a boss gets back after a freeze or Overloaded:\r\n"
+    "# ward = 35, 1\r\n"
+    "# wards off\r\n"
     "# No change at all:\r\n"
     "# off\r\n";
 
@@ -280,7 +287,16 @@ void load()
 
 } // namespace
 
-const std::string& mine() { return g_text; }
+// The host's answer goes to the others with the rules, so that the same enemies join everywhere.
+const std::string& mine()
+{
+    if (const bool jump = game::jump_learned(); jump != g_mine.jump) {
+        g_mine.jump = jump;
+        g_text = text(g_mine);
+        log().write("balance_jump", JsonObj().add("learned", jump));
+    }
+    return g_text;
+}
 bool duo_on() { return g_mine.on && g_mine.duo; }
 const Rules& now() { return g_now; }
 const Rules& planned() { return game::in_battle() ? g_now : g_mine; }
@@ -299,6 +315,7 @@ void init(HookBus& bus)
     bus.pre(fn(game::path::BattleMgr, L"SpawnEnemies"), [](HookCtx& ctx, UFunction*) {
         const size_t heroes = game::players().size();
         std::string from = "own";
+        mine();
         g_now = g_mine;
         if (coop::role() == coop::Role::Client) {
             std::string sent;

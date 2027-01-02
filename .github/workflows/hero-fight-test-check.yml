@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "tools/dev/hero-fight-test.ps1"
+      - "tools/dev/start-game.ps1"
       - "tools/dev/simulate-hero-fight-test.ps1"
       - ".github/workflows/hero-fight-test-check.yml"
 

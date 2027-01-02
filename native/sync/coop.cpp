@@ -194,6 +194,15 @@ std::string joined_names(const std::vector<std::string>& v)
     return out;
 }
 
+// One of that player's heroes changes hands: the last in "heroes", but not the one last given away in the menu of F5, as long as there is another.
+std::string hero_to_share(const std::vector<std::string>& heroes, const std::function<bool(const std::string&)>& theirs)
+{
+    for (const bool chosen_too : {false, true})
+        for (auto it = heroes.rbegin(); it != heroes.rend(); ++it)
+            if (theirs(*it) && (chosen_too || *it != s.heroes.chosen)) return *it;
+    return {};
+}
+
 // Host: a hero new to the team goes to the player with the fewest heroes in it (the first two teams of four: 1 and 3 the host's, 2 and 4 the other
 // one's, as before) and stays with that player from then on.
 void host_heroes_tick()
@@ -221,7 +230,7 @@ void host_heroes_tick()
         if (count(p) > 0) continue;
         const uint8_t rich = *std::max_element(players.begin(), players.end(), [&](uint8_t a, uint8_t b) { return count(a) < count(b); });
         if (count(rich) < 2) break;
-        for (auto it = party.rbegin(); it != party.rend(); ++it) if (character_owner(*it) == rich) { give(*it, p); break; }
+        give(hero_to_share(party, [&](const std::string& h) { return character_owner(h) == rich; }), p);
     }
     send_owner_map();
     toast_owners_if_changed();
@@ -281,13 +290,19 @@ void set_fight_owners(const proto::Owners& ow)
     log().write("coop_owners", JsonObj().raw("msg", proto::to_json(proto::Message{ow})), b.turn);
 }
 
-// A hero who isn't in the team yet (Lune, first met in a fight, from its start or later) goes to the player with the fewest heroes in it. heroes.txt can
-// name a player for that hero from an older game: that counts unless it leaves somebody without a hero.
-uint8_t fight_owner(int spot, const std::string& name, const std::map<int, uint8_t>& others)
+std::vector<uint8_t> players_in_game()
 {
     auto players = present_players();
     players.erase(std::remove_if(players.begin(), players.end(), [](uint8_t p) {
         return p != 0 && std::none_of(s.peers.begin(), s.peers.end(), [&](const Peer& x) { return x.player_id == p && in_game(x); }); }), players.end());
+    return players;
+}
+
+// A hero who isn't in the team yet (Lune, first met in a fight, from its start or later) goes to the player with the fewest heroes in it. heroes.txt can
+// name a player for that hero from an older game: that counts unless it leaves somebody without a hero.
+uint8_t fight_owner(int spot, const std::string& name, const std::map<int, uint8_t>& others)
+{
+    const auto players = players_in_game();
     if (name.empty() || name == "None" || players.size() < 2 || s.owner_overrides.empty() || !s.owner_overrides_arg.empty()) return default_owner(spot, name);
     auto count = [&](uint8_t p) { return std::count_if(others.begin(), others.end(), [&](const auto& o) { return o.second == p; }); };
     const uint8_t to = *std::min_element(players.begin(), players.end(), [&](uint8_t a, uint8_t b) { return count(a) < count(b); });
@@ -301,6 +316,31 @@ uint8_t fight_owner(int spot, const std::string& name, const std::map<int, uint8
     ui::toast("owner_changed", {shown_hero(name), player_name(to)});
     log().write("coop_hero_joined_fight", JsonObj().add("hero", name).add("spot", spot).add("player", static_cast<int>(to)), s.battle.turn);
     return to;
+}
+
+// Host, as a fight begins: nobody is without a hero while somebody else has two or more. heroes_tick does the same outside fights, but a story fight can
+// begin in the moment in which a hero joins the team (Lune, the first Portier). "order": the heroes of the fight, those of the team first, as in the team.
+void share_fight_heroes(const std::vector<std::pair<int, std::string>>& order, std::map<int, uint8_t>& owners)
+{
+    const auto players = players_in_game();
+    if (players.size() < 2 || !s.owner_overrides_arg.empty()) return;
+    std::vector<std::string> names;
+    std::map<std::string, int> spot_of;
+    for (auto& [spot, name] : order) if (!name.empty() && name != "None") { names.push_back(name); spot_of[name] = spot; }
+    auto count = [&](uint8_t p) { return std::count_if(spot_of.begin(), spot_of.end(), [&](const auto& h) { return owners[h.second] == p; }); };
+    bool changed = false;
+    for (uint8_t p : players) {
+        if (count(p) > 0) continue;
+        const uint8_t rich = *std::max_element(players.begin(), players.end(), [&](uint8_t a, uint8_t b) { return count(a) < count(b); });
+        if (count(rich) < 2) break;
+        const std::string hero = hero_to_share(names, [&](const std::string& h) { return owners[spot_of[h]] == rich; });
+        for (auto& n : names) s.owner_overrides.emplace(n, owners[spot_of[n]]);   // once one hero has a player by name, the others need one too
+        owners[spot_of[hero]] = s.owner_overrides[hero] = p;
+        changed = true;
+        ui::toast("owner_changed", {shown_hero(hero), player_name(p)});
+        log().write("coop_hero_shared", JsonObj().add("hero", hero).add("spot", spot_of[hero]).add("from", static_cast<int>(rich)).add("player", static_cast<int>(p)).add("chosen", s.heroes.chosen));
+    }
+    if (changed) send_owner_map();
 }
 
 // "hero" goes to the next (dir 1) or the previous player (-1).
@@ -317,6 +357,7 @@ bool give_hero(const std::string& hero, int dir)
     const auto pos = static_cast<int>(std::find(players.begin(), players.end(), fight ? next_owner_of(fighter) : character_owner(hero)) - players.begin());
     const uint8_t next = players[pos == n ? 0 : static_cast<size_t>((pos + (dir < 0 ? n - 1 : 1)) % n)];
     current[hero] = next;
+    s.heroes.chosen = hero;
     for (auto& [c, p] : current) s.owner_overrides[c] = p;   // the other heroes stay with their player
     if (s.owner_overrides_arg.empty()) save_heroes();
     send_owner_map();
@@ -481,8 +522,8 @@ void wire_link(net::Link& l)
 {
     const bool host = s.role == Role::Host;
     l.on_invalid = [](const std::string& why) { bump("invalid_messages"); log().write("net_invalid", JsonObj().add("why", why)); };
-    l.on_sent = [host](const proto::Message& m, bool) { s.recorder.write(host ? "h2c" : "c2h", m); log().write("net_send", JsonObj().raw("msg", proto::to_json(m))); };
-    l.on_delivered = [host](const proto::Message& m) { s.recorder.write(host ? "c2h" : "h2c", m); log().write("net_recv", JsonObj().raw("msg", proto::to_json(m))); };
+    l.on_sent = [host](const proto::Message& m, bool) { s.recorder.write(host ? "h2c" : "c2h", m); if (!std::holds_alternative<proto::EnemyStates>(m)) log().write("net_send", JsonObj().raw("msg", proto::to_json(m))); };
+    l.on_delivered = [host](const proto::Message& m) { s.recorder.write(host ? "c2h" : "h2c", m); if (!std::holds_alternative<proto::EnemyStates>(m)) log().write("net_recv", JsonObj().raw("msg", proto::to_json(m))); };
 }
 
 // Retire les pairs marqués (départ, silence, redémarrage, refus) : l'hôte reprend leurs héros.
@@ -601,12 +642,12 @@ void bump_max(const char* name, int v) { int& c = s.counters[name]; c = std::max
 // image, celui du héros d'ici. Un appui pendant l'attente n'est lu par le jeu qu'à l'image suivante : la parade du héros
 // d'ici était jugée ratée. On lit donc la touche de parade nous-mêmes pendant l'attente (E au clavier, RB à la manette),
 // et le coup du héros d'ici qui suit lance sa parade (même chemin que l'imposition d'un résultat).
-bool parry_key_down()
+static bool key_or_pad_down(int key, WORD button)
 {
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid != GetCurrentProcessId()) return false;
-    if (GetAsyncKeyState('E') & 0x8000) return true;
+    if (GetAsyncKeyState(key) & 0x8000) return true;
     struct Pad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };
     using GetState = DWORD(WINAPI*)(DWORD, Pad*);
     static GetState get = [] {
@@ -617,10 +658,14 @@ bool parry_key_down()
     if (!get) return false;
     for (DWORD i = 0; i < 4; ++i) {
         Pad p{};
-        if (get(i, &p) == 0 && (p.buttons & 0x0200)) return true;   // XINPUT_GAMEPAD_RIGHT_SHOULDER (RB)
+        if (get(i, &p) == 0 && (p.buttons & button)) return true;
     }
     return false;
 }
+
+bool parry_key_down() { return key_or_pad_down('E', 0x0200); }        // RB
+// Jump: the same happened to the second player against the Curator, three missed jumps were pressed in that moment (two PCs, 2027-01-01).
+bool jump_key_down() { return key_or_pad_down(VK_SPACE, 0x1000); }    // A
 
 // Messages de jeu communs (hôte et client) : stockés pour les points de synchro ; l'hôte relaie aux autres.
 bool handle_battle_common(Peer& p, proto::Message& m)
@@ -919,6 +964,7 @@ void handle(Peer& p, proto::Message& m)
             s.early_start = *bs;
             s.early_start_at = s.now;
             log().write("coop_battle_notice_received", JsonObj().add("enemy", bs->world_enemy).add("engage", static_cast<int>(bs->engage)));
+            late_notice(*bs);
             return;
         }
         s.pending_start = *bs;
@@ -1108,6 +1154,7 @@ void reassign_character(size_t index)
     if (!party.empty()) detail::give_hero(party[index % party.size()], 1);
 }
 bool give_hero(const std::string& hero, int dir) { return detail::give_hero(hero, dir); }
+void delay_heroes_check(double seconds) { detail::s.heroes.next = detail::s.now + seconds; }
 std::string hero_label(const std::string& hero) { return shown_hero(hero); }
 bool neutral() { return s.neutral && s.role == Role::Solo; }
 bool ready() { return s.neutral || s.role != Role::Solo; }

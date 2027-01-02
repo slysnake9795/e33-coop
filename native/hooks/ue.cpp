@@ -71,6 +71,8 @@ bool head_of(const void* o, Head& h)
     const auto at = reinterpret_cast<uintptr_t>(o);
     if (at < 0x10000 || at % 8 != 0 || !copy_head(o, h)) return false;
     const auto [from, to] = game_exe();
+    // A class lies in the heap. With an address inside the exe there it is something else that also begins with a function table, like the data of a text (crash in build 260).
+    if (h.cls >= from && h.cls < to) return false;
     return h.table >= from && h.table < to && h.cls > 0x10000 && h.cls % 8 == 0 && !(h.flags & kDestroyed);
 }
 
@@ -252,8 +254,15 @@ bool is_a(UObject* o, const wchar_t* class_short_name)
 
 UObject* get_object(UObject* o, const wchar_t* name)
 {
-    auto* v = value_ptr<UObject*>(o, name);
-    return v ? *v : nullptr;
+    FProperty* p = prop(o, name);
+    if (!p) return nullptr;
+    // The kind of the field decides, not what its content looks like: the data of a text, as in a plain text block's "Text", begins like an object (crashes in builds 260 and 266, D76).
+    if (CastField<FObjectProperty>(p) || CastField<FInterfaceProperty>(p)) return *static_cast<UObject**>(p->ContainerPtrToValuePtr<void>(o));
+    static std::mutex m;
+    static std::set<std::wstring> said;
+    std::lock_guard lock(m);
+    if (said.size() < 200 && said.insert(name).second) log().write("ue_no_object_field", JsonObj().add("field", to_utf8(name)).add("in", to_utf8(o->GetClassPrivate()->GetName())).add("size", static_cast<int64_t>(p->GetSize())));
+    return nullptr;
 }
 
 // An object begins with a function table inside the game's own exe and has its class at 0x10 (UE 5.4), which is an object as well. A reference that isn't

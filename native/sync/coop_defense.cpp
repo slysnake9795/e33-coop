@@ -124,6 +124,13 @@ void defense_point(UObject* stats_comp, UObject* hero, bool jumpable)
             log().write("coop_parry_from_wait", JsonObj().add("spot", spot).add("hit", static_cast<int>(hit)).add("started", started)
                                                    .add("ago_ms", static_cast<int64_t>(GetTickCount64() - b.wait_parry_at)), b.turn);
         }
+        if (b.wait_jump_at && jumpable && GetTickCount64() - b.wait_jump_at <= 300 && !game::in_immunity(hero)) {
+            game::clear_defense_lock(hero);
+            const bool started = game::start_jump(hero);
+            bump(started ? "jumps_from_wait" : "jumps_from_wait_failed");
+            log().write("coop_jump_from_wait", JsonObj().add("spot", spot).add("hit", static_cast<int>(hit)).add("started", started)
+                                                   .add("ago_ms", static_cast<int64_t>(GetTickCount64() - b.wait_jump_at)), b.turn);
+        }
         return;
     }
     const uint8_t owner = owner_of_spot(spot);
@@ -204,6 +211,7 @@ void defense_point(UObject* stats_comp, UObject* hero, bool jumpable)
     }
     const bool started = impose_defense(hero, res, jumpable);
     b.imposed_check[stats_comp] = static_cast<int>(res);
+    if (res != proto::Defense::Fail) b.imposed_at[spot] = s.now;
     b.turn_defenses.push_back({spot, res});
     bump("defenses_imposed");
     log().write("coop_defense_imposed", JsonObj().add("spot", spot).add("hit", static_cast<int>(hit)).add("owner", static_cast<int>(owner)).add("jumpable", jumpable)

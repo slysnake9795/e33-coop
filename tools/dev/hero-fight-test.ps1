@@ -3,6 +3,8 @@
 #            story brings her in: she has to go to the second player. Then the host opens the menu of F5 in the fight and gives Gustave away, later Lune to itself.
 #   client   the game joins that recorded fight: every hero must have the same player at the same turn there, and nothing may need a correction.
 #   script   the game's own fight SM_EvequeLuneScript*1 with Gustave alone: shows whether and when Lune comes into it, and who gets her.
+#   late     only with -Stages late, one short launch: the fight of 2027-01-01 in which one player had nobody (D66). Gustave alone in the team is given to the second player
+#            with F5, Lune is noted as that player's too and joins the team right before the fight. Lune has to go to the host, Gustave has to stay. Six turns.
 # Puts the test build in the game for the run and the installed one back at the end, also after an error or Ctrl+C. Works on the copy REPEAT.sav, never saves.
 param(
     [Parameter(Mandatory = $true)][string]$Build,
@@ -10,6 +12,7 @@ param(
     [string]$Stages = "host,client,script",
     [int]$LimitSec = 600,
     [int]$SettleSec = 8,
+    [int]$PauseSec = 15,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -17,18 +20,20 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot "start-game.ps1")
+function Beep-End { try { 1..3 | ForEach-Object { [Console]::Beep(1000, 500); Start-Sleep -Milliseconds 200 } } catch { } }   # Dan, 2027-01-01: every test
 $proc = "SandFall-Win64-Shipping"
 $rel = "ue4ss\Mods\E33Coop\dlls\main.dll"
 $dll = Join-Path $Win64 $rel
 $new = Join-Path $Build $rel
 $keep = "$dll.before-hero-fight-test"
 if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam").SteamExe }
-if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; exit 1 }
-if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; exit 1 }
-if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; exit 1 }
-foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; exit 1 } }
+if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; Beep-End; exit 1 }
+if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; Beep-End; exit 1 }
+if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; Beep-End; exit 1 }
+foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; Beep-End; exit 1 } }
 $fakePeer = Get-ChildItem $Tools -Recurse -Filter "fakepeer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.FullName }
-if (-not $fakePeer) { Write-Host "STOP: fakepeer.exe not found in $Tools"; exit 1 }
+if (-not $fakePeer) { Write-Host "STOP: fakepeer.exe not found in $Tools"; Beep-End; exit 1 }
 # Left by a run that was cut off (power, closed window): that file is the real installed build.
 if (Test-Path $keep) { Copy-Item $keep $dll -Force; Remove-Item $keep }
 $before = (Get-FileHash $dll).Hash
@@ -73,7 +78,8 @@ function New-Scenario($stage) {
         close_pause = $true; action_delay_s = 1.5; combo_auto_success = 0; timeout_s = $LimitSec - 60; max_turns = 14; expect = @{ battle_end = "any" }
     }
     if ($stage -eq "client") { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off"); return $sc }
-    $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off")
+    $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off", "-e33rules=extra=off")
+    if ($stage -eq "late") { $sc.party = @("Frey", "Lune"); $sc.late_hero = $true; $sc.max_turns = 6; return $sc }
     if ($stage -eq "host") {
         $sc.battle_party = @("Frey", "Lune"); $sc.max_turns = 17   # goes further, so that the recording never ends first
         $sc.gives = @(@{ turn = 4; keys = "open,right" }, @{ turn = 6; keys = "open" }, @{ turn = 8; keys = "open,down,right" }, @{ turn = 10; keys = "open" })   # stays open for a turn or two, for the pictures
@@ -112,11 +118,8 @@ try {
         $peerArgs += @("--timeout", "$LimitSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
         if ($stage -eq "client") { Start-Process $fakePeer -ArgumentList $peerArgs -WindowStyle Hidden }
         Write-Host "Fight '$stage': by itself, hands off."
-        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
-        $t0 = Get-Date
-        $game = $null
-        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-        if (-not $game) { Look $false "the game did not start in 2 minutes. Is Steam asking you to confirm something?"; break }
+        $t0 = Start-Game $SteamExe $scenario $dir $Win64 $Saves $PauseSec
+        if (-not $t0) { Look $false "the game did not come up"; break }
         $joined = $stage -eq "client"
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $LimitSec) {
@@ -148,6 +151,16 @@ try {
             $seen = @($turns | Where-Object { "$($_.data.owners)".Split(",").Count -gt 1 })
             Write-Host "   $($turns.Count) turns, Lune $(if ($new1) { "came in for turn $([int]$new1[0].turn + 1) and went to player $($new1[0].data.player)" } elseif ($seen) { "was there" } else { "never came" })"
             Look ($turns.Count -ge 1) "the fight started"
+            continue
+        }
+        if ($stage -eq "late") {
+            $f5 = @(& $ev '"ev":"tr_give"'); Look ($f5.Count -eq 2 -and -not @($f5 | Where-Object { $_.data.keys -like "*-*" }).Count) "Gustave was given away with F5 before the fight"
+            $shared = @(& $ev '"ev":"coop_hero_shared"')
+            Look ($shared.Count -eq 1 -and $shared[0].data.hero -eq "Lune" -and $shared[0].data.player -eq 0) "at the fight's start Lune went to the player without a hero"
+            $first = if ($turns) { "$($turns[0].data.owners)" } else { "no turn" }
+            $of = @($first.Split(",") | ForEach-Object { $_.Split("=")[-1] } | Sort-Object)
+            Look ("$of" -eq "0 1") "each player has one hero from turn 1 on (place=player: $first)"
+            Look ($turns.Count -ge 5 -and -not @($turns | Where-Object { "$($_.data.owners)" -ne $first }).Count) "it stays that way, and nobody's turn got stuck ($($turns.Count) turns)"
             continue
         }
         if ($stage -eq "host") {
@@ -190,3 +203,4 @@ Write-Host "Done, send me this file: $zip"
 Write-Host "Your normal build is back in the game: $back"
 Write-Host "Looks that went wrong: $script:badLines"
 Write-Host ($back -and $script:badLines -eq 0)
+Beep-End
