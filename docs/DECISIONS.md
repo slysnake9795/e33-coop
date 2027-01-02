@@ -969,6 +969,8 @@ is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage 
 **Seen** (builds 170 and 173, one PC, host's side): all of it, on heroes and enemies, and the mark in front of the health bar.
 Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
 Build 189 (host's side): one Ice Lance, 171 of a Portier's 1125 health, gave 6 of its 9 frost (what it gives without the limit too), and with its Slow on top the Portier didn't freeze.
+**Fixed after build 268** (2027-01-02): the ice look gave a thawed body a wrong animation speed back (`GlobalAnimRateScale` is a float and was read as a double), so it stayed in one pose and its next attack never ended, which stopped the fight. In every build with the ice look
+(from about 183 on); no earlier log has an enemy that attacks after a thaw. The log now says the speed read back (`frozen_still`, `speed`). Not seen in the game yet.
 **Open**: two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
 
 ## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
@@ -1201,12 +1203,13 @@ and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cru
 **Seen in the game** (one PC, host's side): Évêque on build 237; Luster, both Cultists and the Lampmaster on build 245, with the plates of Cruler, the Cultists and the Lampmaster. A hit that the game's own shields swallow does no damage, so it neither wears a Ward
 nor gives frost or Shock. Small health bars, with their plates and Wards, show only while an enemy is aimed at or hit. At level 19 a Ward (1172) took about two skills of a level 20 Lune without pictos, at levels 3 and 8 one Electrify.
 **Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
-**Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.
+**Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen yet: the joining side and two real PCs.
 
 **Burn too** (2027-01-02, Dan: "wards protect from burn stacks as well right?", then yes to the proposal): while a Ward is up, its owner gets no new Burn, from whatever it comes; the hit that breaks the last Ward gives none yet, the next one does. Burn that is there already goes on,
 also when a Ward comes back, but Thermal Transfer doesn't double it then. Burn's damage still doesn't wear a Ward down. Bleed is the only ailment that goes past a Ward.
 How: the game gives Burn itself (`ActivateBuff`, right after the hit), one status per cast with its stacks. The mod makes the game's roll for it fail (the same `RandomFloatInRange` that `coop_draws.cpp` replaces), so that nothing of it shows; should it stick all the same, it is taken off at once
-(`burn_warded` in the log: `rolled`, `taken_off`). Test: `ward-test.ps1 -Stage burn`. Not seen in the game yet.
+(`burn_warded` in the log: `rolled`, `taken_off`). Test: `ward-test.ps1 -Stage burn`, about 10 turns.
+**Seen** (build 268, one PC, host's side): Burn kept off twice by a Ward and once after the hit that broke it, each time by the failed roll; Burn stuck once the Ward was gone. That fight then stopped because of the ice look (D55), so the old Burn under a Ward that came back is only seen for one tick.
 
 ## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
 **Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.

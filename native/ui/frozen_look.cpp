@@ -70,7 +70,7 @@ struct Part {
 struct Look { std::string words; std::vector<Part> parts; };
 enum Kind { Ice, Lightning, Kinds };   // a layer's state: 0 nothing, Ice 1 frost 2 frozen, Lightning 1 shock 2 Overloaded 3 Conductive Shock
 
-struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; double rate = 1; bool skeletal = false, hair = false; std::vector<UObject*> skins; };   // skins: its own, while others are on
+struct Mesh { UObject* mesh = nullptr; UObject* before = nullptr; float rate = 1; bool skeletal = false, hair = false; std::vector<UObject*> skins; };   // skins: its own, while others are on
 struct Effect { UObject* what = nullptr; bool spread = false, once = false; };
 struct Layer { int state = 0; const Look* look = nullptr; std::vector<UObject*> made; std::vector<Effect> effects; };
 struct Body { std::vector<Mesh> meshes; std::array<Layer, Kinds> layers; UObject* keeper = nullptr; bool still = false; bool frozen() const { return layers[Ice].state == 2; } };
@@ -504,13 +504,15 @@ void look_at(UObject* who, Body& b)
         if (!ue::is_object(m)) continue;
         const bool moves = ue::is_a(m, L"SkeletalMeshComponent"), hair = ue::is_a(m, L"GroomComponent");
         if (!moves && !hair && !ue::is_a(m, L"StaticMeshComponent")) continue;   // a panel on a character counts as a mesh as well
-        b.meshes.push_back({m, ue::get_object(m, L"OverlayMaterial"), ue::get_double(m, L"GlobalAnimRateScale", 1), moves, hair, {}});
+        // A float: read as a double it gave a wrong number, most likely about 0: a thawed body stayed in one pose and its next attack never ended (build 268).
+        const float* rate = moves ? ue::value_ptr<float>(m, L"GlobalAnimRateScale") : nullptr;
+        b.meshes.push_back({m, ue::get_object(m, L"OverlayMaterial"), rate ? *rate : 1.f, moves, hair, {}});
     }
 }
 
 void pace(const Body& b, bool still)
 {
-    for (const Mesh& m : b.meshes) if (m.skeletal && ue::is_object(m.mesh)) if (float* rate = ue::value_ptr<float>(m.mesh, L"GlobalAnimRateScale")) *rate = still ? 0.f : static_cast<float>(m.rate);
+    for (const Mesh& m : b.meshes) if (m.skeletal && ue::is_object(m.mesh)) if (float* rate = ue::value_ptr<float>(m.mesh, L"GlobalAnimRateScale")) *rate = still ? 0.f : m.rate;
 }
 
 bool in_one_animation(const Body& b)
@@ -649,7 +651,12 @@ void tick(double dt)
         Body& b = g_bodies[who];
         for (const Kind kind : {Ice, Lightning}) if (b.layers[kind].state != states[kind]) change(who, b, kind, states[kind]);
         if (states[Ice] || states[Lightning]) continue;
-        if (b.still) pace(b, false);
+        if (b.still) {
+            pace(b, false);
+            double slowest = 99;   // read back from the body
+            for (const Mesh& m : b.meshes) if (m.skeletal && ue::is_object(m.mesh)) if (const float* rate = ue::value_ptr<float>(m.mesh, L"GlobalAnimRateScale")) slowest = std::min<double>(slowest, *rate);
+            log().write("frozen_still", JsonObj().add("who", game::char_class(who)).add("still", false).add("speed", slowest));
+        }
         g_bodies.erase(who);
     }
     // An effect that is over starts again, as long as the character has its look. Those all over the body one at a time, or they would all flash at once.
