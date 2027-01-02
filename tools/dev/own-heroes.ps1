@@ -139,7 +139,7 @@ try {
             $sc.save = "e33coop-test/REPEAT"
             $sc.enemy_hp = @(@{ turn = 1; pct = 5 })
             $sc.add_heroes = @("Maelle", "Sciel"); $sc.party = @("Frey", "Lune", "Maelle", "Sciel")   # their followers must not be seen
-            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33freefights=1", "-e33seed=1234", "-e33updates=off")
+            $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33owners=Lune:1", "-e33freefights=1", "-e33seed=1234", "-e33updates=off", "-e33rules=extra=off")
             $steps = @($wait, (Walk "scout" @{ far = 2500 }), (Walk "run"), (Walk "watch" @{ s = 6 }))   # alone: the frame rate to compare with
             $steps += @{ do = "wait_join"; players = 1; timeout = 200 }, $wait, @{ do = "wait"; s = 4 }
             $steps += (Walk "run"), (Walk "run" @{ sprint = $true }), (Walk "watch" @{ s = 14 })

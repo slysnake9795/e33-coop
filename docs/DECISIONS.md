@@ -1202,3 +1202,74 @@ and all of Yellow Harvest but its Mime. None: the meadows, Demineur, Bruler, Cru
 nor gives frost or Shock. Small health bars, with their plates and Wards, show only while an enemy is aimed at or hit. At level 19 a Ward (1172) took about two skills of a level 20 Lune without pictos, at levels 3 and 8 one Electrify.
 **Not in yet**: enemy skills that give Wards, among them the Évêque's ground attack and the Abbest's shot of D63.
 **Test**: `tools/dev/ward-test.ps1`, one fight against the story's Évêque. Not seen in the game yet, as are the joining side and two real PCs.
+
+## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
+**Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.
+**Decision**: a normal fight with fewer than four enemies in the game's tables is filled up to four, in every act and with any number of heroes, as soon as co-op is ready (always, once a save is loaded). Stronger stats still need four heroes.
+**Who joins** (`common/lineups.hpp`, 548 fights): a kind that the fight lacks, from the same area, light ones first. At most one heavy one (the game's "Strong") joins, where there is no light kind left and no heavy one yet, and in Spring Meadows never in a fight of one or two
+light enemies. After that, a second light one. Color variants of an enemy get the same company as the enemy itself. Plates and Wards come by the enemy's own name.
+**As before**: tutorials and the story's first fights under all their names (also those ending in NoTuto), scenes, the prologue, fights that are not about winning; the helpers of bosses, the Bourgeon, Chromatics, mimes, Petanks, merchants and the arena. Also left out: the Endless Tower, the one-hero doors of the Chosen Path, the quests' Nevrons.
+**New in the list**: the first Robust Sakapatate of the Ancient Sanctuary, Coastal Cave, Flying Cemetery, the gold Ultimate Sakapatate of the Monolith.
+**Is it fair for two?** In the two-PC session on build 228 (Gustave and Lune, level 3, Hard) about a third of the enemies' hits landed in normal fights, 60 to 120 health each, of about 190 to 210 a hero has. Light fights were over after one turn each. The Portier with Lancelier and Volester took 11 turns; an Abbest more is 23 %
+more health. The same two also beat the Chromatic Lancelier with Portier, Abbest and Volester, on the fourth try. So nothing in the meadows looks unfair, but four enemies give up to four attacks a round, and whoever misses them all at first loses a hero. Flying Waters has not been measured.
+**Side effect**: most likely more experience per fight, since every enemy gives its own.
+**Tests by script** that count enemies pass `-e33rules=extra=off`. **Test**: `tools/dev/four-enemies-test.ps1`, one fight of two heroes against a Portier. Not seen in the game yet.
+
+## D71 — Aimed shots don't use up the limit of the attack after them (2027-01-01)
+
+**What was wrong**: the limit per attack (D46) counted everything that hit an enemy within one turn. In the two-PC run on build 228 one shot at a weak spot used all of it, and the
+skill or basic attack after it did 0 damage, in 8 turns, among them two full Overcharges and an Immolation.
+
+**Now**: the aimed shots of a turn share one limit, however many there are, and the turn's skill or basic attack has its own. Counterattacks count on their own as before. The numbers
+are unchanged. The split is where the game starts the action (`RequestActionExecution`). In the logs of that run it came once per action on both PCs, after the last shot and before the
+action's first hit. A plate can now come off for a Break by a shot and another for the skill after it, since those are two attacks.
+
+**To check**: `armor_hit` lines have `shot`. After a shot with `cut` true, the line of the skill must have `allowed` above 0. Not yet seen in the game.
+
+## D72 — A skill of Lune's that spends a Stain gives 1 AP back (2027-01-01, Dan: "small enough help but not large enough to compromise a larger data pool")
+
+**Why**: in the two-PC run on build 228 Lune parried once, Gustave 74 times, and parries are what pays AP. 17 of Lune's 39 skills spent a Stain there.
+
+**Rule**: 1 AP for Lune when the skill spends its first Stain, once however many it spends. Any kind counts, a Light Stain too. The second Stain for Conductive Shock, spent at the end of
+the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits stays as it was. A second turn (Thermal Transfer, Mayhem) is a new skill and pays again. Damage, frost, shock and dodges are unchanged.
+
+**How**: `stains_spent` in `sync/hero_skills.cpp`, on both PCs by itself, nothing is sent. In that run's logs the skill's cost is off 1.6 to 6.7 s before its Stain goes, so a full AP bar doesn't swallow the point.
+
+**Texts**: "(+1 AP)" right after the Stains in every text of Lune's that says "Consumes", and Mayhem's. Revitalization has a whole text of its own for that now. All still fit six lines by the measure of D65.
+**Limit**: Sky Break and Elemental Genesis don't say in the game's text whether they spend Stains. If they do so the way the other skills do, they pay too, but their text doesn't promise it.
+
+**To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
+
+## D74 — A Mark is for the others (2027-01-01, Dan: "make it only an ally useable thing", "that mark has to come from somewhere else. coop baby")
+
+**Why**: in the two-PC run on build 228 Gustave's own hits, mostly parry counters, used up 3 of 4 Marks from Marking Shot, so the ally got its AP once.
+
+**Rule**: whoever places a Mark on an enemy hits as if it weren't there and leaves it on. That goes for basic attacks, skills, counterattacks, aimed shots and Burn, and for Marks from skills and pictos. Every other hero uses it as in the game. It goes by hero, not by player.
+No exception for Maelle: Percée, Momentum Strike, Gustave's Memory and Mezzo Forte want a Mark of somebody else's, so does Immolation's 5 Burn. One exception: with every other hero down, one's own Mark works. Marks on heroes are unchanged.
+**Marked twice**: whoever marked last is the one who placed it. Also where the game only makes the old Mark last longer.
+
+**How** (`sync/marks.cpp`): the game never asks who placed a Mark, but notes it on the status (`SourceCharacterStats`), and StateSync compares that already. So the Mark leaves the enemy's `ActiveBattleBuffs` while its own hero's skill effect
+(`ActivateActionEffect`, where the skills look for a Mark: logs of 2026-12-30) or hit (`ReceiveDamageFromObject`) runs, and returns to its place before the call is over. `IgnoreMarkedRemoval` is set for such a hit as well.
+Nothing is sent. Rewarding Mark and Healing Mark look at the hit, so they follow by themselves.
+
+**Texts**: the skills that want a Mark say "an ally's Mark"; Marking Shot, Marking Card, Mezzo Forte, Rewarding Mark and Healing Mark say who can use it. All still fit six lines by the measure of D65. Other pictos that speak of Marks keep the game's words.
+
+**Test**: `tools/dev/mark-test.ps1`, one fight of three heroes, two turns each. Not seen in the game yet, as are the joining side and two real PCs.
+
+## D75 — No more crash in the first seconds: threads are paused while UE4SS changes the game's code (2027-01-01)
+
+**What happened**: now and then the game closed in its first seconds, before the main menu and before the mod's first log line: on 2026-12-31 (build 183) and 2027-01-01 (build 236).
+Both crash reports are the same: the game thread at `SandFall-Win64-Shipping.exe+119e425`, which is 5 bytes into `FName::FName` (`+119e420` in every UE4SS.log). The bytes there are
+already UE4SS's 6-byte jump (`ff 25 ...`), and the stack shows that the function's own first instruction (5 bytes) had run. So the thread stood between the first and second
+instruction, and went on with the last byte of the jump as if it were code.
+
+**Cause**: UE4SS hooks `FName::FName` about 3 s after the start, while the game runs. Its hook library, PolyHook, copies the jump over the function without stopping anyone.
+It is not E33Coop's own code, but it is in the `UE4SS.dll` that we build and install, and the plain game doesn't have it.
+
+**Now**: `native/common/live_patch.hpp` pauses the other threads for the copy and waits until none stands inside the bytes. `native/cmake/patch_polyhook.cmake` puts it into PolyHook at
+build time, for every hook UE4SS sets or takes off. The RE-UE4SS submodule stays as it is. The build stops if PolyHook's source ever changes.
+
+**Test**: `tools/tests/test_live_patch.cpp` does the same to a small function that starts with the same instructions, in every build. Without the pause ("unsafe") it is meant to crash. In build 252 the
+unsafe one crashed, and with the pause 614 of 1551 copies first waited for a thread inside the bytes, with no crash and no wrong result.
+
+**To check**: an install (setup.ps1) brings `UE4SS.dll` along, but the one-PC test scripts swap only `main.dll`, so they still run with the installed one. Launches with the new one; the crash was rare, so only many launches show that it is gone.

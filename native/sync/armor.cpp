@@ -4,7 +4,8 @@
 //  - A physical hit on a hero: the hero's armor, and the game's Defense is taken out of it (its formula is known, see common/armor.hpp). Other hits
 //    are left alone: there Defense works as in the game, as magic defense.
 // The limit per attack needs the finished damage (critical hits, weakness, statuses), so it is applied where the game takes the health (ReduceHP).
-// Damage that skips the multiplier (Burn and the like) gets its plates there too. One attack: everything that hits an enemy within one turn, a counterattack counts on its own.
+// Damage that skips the multiplier (Burn and the like) gets its plates there too. One attack: everything that
+// hits an enemy within one turn, but the aimed shots before the turn's skill or basic attack count together on their own, and so does a counterattack.
 // A Break (the enemy's yellow bar) takes a plate off, whoever causes it. Until the enemy recovers (any enemy, with plates or not) its other plates are ignored, physical hits do more, and the limit is higher.
 // Against Sciel's own hits in Twilight only half of the plates count, for the block and for the limit. Bleed (bleed.cpp) goes past both.
 // So does a list in the rules (common/armor.hpp): some skills, and Maelle's counterattack. Once per use, when it lands or, if what it needs is only
@@ -40,12 +41,13 @@ constexpr int kAttackStat = 3, kDefenseStat = 6;   // E_jRPG_StatType
 constexpr int kPictoPlace = 2;                     // kind of place in what a hero wears
 
 struct Plates { int start = 0, left = 0; };
-struct Attack { int number = -1; bool counter = false; double left = 0; int taken = 0; bool struck = false; double whole = 0; bool open = false; };   // what one attack may still take from an enemy
+struct Attack { int number = -1; bool counter = false, acted = false; double left = 0; int taken = 0; bool struck = false; double whole = 0; bool open = false; };   // what one attack may still take from an enemy
 struct Fight {
     uint64_t id = 0;
     uint32_t turn = 0;
     bool looked = false;
     int number = 0;                     // turns begun, counted here
+    bool acted = false;                 // the turn's skill or basic attack has been chosen: what hits from here on is no aimed shot any more
     std::map<UObject*, Plates> plates;  // by stats
     std::map<int, int> armor;           // by the hero's spot
     std::map<UObject*, Attack> attacks;
@@ -151,10 +153,11 @@ Attack* attack_on(UObject* stats, UObject* enemy, bool half = false)
     const bool counter = countering();
     Attack& a = g.attacks[stats];
     const double plates = counted(plates_of(stats, enemy).left, half);
-    if (a.number != g.number || a.counter != counter) {
+    if (a.number != g.number || a.counter != counter || a.acted != g.acted) {
         a = {};
         a.number = g.number;
         a.counter = counter;
+        a.acted = g.acted;
         a.left = a.whole = attack_limit(numbers(), plates, game::max_hp(enemy));
     }
     if (!a.open && a.left >= 0 && is_broken(stats)) {   // also in the middle of the attack that broke it
@@ -275,7 +278,7 @@ void after_hit(const Blow& b, HookCtx& ctx, UFunction* f)
         UObject* by = damages ? ue::get_object(damages, STR("SourceCharacter")) : nullptr;
         o.add("by", by ? game::hardcoded_name(ue::component_owner(by)) : std::string()).add("attack", by ? stat(by, kAttackStat) : 0.0).add("power_mult", b.power).add("critical", damages && ue::get_bool(damages, STR("IsCriticalHit")));
     }
-    if (b.enemy) o.add("plates", b.plates).add("pierced", b.pierced).add("half", b.half).add("broken", b.open).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("bar_before", b.bar).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
+    if (b.enemy) o.add("plates", b.plates).add("pierced", b.pierced).add("half", b.half).add("shot", !g.acted && !countering()).add("broken", b.open).add("allowed", b.allowed).add("reduced", b.reduced).add("cut", b.cut).add("bar_before", b.bar).add("break_bar", ue::get_int(b.target, STR("StunBreakBarCurrent"), -1)).add("break_max", ue::get_int(b.target, STR("StunBreakBarMax"), -1));
     else {
         const auto it = g.armor.find(game::spot(who));
         o.add("armored", b.armored).add("armor", it == g.armor.end() ? 0 : it->second).add("attack", b.attack).add("defense", b.defense).add("power", b.power)
@@ -370,6 +373,7 @@ void init(HookBus& bus)
     using game::path::fn;
     bus.pre(fn(game::path::BattleChar, L"OnTurnStart"), [](HookCtx&, UFunction*) {
         ++g.number;
+        g.acted = false;
         g.actor = -1;
         g.skill.clear();
         g_blows.clear();
@@ -387,7 +391,9 @@ void init(HookBus& bus)
         }
     });
     bus.pre(fn(game::path::BattleMgr, L"RequestActionExecution"), [](HookCtx&, UFunction*) {
-        if (!on()) return;
+        const bool now = on();   // starts a new fight's state first
+        g.acted = true;          // on both PCs once per action, after the last aimed shot (two-PC logs, build 228)
+        if (!now) return;
         g.actor = -1;
         g.skill.clear();
         g.foretold.clear();

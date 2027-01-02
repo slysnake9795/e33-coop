@@ -17,7 +17,8 @@ struct Text { std::string_view asset, fr, en; };
 
 #define E33_PHYSICAL "<keyword id=\"Element_Physical\">Physical</>"
 #define E33_DARK "<keyword id=\"Element_Dark\">Dark</>"
-#define E33_MARKED "<keyword id=\"StatusEffect_Mark\">Marked</>"
+// Nobody can use a Mark of their own (sync/marks.cpp).
+#define E33_ALLYS_MARK "on an ally's <keyword id=\"StatusEffect_Mark\">Mark</>"
 #define E33_VIRTUOSE "<keyword id=\"Stance_Virtuose\">Virtuose</>"
 #define E33_DEFENCELESS "<keyword id=\"Buff_Defenseless\">Defenceless</>"
 #define E33_CHARGES "<keyword id=\"Gustave_Charges\">Charges</>"
@@ -44,6 +45,9 @@ struct Text { std::string_view asset, fr, en; };
 #define E33_W "<img id=\"Stain_Light\"/>"
 #define E33_USE_EN(kind) "<keyword id=\"Consume_" kind "\">Consumes</> "
 #define E33_USE_FR(kind) "<keyword id=\"Consume_" kind "\">Consomme</> "
+// A skill of Lune's that spends a Stain gives Lune 1 AP back, however many it spends (hero_skills.cpp).
+#define E33_BACK_EN " (+1 " E33_AP_EN ")"
+#define E33_BACK_FR " (+1 " E33_AP_FR ")"
 #define E33_THAW_EN "|?f \nThaws " E33_ICE "Frozen</> targets: {0}% more damage.|"
 #define E33_THAW_FR "|?f \nDégèle les cibles " E33_ICE "gelées</> : +{0} % de dégâts.|"
 #define E33_BRITTLE_EN "|?f \n{1}% more damage to " E33_ICE "Brittle</> targets.|"
@@ -59,63 +63,68 @@ struct Text { std::string_view asset, fr, en; };
 
 inline constexpr std::array kTexts = {
     Text{"DA_Skill_Lune_Immolation",
-         "Inflige de faibles dégâts de " E33_FIRE "Feu</> et 3 " E33_BURN "Brûlures</> à une cible, 5 si <keyword id=\"StatusEffect_Mark\">marquée</>. 1 coup.\n"
-         E33_USE_FR("Ice") E33_I " : plus de dégâts, +25 % de critiques pour tous tant qu'elle brûle." E33_THAW_FR,
-         "Deals low single target " E33_FIRE "Fire</> damage and 3 " E33_BURN "Burn</>, 5 if <keyword id=\"StatusEffect_Mark\">Marked</>. 1 hit.\n"
-         E33_USE_EN("Ice") E33_I " for increased damage and +25% Critical Chance for everyone while it Burns." E33_THAW_EN},
+         "Faibles dégâts de " E33_FIRE "Feu</> et 3 " E33_BURN "Brûlures</> à une cible, 5 sur la <keyword id=\"StatusEffect_Mark\">Marque</> d'un allié. 1 coup.\n"
+         E33_USE_FR("Ice") E33_I E33_BACK_FR " : plus de dégâts, +25 % de critiques pour tous tant qu'elle brûle." E33_THAW_FR,
+         "Deals low single target " E33_FIRE "Fire</> damage and 3 " E33_BURN "Burn</>, 5 on an ally's <keyword id=\"StatusEffect_Mark\">Mark</>. 1 hit.\n"
+         E33_USE_EN("Ice") E33_I E33_BACK_EN " for increased damage and +25% Critical Chance for everyone while it Burns." E33_THAW_EN},
     Text{"DA_Skill_Lune_Wildfire",
          "Inflige des dégâts moyens de " E33_FIRE "Feu</> et 3 " E33_BURN "Brûlures</> à tous les ennemis. 1 coup.\n"
-         E33_USE_FR("Ice") E33_I E33_I " : plus de dégâts, +25 % de critiques pour tous sur ceux qu'il brûle." E33_THAW_FR,
+         E33_USE_FR("Ice") E33_I E33_I E33_BACK_FR " : plus de dégâts, +25 % de critiques pour tous sur ceux qu'il brûle." E33_THAW_FR,
          "Deals medium " E33_FIRE "Fire</> damage and 3 " E33_BURN "Burn</> to all enemies. 1 hit.\n"
-         E33_USE_EN("Ice") E33_I E33_I " for increased damage and +25% Critical Chance for everyone on those it Burns." E33_THAW_EN},
+         E33_USE_EN("Ice") E33_I E33_I E33_BACK_EN " for increased damage and +25% Critical Chance for everyone on those it Burns." E33_THAW_EN},
     Text{"DA_Skill_Lune_IceGust",
          "Inflige des dégâts moyens de " E33_ICE "Glace</> à une cible et la <keyword id=\"Buff_Slow\">ralentit</>. 1 coup." E33_FROST_FR "\n"
-         E33_USE_FR("Earth") E33_E " : plus de dégâts, provoque tous les ennemis vers l'autre joueur jusqu'au prochain tour de Lune.",
+         E33_USE_FR("Earth") E33_E E33_BACK_FR " : plus de dégâts, provoque tous les ennemis vers l'autre joueur jusqu'au prochain tour de Lune.",
          "Deals medium single target " E33_ICE "Ice</> damage that <keyword id=\"Buff_Slow\">Slows</> the target. 1 hit." E33_FROST_EN "\n"
-         E33_USE_EN("Earth") E33_E " for increased damage and Taunts all enemies onto the other player until Lune's next turn."},
+         E33_USE_EN("Earth") E33_E E33_BACK_EN " for increased damage and Taunts all enemies onto the other player until Lune's next turn."},
     Text{"DA_Skill_Lune_ThermalTransfer",
          "Inflige de faibles dégâts de " E33_ICE "Glace</> à une cible. 2 coups.|?f  Ajoute du " E33_ICE "givre</>.|\nRend 4 " E33_AP_FR " si la cible " E33_BURN "brûle</>.\n"
-         E33_USE_FR("Earth") E33_E E33_E " : rejoue et double la " E33_BURN "Brûlure</> de la cible.",
+         E33_USE_FR("Earth") E33_E E33_E E33_BACK_FR " : rejoue et double la " E33_BURN "Brûlure</> de la cible.",
          "Deals low single target " E33_ICE "Ice</> damage. 2 hits.|?f  Each adds " E33_ICE "Frost</>.|\nGains 4 " E33_AP_EN " if the target is " E33_BURNING ".\n"
-         E33_USE_EN("Earth") E33_E E33_E " to play a second turn and double the target's " E33_BURN "Burn</>."},
+         E33_USE_EN("Earth") E33_E E33_E E33_BACK_EN " to play a second turn and double the target's " E33_BURN "Burn</>."},
     Text{"DA_Skill_Lune_EarthQuake",
          "Inflige de faibles dégâts de " E33_EARTH "Terre</> à tous les ennemis. 1 coup.\n"
-         E33_USE_FR("Lightning") E33_L " : plus de dégâts, <keyword id=\"Buff_Shell\">Carapace</> à un allié au hasard pendant 3 tours." E33_BRITTLE_FR,
+         E33_USE_FR("Lightning") E33_L E33_BACK_FR " : plus de dégâts, <keyword id=\"Buff_Shell\">Carapace</> à un allié au hasard pendant 3 tours." E33_BRITTLE_FR,
          "Deals low " E33_EARTH "Earth</> damage to all enemies. 1 hit.\n"
-         E33_USE_EN("Lightning") E33_L " for increased damage and gives <keyword id=\"Buff_Shell\">Shell</> to a random ally for 3 turns." E33_BRITTLE_EN},
+         E33_USE_EN("Lightning") E33_L E33_BACK_EN " for increased damage and gives <keyword id=\"Buff_Shell\">Shell</> to a random ally for 3 turns." E33_BRITTLE_EN},
     Text{"DA_Skill_Lune_EarthSpike",
          "Dégâts moyens de " E33_EARTH "Terre</> à une cible. 2 coups. " E33_BREAK_FR "\n"
-         E33_USE_FR("Generic") E33_L E33_I E33_F " : bien plus de dégâts, cible <keyword id=\"Buff_Defenseless\">sans défense</> pendant 3 tours." E33_BRITTLE_FR,
+         E33_USE_FR("Generic") E33_L E33_I E33_F E33_BACK_FR " : bien plus de dégâts, cible <keyword id=\"Buff_Defenseless\">sans défense</> pendant 3 tours." E33_BRITTLE_FR,
          "Deals medium single target " E33_EARTH "Earth</> damage. 2 hits. " E33_BREAK_EN "\n"
-         E33_USE_EN("Generic") E33_L E33_I E33_F " for greatly increased damage and <keyword id=\"Buff_Defenseless\">Defenceless</> for 3 turns." E33_BRITTLE_EN},
+         E33_USE_EN("Generic") E33_L E33_I E33_F E33_BACK_EN " for greatly increased damage and <keyword id=\"Buff_Defenseless\">Defenceless</> for 3 turns." E33_BRITTLE_EN},
     Text{"DA_Skill_Lune_Thunderfall",
          "Dégâts moyens de " E33_LIGHTNING "Foudre</> à des ennemis au hasard. 2-6 coups.\n" E33_CRIT_SHOCK_FR "\n"
-         E33_USE_FR("Fire") E33_F " : plus de dégâts, 1 " E33_AP_FR " à tous par critique." E33_LONG_FR,
+         E33_USE_FR("Fire") E33_F E33_BACK_FR " : plus de dégâts, 1 " E33_AP_FR " à tous par critique." E33_LONG_FR,
          "Deals medium " E33_LIGHTNING "Lightning</> damage to random enemies. 2-6 hits.\n" E33_CRIT_SHOCK_EN "\n"
-         E33_USE_EN("Fire") E33_F " for increased damage and gives all heroes 1 " E33_AP_EN " per Critical Hit." E33_LONG_EN},
+         E33_USE_EN("Fire") E33_F E33_BACK_EN " for more damage and 1 " E33_AP_EN " to all heroes per Critical Hit." E33_LONG_EN},
     Text{"DA_Skill_Lune_Electrify",
          "Faibles dégâts de " E33_LIGHTNING "Foudre</> à une cible. 3 coups.\n" E33_CRIT_SHOCK_FR "\n"
-         E33_USE_FR("Fire") E33_F " : donne une " E33_W " et 1 " E33_AP_FR " à tous par critique." E33_LONG_FR,
+         E33_USE_FR("Fire") E33_F E33_BACK_FR " : donne une " E33_W " et 1 " E33_AP_FR " à tous par critique." E33_LONG_FR,
          "Deals low single target " E33_LIGHTNING "Lightning</> damage. 3 hits.\n" E33_CRIT_SHOCK_EN "\n"
-         E33_USE_EN("Fire") E33_F " to gain one " E33_W " and give all heroes 1 " E33_AP_EN " per Critical Hit." E33_LONG_EN},
+         E33_USE_EN("Fire") E33_F E33_BACK_EN " to gain one " E33_W " and give all heroes 1 " E33_AP_EN " per Critical Hit." E33_LONG_EN},
     Text{"DA_Skill_Lune_HealingLight",
          "<keyword id=\"Heal\">Soigne</> l'allié ciblé de 30-50 % de sa santé et dissipe ses altérations.\n"
-         E33_USE_FR("Earth") E33_E E33_E " : coûte 0 " E33_AP_FR " et donne <keyword id=\"Buff_Regen\">Régénération</> pendant 3 tours.",
+         E33_USE_FR("Earth") E33_E E33_E E33_BACK_FR " : coûte 0 " E33_AP_FR " et donne <keyword id=\"Buff_Regen\">Régénération</> pendant 3 tours.",
          "<keyword id=\"Heal\">Heals</> the targeted ally by 30-50% Health and dispels Status Effects.\n"
-         E33_USE_EN("Earth") E33_E E33_E ": costs 0 " E33_AP_EN " and gives <keyword id=\"Buff_Regen\">Regen</> for 3 turns."},
+         E33_USE_EN("Earth") E33_E E33_E E33_BACK_EN ": costs 0 " E33_AP_EN " and gives <keyword id=\"Buff_Regen\">Regen</> for 3 turns."},
     Text{"DA_Skill_Lune_Rebirth",
          "Ranime un allié avec 30-70 % de sa santé et 2 " E33_AP_FR " de plus.\n"
-         E33_USE_FR("Lightning") E33_L E33_L E33_L " : coûte 0 " E33_AP_FR " et lui donne <keyword id=\"Buff_Regen\">Régénération</>, <keyword id=\"Buff_Shell\">Carapace</> et <keyword id=\"Buff_Rush\">Rapidité</> pendant 3 tours.",
+         E33_USE_FR("Lightning") E33_L E33_L E33_L E33_BACK_FR " : coûte 0 " E33_AP_FR " et lui donne <keyword id=\"Buff_Regen\">Régénération</>, <keyword id=\"Buff_Shell\">Carapace</> et <keyword id=\"Buff_Rush\">Rapidité</> pendant 3 tours.",
          "Revives an ally with 30-70% Health and 2 additional " E33_AP_EN ".\n"
-         E33_USE_EN("Lightning") E33_L E33_L E33_L ": costs 0 " E33_AP_EN " and gives them <keyword id=\"Buff_Regen\">Regen</>, <keyword id=\"Buff_Shell\">Shell</> and <keyword id=\"Buff_Rush\">Rush</> for 3 turns."},
+         E33_USE_EN("Lightning") E33_L E33_L E33_L E33_BACK_EN ": costs 0 " E33_AP_EN " and gives them <keyword id=\"Buff_Regen\">Regen</>, <keyword id=\"Buff_Shell\">Shell</> and <keyword id=\"Buff_Rush\">Rush</> for 3 turns."},
+    Text{"DA_Skill_Lune_Revitalization",
+         "<keyword id=\"Heal\">Soigne</> 1-3 alliés de 40-60 % de leur santé.\n"
+         E33_USE_FR("Fire") E33_F E33_F E33_F E33_BACK_FR " : donne aussi <keyword id=\"Buff_Regen\">Régénération</> pendant 3 tours.",
+         "<keyword id=\"Heal\">Heals</> 1-3 allies by 40-60% Health.\n"
+         E33_USE_EN("Fire") E33_F E33_F E33_F E33_BACK_EN " to also apply <keyword id=\"Buff_Regen\">Regen</> that heals on turn start for 3 turns."},
     Text{"DA_Skill_Lune_Mayhem",
-         "Toutes <img id=\"Stain_Generic\"/> : dégâts élevés, 4 <keyword id=\"Break\">brisent</>\n"
+         "Toutes <img id=\"Stain_Generic\"/>" E33_BACK_FR " : dégâts forts, 4 <keyword id=\"Break\">brisent</>\n"
          "4 " E33_F " : très élevés, 100 " E33_BURN "Brûlures</>\n"
          "4 " E33_I " : étourdit tous, rejoue\n"
          "4 " E33_L " : PA max, 6-12 coups, crit. +2|?s , " E33_LIGHTNING "Choc</>|\n"
          "4 " E33_E " : 4 <keyword id=\"Shield\">Boucliers</>, alliés 2 + <keyword id=\"Buff_Shell\">Carapace</>\n"
          "4 " E33_W " : extrêmes, étourdit, relève tous",
-         "All <img id=\"Stain_Generic\"/>: high damage, 4 can <keyword id=\"Break\">Break</>\n"
+         "All <img id=\"Stain_Generic\"/>" E33_BACK_EN ": high damage, 4 can <keyword id=\"Break\">Break</>\n"
          "4 " E33_F ": very high damage, 100 " E33_BURN "Burn</>\n"
          "4 " E33_I ": Stuns all enemies, second turn\n"
          "4 " E33_L ": full AP|?n  for all|, 6-12 hits, Crits +2|?s , " E33_LIGHTNING "Shock</>|\n"
@@ -124,47 +133,47 @@ inline constexpr std::array kTexts = {
     // From here on the mod changes nothing in the skill itself: only what its element does with frost and shock is new, and a Break with plates.
     Text{"DA_Skill_Lune_CripplingTsunami",
          "Inflige des dégâts moyens de " E33_ICE "Glace</> à tous les ennemis et les <keyword id=\"Buff_Slow\">ralentit</> pendant 3 tours. 1 coup." E33_FROST_FR "\n"
-         E33_USE_FR("Generic") E33_E E33_L E33_F " : bien plus de dégâts.",
+         E33_USE_FR("Generic") E33_E E33_L E33_F E33_BACK_FR " : bien plus de dégâts.",
          "Deals medium " E33_ICE "Ice</> damage to all enemies and applies <keyword id=\"Buff_Slow\">Slow</> for 3 turns. 1 hit." E33_FROST_EN "\n"
-         E33_USE_EN("Generic") E33_E E33_L E33_F " for greatly increased damage."},
+         E33_USE_EN("Generic") E33_E E33_L E33_F E33_BACK_EN " for greatly increased damage."},
     Text{"DA_Skill_Lune_Typhoon",
          "Au début du tour, inflige des dégâts élevés de " E33_ICE "Glace</> à tous les ennemis et <keyword id=\"Heal\">soigne</> les alliés." E33_FROST_FR "\n"
-         E33_USE_FR("Earth") E33_E E33_E " : dure 5 tours au lieu de 3.",
+         E33_USE_FR("Earth") E33_E E33_E E33_BACK_FR " : dure 5 tours au lieu de 3.",
          "On turn start, deals high " E33_ICE "Ice</> damage to all enemies and <keyword id=\"Heal\">Heals</> allies." E33_FROST_EN "\n"
-         E33_USE_EN("Earth") E33_E E33_E ": lasts 5 turns instead of 3."},
+         E33_USE_EN("Earth") E33_E E33_E E33_BACK_EN ": lasts 5 turns instead of 3."},
     Text{"DA_Skill_Lune_LightningDance",
          "Inflige des dégâts très élevés de " E33_LIGHTNING "Foudre</> à une cible. 6 coups.\n" E33_CRIT_SHOCK_FR "\n"
-         E33_USE_FR("Generic") E33_E E33_I E33_F " : bien plus de dégâts.",
+         E33_USE_FR("Generic") E33_E E33_I E33_F E33_BACK_FR " : bien plus de dégâts.",
          "Deals very high single target " E33_LIGHTNING "Lightning</> damage. 6 hits.\n" E33_CRIT_SHOCK_EN "\n"
-         E33_USE_EN("Generic") E33_E E33_I E33_F " for greatly increased damage."},
+         E33_USE_EN("Generic") E33_E E33_I E33_F E33_BACK_EN " for greatly increased damage."},
     Text{"DA_Skill_Lune_StormCaller",
          "Pendant 3 tours, la " E33_LIGHTNING "Foudre</> frappe les ennemis : dégâts moyens à la fin de leur tour, faibles quand ils sont blessés.|?s \n" E33_CRITS_FR " : " E33_LIGHTNING "Choc</>.|\n"
-         E33_USE_FR("Fire") E33_F E33_F " : deux éclairs en fin de tour.",
+         E33_USE_FR("Fire") E33_F E33_F E33_BACK_FR " : deux éclairs en fin de tour.",
          "For 3 turns, " E33_LIGHTNING "Lightning</> strikes enemies: medium damage as their turn ends, low when they take damage.|?s \n" E33_CRITS_EN " apply " E33_LIGHTNING "Shock</>.|\n"
-         E33_USE_EN("Fire") E33_F E33_F " for double strikes on turn end."},
+         E33_USE_EN("Fire") E33_F E33_F E33_BACK_EN " for double strikes on turn end."},
     Text{"DA_Skill_Lune_CrustalCrush",
          "Inflige des dégâts élevés de " E33_EARTH "Terre</> et de <keyword id=\"BreakDamage\">brisure</> à une cible. 5 coups.\n"
-         E33_USE_FR("Lightning") E33_L E33_L " : plus de dégâts." E33_BRITTLE_FR,
+         E33_USE_FR("Lightning") E33_L E33_L E33_BACK_FR " : plus de dégâts." E33_BRITTLE_FR,
          "Deals high single target " E33_EARTH "Earth</> and <keyword id=\"BreakDamage\">Break damage</>. 5 hits.\n"
-         E33_USE_EN("Lightning") E33_L E33_L " for increased damage." E33_BRITTLE_EN},
+         E33_USE_EN("Lightning") E33_L E33_L E33_BACK_EN " for increased damage." E33_BRITTLE_EN},
     Text{"DA_Skill_Lune_Tremor",
          "Inflige des dégâts élevés de " E33_EARTH "Terre</> à tous les ennemis et retire leurs <keyword id=\"Shield\">Boucliers</>. 1 coup." E33_BRITTLE_FR,
          "Deals high " E33_EARTH "Earth</> damage to all enemies and removes their <keyword id=\"Shield\">Shields</>. 1 hit." E33_BRITTLE_EN},
     Text{"DA_Skill_Lune_Terraquake",
          "Chaque tour, faibles dégâts de " E33_EARTH "Terre</> et de brisure à tous les ennemis, qui subissent +50 % de <keyword id=\"BreakDamage\">brisure</>. Dure 3 tours.\n"
-         E33_USE_FR("Lightning") E33_L E33_L " : dure 5 tours." E33_BRITTLE_FR,
+         E33_USE_FR("Lightning") E33_L E33_L E33_BACK_FR " : dure 5 tours." E33_BRITTLE_FR,
          "Every turn, low " E33_EARTH "Earth</> and Break damage to all enemies, who take 50% more <keyword id=\"BreakDamage\">Break damage</>. Lasts 3 turns.\n"
-         E33_USE_EN("Lightning") E33_L E33_L ": lasts 5 turns." E33_BRITTLE_EN},
+         E33_USE_EN("Lightning") E33_L E33_L E33_BACK_EN ": lasts 5 turns." E33_BRITTLE_EN},
     Text{"DA_Skill_Lune_FireRage",
          "Chaque tour, dégâts de " E33_FIRE "Feu</> croissants à tous les ennemis, jusqu'à ce que Lune soit touchée : elle est alors étourdie.\n"
-         E33_USE_FR("Ice") E33_I E33_I " : plus de dégâts." E33_THAW_FR,
+         E33_USE_FR("Ice") E33_I E33_I E33_BACK_FR " : plus de dégâts." E33_THAW_FR,
          "Every turn, increasingly high " E33_FIRE "Fire</> damage to all enemies until Lune takes damage, which Stuns her.\n"
-         E33_USE_EN("Ice") E33_I E33_I " for increased damage." E33_THAW_EN},
+         E33_USE_EN("Ice") E33_I E33_I E33_BACK_EN " for increased damage." E33_THAW_EN},
     Text{"DA_Skill_Lune_Hell",
          "Inflige des dégâts très élevés de " E33_FIRE "Feu</> et 5 " E33_BURN "Brûlures</> par coup à tous les ennemis. 2 coups. Blesse Lune en cas d'échec.\n"
-         E33_USE_FR("Generic") E33_I E33_E E33_L " : bien plus de dégâts." E33_THAW_FR,
+         E33_USE_FR("Generic") E33_I E33_E E33_L E33_BACK_FR " : bien plus de dégâts." E33_THAW_FR,
          "Deals very high " E33_FIRE "Fire</> damage and 5 " E33_BURN "Burn</> per hit to all enemies. 2 hits. Deals self-damage if failed.\n"
-         E33_USE_EN("Generic") E33_I E33_E E33_L " for greatly increased damage." E33_THAW_EN},
+         E33_USE_EN("Generic") E33_I E33_E E33_L E33_BACK_EN " for greatly increased damage." E33_THAW_EN},
     Text{"DA_Skill_Lune_ElementalTrick",
          "Inflige de faibles dégâts de " E33_ICE "Glace</>, " E33_FIRE "Feu</>, " E33_LIGHTNING "Foudre</> et " E33_EARTH "Terre</> à une cible. 4 coups.\n" E33_CRITS_FR " : donnent la Tache correspondante." E33_MIX_FR,
          "Deals low single target " E33_ICE "Ice</>, " E33_FIRE "Fire</>, " E33_LIGHTNING "Lightning</> and " E33_EARTH "Earth</> damage. 4 hits.\n" E33_CRITS_EN " generate that Stain." E33_MIX_EN},
@@ -184,7 +193,7 @@ inline constexpr std::array kTexts = {
     Text{"DA_Skill_Maelle_NEW4_FireRise", "",
          "Deals low single target " E33_PHYSICAL " damage. 1 hit.\nIf target is " E33_BURNING ": " E33_VIRTUOSE ".\nRegains 0-2 " E33_AP_EN ", always 2 if an ally applied the " E33_BURN "Burn</>." E33_BRITTLE_EN},
     Text{"DA_Skill_Maelle_NEW14_Percee", "",
-         "Deals medium single target " E33_PHYSICAL " damage, more if " E33_MARKED ". 1 hit.\n" E33_VIRTUOSE ": costs 2 " E33_AP_EN ". With 10 Parries: 4x damage if " E33_MARKED "|?i , ignores plates|." E33_BRITTLE_EN},
+         "Deals medium single target " E33_PHYSICAL " damage, more " E33_ALLYS_MARK ". 1 hit.\n" E33_VIRTUOSE ": costs 2 " E33_AP_EN ". With 10 Parries: 4x damage " E33_ALLYS_MARK "|?i , ignores plates|." E33_BRITTLE_EN},
     Text{"DA_Skill_Maelle_FleuretFury", "",
          "Deals high single target " E33_PHYSICAL " damage. 3 hits. Keeps " E33_VIRTUOSE ".\n" E33_BREAK_EN "\n" E33_VIRTUOSE ", 5 Parries: gains 2 <keyword id=\"Shield\">Shields</>." E33_BRITTLE_EN},
     Text{"DA_Skill_Maelle_NEW13_Payback", "",
@@ -204,11 +213,11 @@ inline constexpr std::array kTexts = {
     Text{"DA_Skill_Maelle_Revenge", "",
          "Deals high single target " E33_FIRE "Fire</> damage. 1 hit.\nMore damage for each hit received since the previous turn.\n" E33_BREAK_EN E33_THAW_EN},
     Text{"DA_Skill_Maelle_GustaveSMemoire", "",
-         "Deals high single target " E33_LIGHTNING "Lightning</> damage. 8 hits.\nIncreased damage to " E33_MARKED " targets. Doesn't remove Mark.|?s \n" E33_CRITS_EN " apply " E33_LIGHTNING "Shock</>.|"},
+         "Deals high single target " E33_LIGHTNING "Lightning</> damage. 8 hits.\nIncreased damage " E33_ALLYS_MARK ". Doesn't remove Mark.|?s \n" E33_CRITS_EN " apply " E33_LIGHTNING "Shock</>.|"},
     Text{"DA_Skill_Sciel_new2_Foretelling2", "",
          "Deals medium single target " E33_PHYSICAL " damage. 1 hit.{bleed}\nApplies 2 " E33_FT ", or 5 if it has none.\nSun: allies' hits on it add 2 and heal." E33_BRITTLE_EN},
     Text{"DA_Skill_Sciel_new14_ShadowTargeting", "",
-         "Deals medium single target " E33_DARK " damage, applies <keyword id=\"StatusEffect_Mark\">Mark</> and 3 " E33_FT ". 2 hits.{bleed}" E33_SUN "\nThe hit that uses up the Mark adds 5."},
+         "Deals medium single target " E33_DARK " damage, applies <keyword id=\"StatusEffect_Mark\">Mark</> and 3 " E33_FT ". 2 hits.{bleed}" E33_SUN "\nOnly an ally can use the Mark, and adds 5."},
     Text{"DA_Skill_Sciel_SearingBond", "",
          "Deals medium single target " E33_DARK " damage. 1 hit.{bleed}\nApplies 5 " E33_FT ", also to every other " E33_BURNING " enemy, with damage." E33_SUN "\n" E33_FIRE "Fire</> hits add 2 to each."},
     Text{"DA_Skill_Sciel_SpectralSweep", "",
@@ -257,7 +266,7 @@ inline constexpr std::array kTexts = {
 
 #undef E33_PHYSICAL
 #undef E33_DARK
-#undef E33_MARKED
+#undef E33_ALLYS_MARK
 #undef E33_VIRTUOSE
 #undef E33_DEFENCELESS
 #undef E33_CHARGES
@@ -284,6 +293,8 @@ inline constexpr std::array kTexts = {
 #undef E33_W
 #undef E33_USE_EN
 #undef E33_USE_FR
+#undef E33_BACK_EN
+#undef E33_BACK_FR
 #undef E33_THAW_EN
 #undef E33_THAW_FR
 #undef E33_BRITTLE_EN

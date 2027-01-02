@@ -63,25 +63,30 @@ static void test_balance()
     CHECK(kind("DT_EnemyArchetype_OPBoss_Hard", "X") == "boss" && kind("DT_EnemyArchetype_Elite", "X") == "mini" && kind("DT_EnemyArchetype_Alpha_Easy", "X") == "mini");
     CHECK(kind("DT_EnemyArchetype_Weak", "X") == "normal" && kind("", "X") == "normal" && kind("DT_EnemyArchetype_Boss", "SM_Petank").empty());
     using V = std::vector<std::string>;
-    auto normal = [](const Rules& x, const char* e) { return extra_for(x, e, true, true); };
+    auto normal = [](const Rules& x, const char* e) { return extra_for(x, e, true); };
     CHECK(sent.extra && !from_host("boss 1 1 1").extra);
-    CHECK(normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier"});
+    CHECK((normal(r, "SM_Portier*1Lancelier*1Volester*1") == V{"SM_Abbest"} && normal(r, "SM_Portier*1") == V{"SM_Lancelier", "SM_Abbest", "SM_Volester"} && normal(r, "SM_Lancelier*2") == V{"SM_Volester", "SM_Abbest"}));
+    // Left out for good: tutorials and the story's first fights under each of their names, scenes, the prologue.
+    for (const char* e : {"SM_FirstPortier*1", "SM_FirstPortier_NoTuto*1", "SM_FirstLancelier*1", "SM_FirstLancelierNoTuto*1", "SM_Volester_TutoFlying*1", "SM_EvequeLuneScript*1", "GO_Curator_JumpTutorial*1", "GO_Curator_JumpTutorial_NoTuto*1", "GO_Cruler_JumpTutorial*1", "FB_Chalier_GradientCounterTutorial*1",
+                          "FB_Chalier_GradientCounterTutorial_NoTuto*1", "MM_Stalact_GradientAttackTutorial*1", "OL_VersoDisappears_Chevaliere*2", "L_MaelleTutorial*1", "LU_Act1_Mime", "LU_Act1_MaelleTutorialCivilian", "LU_Act1_MaelleNoTutorialCivilian"}) CHECK(normal(r, e).empty());
+    CHECK(std::is_sorted(std::begin(kExtra), std::end(kExtra), [](const auto& a, const auto& b) { return a.first < b.first; }));
+    for (const auto& [e, list] : kExtra) { const V x = normal(r, std::string(e).c_str()); CHECK(x.size() >= 1 && x.size() <= 3 && boss_helpers(e).empty() && std::none_of(x.begin(), x.end(), [](const std::string& n) { return n.find("Tuto") != n.npos || n.find("First") != n.npos || n.find("ALPHA") != n.npos || n.find("Alpha") != n.npos || n.find("Mime") != n.npos; })); }
     for (const char* e : {"MM_MirrorRenoir", "Petank_Orange", "WM_Petank_Alpha", "SI_Mime*1", "GO_LusterAlpha", "Merchant_Reacher", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
     CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Eveque*1").empty());
-    CHECK(extra_for(r, "SM_Portier*1", false, true).empty() && extra_for(r, "SM_Portier*1", true, false).size() == 1);
-    CHECK(extra_for(r, "SM_Eveque*1", false, true) == V{"SM_Lancelier"} && extra_for(r, "SM_Eveque*1", true, false).empty() && normal(r, "GO_Goblu").empty());
-    CHECK((extra_for(r, "GO_Bourgeon*1", false, true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
-    for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, false, true).size() == 3 && extra_for(r, e, true, false).empty());
+    CHECK(extra_for(r, "SM_Portier*1", true).size() == 3 && extra_for(r, "SM_Portier*1", false).empty() && extra_for(r, "SM_Eveque*1", false).empty());
+    CHECK(extra_for(r, "SM_Eveque*1", true) == V{"SM_Lancelier"} && normal(r, "GO_Goblu").empty());
+    CHECK((extra_for(r, "GO_Bourgeon*1", true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
+    for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, true).size() == 3);
     {
         size_t helpers = 0;
-        for (const char* e : {"Merchant_GoblusLair", "Merchant_GestralVillage1", "Merchant_GestralVillage2", "Merchant_SeaCliff", "Merchant_YellowForest"}) { const V x = extra_for(r, e, false, true); CHECK(!x.empty() && x.size() <= 2 && extra_for(r, e, true, false).empty()); helpers += x.size(); }
+        for (const char* e : {"Merchant_GoblusLair", "Merchant_GestralVillage1", "Merchant_GestralVillage2", "Merchant_SeaCliff", "Merchant_YellowForest"}) { const V x = extra_for(r, e, true); CHECK(!x.empty() && x.size() <= 2); helpers += x.size(); }
         CHECK(helpers == 7);
         CHECK(r.duo && sent.duo && !from_host(text(parse("duo off", defaults()))).duo && !from_host("boss 1 1 1").duo);
         using namespace e33::duel;
         const std::vector<Member> four{{"Frey", 0}, {"Lune", 1}, {"Maelle", 0}, {"Sciel", 1}};
         CHECK(is_merchant("Merchant_SeaCliff") && !is_merchant("SM_Portier*1") && !is_merchant("QUEST_Merchant_"));
-        for (const char* e : {"QUEST_BertrandBigHands*1", "QUEST_DominiqueGiantFeet*1", "QUEST_MatthieuTheColossus*1", "QUEST_JulienTinyHead*1"}) CHECK(is_arena(e) && is_duel(e) && !is_merchant(e) && extra_for(r, e, false, true).size() == 1);
-        CHECK(is_duel("GV_Sciel*1") && extra_for(r, "GV_Sciel*1", false, true).empty() && is_duel("Merchant_SeaCliff") && !is_arena("Merchant_SeaCliff"));
+        for (const char* e : {"QUEST_BertrandBigHands*1", "QUEST_DominiqueGiantFeet*1", "QUEST_MatthieuTheColossus*1", "QUEST_JulienTinyHead*1"}) CHECK(is_arena(e) && is_duel(e) && !is_merchant(e) && extra_for(r, e, true).size() == 1);
+        CHECK(is_duel("GV_Sciel*1") && extra_for(r, "GV_Sciel*1", true).empty() && is_duel("Merchant_SeaCliff") && !is_arena("Merchant_SeaCliff"));
         for (const char* e : {"GV_Golgra", "QUEST_DominiqueGiantFeet_ScielTuto*1", "SC_MirrorRenoir_GustaveEnd", "L_MaelleTutorial*1", ""}) CHECK(!is_duel(e));
         for (const std::vector<std::string>& h : {std::vector<std::string>{"Frey"}, {"Sciel"}, {"Monoco", "Lune"}}) CHECK(pick_heroes(pick_code(h)) == h && pick_code(h) <= 255);
         CHECK(pick_code({}) == 0 && pick_code({"X"}) == 0 && pick_code({"Frey", "Lune", "Maelle"}) == 0 && pick_heroes(0).empty() && pick_heroes(7).empty() && pick_heroes(0x10).empty() && pick_heroes(255).empty());
@@ -93,10 +98,10 @@ static void test_balance()
     }
     CHECK(normal(r, "RE_OrphelinAlpha") == V{"SC_Hexga"});
     std::vector<std::string> mimes;
-    for (const char* e : {"SM_Mime*1", "GO_Mime*1", "AS_Mime*1", "EN_Mime*1", "YF_Mime*1"}) { const V x = extra_for(r, e, false, true); CHECK(x.size() == 1 && std::find(mimes.begin(), mimes.end(), x[0]) == mimes.end()); mimes.push_back(x[0]); }
+    for (const char* e : {"SM_Mime*1", "GO_Mime*1", "AS_Mime*1", "EN_Mime*1", "YF_Mime*1"}) { const V x = extra_for(r, e, true); CHECK(x.size() == 1 && std::find(mimes.begin(), mimes.end(), x[0]) == mimes.end()); mimes.push_back(x[0]); }
     CHECK((normal(sent, "SC_LampMaster") == V{"SC_Hexga", "SC_CultistHeavy", "SC_CultistFlying"}));
     const Rules own = from_host(text(parse("extra SM_Portier*1 = none\nextra SC_LampMaster = SC_Hexga, SC_Rocher\nextra SM_Eveque*1 = none", defaults(), &bad)));
-    CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "SM_Eveque*1").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester"}));
+    CHECK((normal(own, "SM_Portier*1").empty() && normal(own, "SC_LampMaster") == V{"SC_Hexga", "SC_Rocher"} && normal(own, "SM_Eveque*1").empty() && normal(own, "SM_Abbest*2") == V{"SM_Volester", "SM_Lancelier"}));
     CHECK((*find(own, "normal", "X", true) == Change{5, 10, 5}) && (*find(own, "boss", "X", true) == Change{15, 10, 10}) && (*find(own, "boss", "X") == Change{25, 15, 15}) && !find(own, "", "X", true) && (*find(own, "normal", "X") == Change{15, 10, 10}));
     CHECK(r.skills && sent.skills && !from_host("boss 1 1 1").skills && !from_host(text(parse("skills off", defaults()))).skills);
     {   // plates and armor
@@ -288,7 +293,7 @@ static void test_balance()
     CHECK(goblu_skill({"HitEventBigHit", "SEQ_Goblu_BigHit_DirectorBP"}) == Skill::Slam && goblu_skill({"HitEventParryableDrain", "SEQ_Goblu_2hitCombox2_DirectorBP"}) == Skill::Punches);
     CHECK(goblu_skill({"PerformStandardHit", "ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "HighJumpAttackEvent"}) == Skill::Slam && goblu_skill({"ExecuteUbergraph_BP_jRPG_Enemy_Battle_Goblu", "FlowerExplodes"}) == Skill::Unknown && goblu_skill({}) == Skill::Unknown);
     using e33::skills::petank_helper_effect;
-    CHECK(extra_for(r, "Petank_Blue", false, true) == V{"SM_Volester"} && extra_for(r, "Petank_Yellow", false, true) == V{"GO_Demineur"} && extra_for(r, "Petank_Blue", true, false).empty());
+    CHECK(extra_for(r, "Petank_Blue", true) == V{"SM_Volester"} && extra_for(r, "Petank_Yellow", true) == V{"GO_Demineur"});
     CHECK(petank_helper_effect("Petank_Blue", "BP_EnemyBattle_Volester_C", true) == "Slow" && petank_helper_effect("Petank_Yellow", "BP_EnemyBattle_Demineur_C", false) == "Powerless");
     CHECK(petank_helper_effect("Petank_Orange", "BP_EnemyBattle_Luster_C", false) == "Slow" && petank_helper_effect("Petank_Orange", "BP_EnemyBattle_Luster_C", true) == "Powerless");
     CHECK(petank_helper_effect("Petank_Blue", "BP_EnemyBattle_Petank_Blue_C", false).empty() && petank_helper_effect("WM_Petank_Alpha", "X", false).empty() && petank_helper_effect("SM_Portier*1", "X", false).empty());
@@ -424,7 +429,11 @@ static void test_hero_texts()
     const std::string over = of("DA_Skill_Gustave_UnleashCharge", false, {}), slow = of("DA_Skill_Gustave_UnleashCharge", false, {true, true, 50, 25, 3, 1, 0});
     CHECK(over.find("-1 plate, Shock lasts 3 turns") != std::string::npos && slow.find("plate") == std::string::npos && slow.find(": Shock lasts 3 turns") != std::string::npos);
     CHECK(of("DA_Skill_Sciel_BadOmen", false, {}).find("2 hits.\n") != std::string::npos && of("DA_Skill_Sciel_BadOmen", true, {}).empty());
-    CHECK(of("DA_Skill_Lune_Revitalization", false, {}).empty() && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
+    for (const Text& t : kTexts)   // nobody can use a Mark of their own
+        if (const std::string en = of(t.asset, false, {}); en.find("Mark") != std::string::npos) CHECK(en.find("Marked") == std::string::npos && en.find("ally") != std::string::npos);
+    for (const Text& t : kTexts)   // every skill of Lune's that spends Stains says that 1 AP comes back
+        if (t.asset.find("_Lune_") != std::string_view::npos && of(t.asset, false, {}).find("Consumes</>") != std::string::npos) CHECK(of(t.asset, false, {}).find("(+1 ") != std::string::npos && of(t.asset, true, {}).find("(+1 ") != std::string::npos);
+    CHECK(of("DA_Skill_Lune_TreeOfLife", false, {}).empty() && of("DA_Skill_Lune_Revitalization", false, {}).find("(+1 ") != std::string::npos && of("DA_Skill_Lune_EarthSpike", false, {true, true, 50, 25, 3, 0}).find("plate") == std::string::npos);
 }
 
 static void test_hero_skills()
@@ -450,6 +459,7 @@ static void test_hero_skills()
     CHECK(stain_effect(kRebirth, {Lightning, Lightning, Lightning}) && stain_effect(kRebirth, {Lightning, Light, Light}) && !stain_effect(kRebirth, {Lightning, Lightning}) && !stain_effect(kRebirth, {Lightning, Lightning, Fire}));
     CHECK(stain_effect(kIceLance, {Earth}) && stain_effect(kIceLance, {Light}) && !stain_effect(kIceLance, {Dark, Dark}) && !stain_effect(kIceLance, {}));
     CHECK(!stain_effect("Other", {Light, Ice, Earth}));
+    CHECK(pays_back(kImmolation, spent({7, 3, 0, 0}, {7, 0, 0})) && pays_back("Other", {Dark}) && !pays_back(kImmolation, {}) && !pays_back(kImmolation, {0}) && !pays_back("", {Fire}));
     CHECK(stain_effect(kThunderfall, {Fire}) && stain_effect(kThunderfall, {Light}) && !stain_effect(kThunderfall, {Lightning}) && !stain_effect(kThunderfall, {}) && stain_effect(kElectrify, {Fire}) && !stain_effect(kElectrify, {Ice}));
     CHECK(stain_effect(kEarthRising, {Lightning}) && stain_effect(kEarthRising, {Light}) && !stain_effect(kEarthRising, {Earth}) && !stain_effect(kEarthRising, {}));
     CHECK(stain_effect(kHealingLight, {Earth, Earth}) && stain_effect(kHealingLight, {Earth, Light}) && stain_effect(kHealingLight, {Light, Light}));

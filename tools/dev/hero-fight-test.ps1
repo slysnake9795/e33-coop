@@ -12,6 +12,7 @@ param(
     [string]$Stages = "host,client,script",
     [int]$LimitSec = 600,
     [int]$SettleSec = 8,
+    [int]$PauseSec = 15,
     [string]$Win64 = "C:\Program Files (x86)\Steam\steamapps\common\Expedition 33\Sandfall\Binaries\Win64",
     [string]$Work = "$env:PUBLIC\e33test",
     [string]$Saves = "$env:LOCALAPPDATA\Sandfall\Saved\SaveGames",
@@ -19,18 +20,20 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot "start-game.ps1")
+function Beep-End { try { 1..3 | ForEach-Object { [Console]::Beep(1000, 500); Start-Sleep -Milliseconds 200 } } catch { } }   # Dan, 2027-01-01: every test
 $proc = "SandFall-Win64-Shipping"
 $rel = "ue4ss\Mods\E33Coop\dlls\main.dll"
 $dll = Join-Path $Win64 $rel
 $new = Join-Path $Build $rel
 $keep = "$dll.before-hero-fight-test"
 if (-not $SteamExe) { $SteamExe = (Get-ItemProperty "HKCU:\Software\Valve\Steam").SteamExe }
-if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; exit 1 }
-if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; exit 1 }
-if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; exit 1 }
-foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; exit 1 } }
+if (-not (Get-Process "steam" -ErrorAction SilentlyContinue)) { Write-Host "STOP: open Steam first."; Beep-End; exit 1 }
+if (Get-Process $proc -ErrorAction SilentlyContinue) { Write-Host "STOP: close the game first."; Beep-End; exit 1 }
+if ($Work -match '\s') { Write-Host "STOP: -Work must not contain spaces ($Work)."; Beep-End; exit 1 }
+foreach ($f in $dll, $new, (Join-Path $Saves "e33coop-test\REPEAT.sav")) { if (-not (Test-Path $f)) { Write-Host "STOP: not found: $f"; Beep-End; exit 1 } }
 $fakePeer = Get-ChildItem $Tools -Recurse -Filter "fakepeer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.FullName }
-if (-not $fakePeer) { Write-Host "STOP: fakepeer.exe not found in $Tools"; exit 1 }
+if (-not $fakePeer) { Write-Host "STOP: fakepeer.exe not found in $Tools"; Beep-End; exit 1 }
 # Left by a run that was cut off (power, closed window): that file is the real installed build.
 if (Test-Path $keep) { Copy-Item $keep $dll -Force; Remove-Item $keep }
 $before = (Get-FileHash $dll).Hash
@@ -75,7 +78,7 @@ function New-Scenario($stage) {
         close_pause = $true; action_delay_s = 1.5; combo_auto_success = 0; timeout_s = $LimitSec - 60; max_turns = 14; expect = @{ battle_end = "any" }
     }
     if ($stage -eq "client") { $sc.launch_args = @("-e33role=client", "-e33connect=127.0.0.1:7777", "-e33updates=off"); return $sc }
-    $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off")
+    $sc.wait_players = 1; $sc.launch_args = @("-e33role=host", "-e33port=7777", "-e33seed=1234", "-e33updates=off", "-e33rules=extra=off")
     if ($stage -eq "late") { $sc.party = @("Frey", "Lune"); $sc.late_hero = $true; $sc.max_turns = 6; return $sc }
     if ($stage -eq "host") {
         $sc.battle_party = @("Frey", "Lune"); $sc.max_turns = 17   # goes further, so that the recording never ends first
@@ -115,11 +118,8 @@ try {
         $peerArgs += @("--timeout", "$LimitSec", "--log", (Join-Path $dir "fakepeer.jsonl"))
         if ($stage -eq "client") { Start-Process $fakePeer -ArgumentList $peerArgs -WindowStyle Hidden }
         Write-Host "Fight '$stage': by itself, hands off."
-        & $SteamExe -applaunch 1903340 -windowed -ResX=1280 -ResY=720 "-e33test=$scenario" "-e33run=$dir"
-        $t0 = Get-Date
-        $game = $null
-        while (-not $game -and ((Get-Date) - $t0).TotalSeconds -lt 120) { Start-Sleep 2; $game = Get-Process $proc -ErrorAction SilentlyContinue | Select-Object -First 1 }
-        if (-not $game) { Look $false "the game did not start in 2 minutes. Is Steam asking you to confirm something?"; break }
+        $t0 = Start-Game $SteamExe $scenario $dir $Win64 $Saves $PauseSec
+        if (-not $t0) { Look $false "the game did not come up"; break }
         $joined = $stage -eq "client"
         $shot = Get-Date
         while ((Get-Process $proc -ErrorAction SilentlyContinue) -and ((Get-Date) - $t0).TotalSeconds -lt $LimitSec) {
@@ -203,3 +203,4 @@ Write-Host "Done, send me this file: $zip"
 Write-Host "Your normal build is back in the game: $back"
 Write-Host "Looks that went wrong: $script:badLines"
 Write-Host ($back -and $script:badLines -eq 0)
+Beep-End

@@ -1,8 +1,8 @@
 // The game computes the stats of every enemy in one place when it puts it in the arena (ComputeCharacterStats, from a table per kind of
 // enemy, difficulty and level). The result is changed there, before the enemy gets it: max HP, HP, speed and attack all follow.
 // XP and money are separate results of the same function and stay as they are.
-// The extra enemy (common/lineups.hpp) is put in the arena right after the last regular one, by the game's own function, while the game
-// is still placing enemies: it then goes through all the later steps with the others (sorting, places on the line, first turn). Two things only bosses need: in their fights the
+// Extra enemies (common/lineups.hpp) are put in the arena right after the last regular one, by the game's own function, while the game
+// is still placing enemies: they then go through all the later steps with the others (sorting, places on the line, first turn). Two things only bosses need: in their fights the
 // game doesn't line the enemies up, so the extra one is moved next to a boss that is too big for the arena's places; and an enemy that a
 // boss calls in later always asks for the same place, so it gets a free one when the extra enemy stands there.
 #include "balance.hpp"
@@ -69,7 +69,7 @@ void choose_extra(UObject* bm)
     int engage = 0;
     if (!g_now.on || !game::battle_params(encounter, id, engage)) return;
     const size_t regular = regular_spots(bm).size();
-    if (regular > 0 && regular < static_cast<size_t>(kSpots)) g_extra = extra_for(g_now, encounter, g_four, coop::role() != coop::Role::Solo);
+    if (regular > 0 && regular < static_cast<size_t>(kSpots)) g_extra = extra_for(g_now, encounter, coop::role() != coop::Role::Solo);
     if (g_extra.size() > kSpots - regular) g_extra.resize(kSpots - regular);
     g_mixed = !g_extra.empty();
     g_left = regular;
@@ -180,7 +180,7 @@ constexpr const char* kTemplate =
     "# normal = 15, 10, 10\r\n"
     "# One enemy only, by its name in the game's files:\r\n"
     "# MM_MirrorRenoir = 30, 15, 15\r\n"
-    "# Normal fights get one more enemy, some bosses get helpers. These are the numbers for those fights, normal enemies and bosses:\r\n"
+    "# Normal fights are filled up to four enemies, some bosses get helpers, with any number of heroes. These are the numbers for those fights with four heroes, normal enemies and bosses:\r\n"
     "# mixed = 5, 10, 5\r\n"
     "# mixed_boss = 15, 10, 10\r\n"
     "# No extra enemy, or other ones (three at most), in one fight:\r\n"
