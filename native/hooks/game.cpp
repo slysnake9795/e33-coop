@@ -1512,6 +1512,17 @@ bool map_destination(std::string& level, std::string& spawn_tag)
     return !level.empty() && level != "None";
 }
 
+bool jump_learned()
+{
+    UObject* lib = ue::find_object(STR("/Game/Gameplay/GlobalVariables/BP_GlobalVariablesFunctionLibrary.Default__BP_GlobalVariablesFunctionLibrary_C"));
+    UObject* ctx = explore_pawn();
+    if (!ctx) ctx = controller();
+    ue::Call c(lib, STR("HasUnlockedJump"));
+    if (!c || !ctx) return true;
+    c.set_object(STR("__WorldContext"), ctx);
+    return !c.invoke() || c.out_bool(STR("ReturnValue"), true);
+}
+
 bool change_map(const std::wstring& level, const std::wstring& spawn_tag)
 {
     UObject* lib = ue::find_object(STR("/Game/jRPGTemplate/Blueprints/Basics/FL_jRPG_CustomFunctionLibrary.Default__FL_jRPG_CustomFunctionLibrary_C"));

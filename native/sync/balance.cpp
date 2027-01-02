@@ -287,7 +287,16 @@ void load()
 
 } // namespace
 
-const std::string& mine() { return g_text; }
+// The host's answer goes to the others with the rules, so that the same enemies join everywhere.
+const std::string& mine()
+{
+    if (const bool jump = game::jump_learned(); jump != g_mine.jump) {
+        g_mine.jump = jump;
+        g_text = text(g_mine);
+        log().write("balance_jump", JsonObj().add("learned", jump));
+    }
+    return g_text;
+}
 bool duo_on() { return g_mine.on && g_mine.duo; }
 const Rules& now() { return g_now; }
 const Rules& planned() { return game::in_battle() ? g_now : g_mine; }
@@ -306,6 +315,7 @@ void init(HookBus& bus)
     bus.pre(fn(game::path::BattleMgr, L"SpawnEnemies"), [](HookCtx& ctx, UFunction*) {
         const size_t heroes = game::players().size();
         std::string from = "own";
+        mine();
         g_now = g_mine;
         if (coop::role() == coop::Role::Client) {
             std::string sent;

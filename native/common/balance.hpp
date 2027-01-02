@@ -72,6 +72,7 @@ struct Rules {
     bool wards_on = false;                      // enemies' shield against frost, shock and Burn (sync/ward.cpp)
     std::map<std::string, int> wards;
     ward::Numbers ward_numbers;
+    bool jump = true;                           // the heroes can jump over attacks. Off: no extra enemy whose attacks only a jump avoids. Set by the host from the game, not by balance.txt
 };
 
 inline Rules defaults()
@@ -187,6 +188,7 @@ inline Rules parse(std::string_view text, Rules base, std::vector<std::string>* 
             else if (bad) bad->push_back(line.substr(0, 100));
             continue;
         }
+        if (w[0] == "jump" && w.size() == 2 && (w[1] == "on" || w[1] == "off")) { base.jump = w[1] == "on"; continue; }
         if (w[0] == "extra") {
             if (w.size() == 2 && (w[1] == "on" || w[1] == "off")) { base.extra = w[1] == "on"; continue; }
             bool fine = w.size() >= 3 && w.size() <= 5;
@@ -220,6 +222,7 @@ inline std::string text(const Rules& r)
     for (const auto& [n, c] : r.by_name) out += (out.empty() ? "" : ";") + n + " " + num(c.hp) + " " + num(c.speed) + " " + num(c.attack);
     out += out.empty() ? "" : ";";
     out += r.extra ? "extra on" : "extra off";
+    if (!r.jump) out += ";jump off";
     out += r.duo ? ";duo on" : ";duo off";
     out += r.skills ? ";skills on" : ";skills off";
     const auto& a = r.armor_numbers;
@@ -267,6 +270,10 @@ inline std::string kind(std::string_view table, std::string_view enemy)
     return "normal";
 }
 
+// Extra enemies of Act 1 with an attack that only a jump avoids. The game teaches the jump at the end of the Manor in Flying Waters; before that, nobody can do anything about such a hit.
+// From the fight logs up to 2027-01-01: 11 of the Cruler's 32 hits, none of the other enemies of Spring Meadows and Flying Waters that join fights.
+inline bool needs_jump(const std::string& enemy) { return enemy == "GO_Cruler" || enemy == "SC_CultistHeavy"; }
+
 // The extra enemies of a fight, none for most bosses: normal fights are filled up to four, bosses get their helpers. In every co-op fight, however many heroes there are.
 inline std::vector<std::string> extra_for(const Rules& r, const std::string& encounter, bool coop)
 {
@@ -278,6 +285,7 @@ inline std::vector<std::string> extra_for(const Rules& r, const std::string& enc
     for (size_t pos = 0; pos < list.size();) {
         const size_t end = std::min(list.find(' ', pos), list.size());
         if (end > pos) out.push_back(list.substr(pos, end - pos));
+        if (end > pos && !r.jump && needs_jump(out.back())) out.back() = "GO_Demineur";
         pos = end + 1;
     }
     return out;

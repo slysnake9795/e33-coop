@@ -74,6 +74,12 @@ static void test_balance()
     for (const char* e : {"MM_MirrorRenoir", "Petank_Orange", "WM_Petank_Alpha", "SI_Mime*1", "GO_LusterAlpha", "Merchant_Reacher", "LU_Act1_Sophie", "EN_Francois", ""}) CHECK(normal(r, e).empty());
     CHECK(normal({}, "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Portier*1").empty() && normal(parse("extra off", defaults()), "SM_Eveque*1").empty());
     CHECK(extra_for(r, "SM_Portier*1", true).size() == 3 && extra_for(r, "SM_Portier*1", false).empty() && extra_for(r, "SM_Eveque*1", false).empty());
+    {   // before the jump is learned, and the joining PC hears it from the host
+        Rules early = r; early.jump = false;
+        CHECK(!from_host(text(early)).jump && from_host(text(r)).jump);
+        CHECK((normal(from_host(text(early)), "GO_Demineur*2") == V{"GO_Luster", "GO_Demineur"} && normal(r, "GO_Demineur*2") == V{"GO_Luster", "GO_Cruler"} && normal(early, "GO_Luster*2_Demineur*1") == V{"GO_Demineur"}));
+        for (const auto& [e, list] : kExtra) { const V x = normal(early, std::string(e).c_str()); CHECK(x.size() == normal(r, std::string(e).c_str()).size() && std::find(x.begin(), x.end(), "GO_Cruler") == x.end()); }
+    }
     CHECK(extra_for(r, "SM_Eveque*1", true) == V{"SM_Lancelier"} && normal(r, "GO_Goblu").empty());
     CHECK((extra_for(r, "GO_Bourgeon*1", true) == V{"GO_Luster"} && normal(r, "QUEST_GrownBourgeon").size() == 2 && normal(r, "YF_GlaiseBoss*1") == V{"YF_Jar", "YF_Potier"}));
     for (const char* e : {"SM_Lancelier_Alpha", "FB_TroubadourAlpha", "SM_Abbest_Alpha*1", "WM_Bruler_Alpha"}) CHECK(extra_for(r, e, true).size() == 3);

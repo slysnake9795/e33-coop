@@ -220,6 +220,7 @@ bool set_pawn_visible(UObject* pawn, bool visible);    // SetActorHiddenInGame +
 std::vector<std::string> function_names(UObject* o, const std::vector<std::string>& needles, size_t max = 80);
 // Destination d'un changement de niveau en cours (GI : LevelDestinationAssetName, SpawnPointTag).
 bool map_destination(std::string& level, std::string& spawn_tag);
+bool jump_learned();   // in fights: the story teaches it at the end of the Manor (BP_GlobalVariablesFunctionLibrary_C:HasUnlockedJump). True if the game gives no answer
 bool change_map(const std::wstring& level, const std::wstring& spawn_tag);   // FL_jRPG_CustomFunctionLibrary_C:ChangeMapByAssetName
 // Points de passage du jeu entre niveaux (BP_jRPG_MapTeleportPoint_C : sorties de zone, entrées sur la carte du monde).
 struct TeleportPoint {
