@@ -970,7 +970,7 @@ is the game's `AddTurnSkip`. The game's own Freeze isn't used, since any damage 
 Build 176 (one PC with a stand-in, both sides): 29 turns with frost, freezing, both thaws and brittle alike on both sides, no correction; still with the old limit of 40% per hit and Slow counting.
 Build 189 (host's side): one Ice Lance, 171 of a Portier's 1125 health, gave 6 of its 9 frost (what it gives without the limit too), and with its Slow on top the Portier didn't freeze.
 **Fixed after build 268** (2027-01-02): the ice look gave a thawed body a wrong animation speed back (`GlobalAnimRateScale` is a float and was read as a double), so it stayed in one pose and its next attack never ended, which stopped the fight. In every build with the ice look
-(from about 183 on); no earlier log has an enemy that attacks after a thaw. The log now says the speed read back (`frozen_still`, `speed`). Not seen in the game yet.
+(from about 183 on); no earlier log has an enemy that attacks after a thaw. Seen on build 275: after a thaw by fire the Évêque attacked and ended its turn as before the freeze (one PC, host's side).
 **Open**: two real PCs. The mark is text, Dan wants it like the game's Burn stacks once the math is settled. A frozen hero can still parry and dodge.
 
 ## D56 — Sciel in Twilight: stacking bleed, half of the plates, and a matching card (2026-12-31, Dan's design)
@@ -1209,7 +1209,7 @@ nor gives frost or Shock. Small health bars, with their plates and Wards, show o
 also when a Ward comes back, but Thermal Transfer doesn't double it then. Burn's damage still doesn't wear a Ward down. Bleed is the only ailment that goes past a Ward.
 How: the game gives Burn itself (`ActivateBuff`, right after the hit), one status per cast with its stacks. The mod makes the game's roll for it fail (the same `RandomFloatInRange` that `coop_draws.cpp` replaces), so that nothing of it shows; should it stick all the same, it is taken off at once
 (`burn_warded` in the log: `rolled`, `taken_off`). Test: `ward-test.ps1 -Stage burn`, about 10 turns.
-**Seen** (build 268, one PC, host's side): Burn kept off twice by a Ward and once after the hit that broke it, each time by the failed roll; Burn stuck once the Ward was gone. That fight then stopped because of the ice look (D55), so the old Burn under a Ward that came back is only seen for one tick.
+**Seen** (build 268, one PC, host's side): Burn kept off twice by a Ward and once after the hit that broke it, each time by the failed roll; Burn stuck once the Ward was gone. That fight then stopped because of the ice look (D55), so the rest was seen on build 275: the Ward came back at the thaw, no new Burn, and the old one went on under it.
 
 ## D70 — Every normal fight has four enemies (2027-01-01, Dan: "make it happen four enemies no matter what")
 **Before**: one more enemy, and only with four heroes. That condition was Claude's, not Dan's.
