@@ -510,6 +510,7 @@ struct EnemyWalk {
     bool over = false, done = false;
     int refused = 0;
     double kept = -1;   // since when it stands still and is after nobody
+    double parked = -1; // "parks": s at the end as if its hero were far away: the enemy lies at the level's zero point, as build 276 told it
 
     void look(const proto::Message& m, uint8_t me, const std::optional<proto::PilotState>& host, double now, JsonLog& log)
     {
@@ -522,6 +523,7 @@ struct EnemyWalk {
                     over = done = true;
                     log.write("enemy_walk_noticed", JsonObj().add("s", now - kept).add("n", x.number).add("after_them", (x.flags & proto::kEnemyAlert) != 0));
                 }
+                else if (parked >= 0 && !over && x.number > e.number) { over = done = true; log.write("enemy_walk_back", JsonObj().add("s", now - began).add("n", x.number)); }
                 else if (!over && x.number > e.number) { ++refused; e.number = x.number + 1; log.write("enemy_walk_taken", JsonObj().add("n", x.number)); }
             }
             return;
@@ -550,7 +552,16 @@ struct EnemyWalk {
         next = now + 0.1;
         const double t = now - began, r = cfg["radius"].as_number(250), v = cfg["speed"].as_number(250), a = a0 + v / r * t;
         const double s = cfg["s"].as_number(14), keep = cfg["keep"].as_number(0);
-        over = t > s + keep;
+        const double parks = cfg["parks"].as_number(0);
+        over = t > s + keep + parks;
+        if (parks > 0 && t > s + keep) {
+            if (parked < 0) { parked = now; log.write("enemy_walk_parked", JsonObj().add("s", t).add("refused", refused).add("x", e.x).add("y", e.y)); }
+            e.x = e.y = e.z = e.vx = e.vy = e.vz = 0;
+            e.flags = over ? proto::kEnemyLetGo : 0;
+            say(me, now, over, send);
+            if (over) log.write("enemy_walk_over", JsonObj().add("s", t).add("refused", refused));
+            return;
+        }
         if (keep > 0 && t > s) {
             if (kept < 0) { kept = now; log.write("enemy_walk_stands", JsonObj().add("s", t).add("refused", refused).add("x", e.x).add("y", e.y)); }
             e.vx = e.vy = e.vz = 0;

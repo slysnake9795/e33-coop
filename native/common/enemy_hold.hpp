@@ -101,6 +101,17 @@ private:
 
 struct Pose { double pos[3]{}; double vel[3]{}; double yaw = 0; };
 
+// The game puts an enemy whose part of the level isn't loaded to sleep, and parks it at the level's zero point meanwhile (session of 2027-01-01). Awake it is put
+// back where it was. post: where it was first seen awake, if it was.
+constexpr int kAsleep = 10;          // its CurrentAiState then
+constexpr double kDeep = 3000, kFalls = 1000;   // units below its post, units a second downwards: falling, the ground under it isn't loaded there
+inline bool parked(const double pos[3], const double* post)
+{
+    if (std::hypot(pos[0], pos[1]) > 300) return false;
+    return post ? std::hypot(pos[0] - post[0], pos[1] - post[1]) > 1500 || std::fabs(pos[2] - post[2]) > kDeep : std::fabs(pos[2]) < 300;
+}
+inline bool falling(double z, double vz, const double* post) { return vz < -kFalls || (post && z < post[2] - kDeep); }
+
 // The other game's clock in this one's time: the quickest message counts, the others were held up on the way.
 class Clock {
 public:

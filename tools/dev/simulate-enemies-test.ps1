@@ -28,7 +28,7 @@ $bad = $env:SIM_BAD -eq "1"
 $l = @(); $n = if ($bad) { 0 } else { 56 }
 for ($i = 0; $i -lt $n; $i++) { $a = $i * 0.25; $l += '{"ev":"fl_enemy","data":{"is":{"enemy":"X","x":' + [int](250 * [Math]::Cos($a)) + ',"y":' + [int](250 * [Math]::Sin($a)) + ',"speed":250,"off":2}}}' }
 if ($join -and -not $bad) { $l += '{"ev":"fl_enemy_caught","data":{"s":5.5,"noticed":true}}'; $l += '{"ev":"coop_battle_request","data":{"enemy":"X"}}' }
-elseif (-not $bad) { $l += '{"ev":"fl_enemy_back","data":{"t":20}}'; $l += '{"ev":"fl_enemy_fought","data":{"s":6}}' }
+elseif (-not $bad) { $l += '{"ev":"enemy_astray","data":{"enemy":"X","player":1,"x":0,"y":0,"z":0}}'; $l += '{"ev":"fl_enemy_back","data":{"t":20}}'; $l += '{"ev":"fl_enemy_fought","data":{"s":6}}' }
 $l += '{"ev":"enemy_state","data":{"mine":5,"theirs":0}}'
 [IO.File]::WriteAllLines((Join-Path $dir "e33coop-x.jsonl"), [string[]]$l)
 $peer = @(if ($bad) { '{"ev":"enemy_walk_taken","data":{"n":3}}' } else { '{"ev":"enemy_walk","data":{"id":1}}' })

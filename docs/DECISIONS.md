@@ -1264,10 +1264,14 @@ A new holder's enemy goes on from where it stands. Taken over somewhere else, it
 **Cost**: one search by class every 3 s (about 1 ms), none by path; `enemies` in the profile. Enemies further than 70 m are looked at once a second.
 **First runs, leader's side, one PC with a stand-in** (builds 254 and 262): an enemy walked by the other game goes the same way here (34 m, never off its place), and after it was let go it noticed the hero, came and started the fight. `CurrentAiState`: 4 at its post, 6 notices somebody, 2 after the hero, 9 after its fight. `IsChasingPlayer` stayed false while it ran at the hero, so state 2 counts as well from the next build on. **Joining side** (build 267, stand-in as the host): an enemy that the host's game ran noticed the joining player after 0.2 s, was taken over there, ran over, caught that player after 6 s, and the host was asked for the fight.
 
-**Falling enemies** (after Dan missed the Bourgeon in Flying Waters on build 276; whether this was the cause isn't proven): an enemy that falls faster than 10 m/s, or is 30 m below where it was first seen, is let go of by its holder, and nobody follows it down. Where it was shown it goes back to its last firm place (`enemy_falls` in the log).
+**First session of two real PCs** (build 276, 2027-01-01, about 3 hours, leader's log): within 70 m of the hero 31 handovers, none a jump, and a shown enemy was never off its place. But a Bourgeon and a Mime of Flying Waters were gone.
+The game puts enemies whose part of the level isn't loaded to sleep (`CurrentAiState` 10) and parks them at the level's zero point, all at the same one; awake again it puts them back where they were. The holder told the others that place. There the enemy
+was put to the zero point, awake, fell out of the level and was deleted, and a rest didn't bring it back. Nothing of that is saved: loading the area anew does.
+**Rule since**: a game holds no enemy that sleeps there, is parked at the zero point, falls faster than 10 m/s or is 30 m below its post. Such places are never followed: an enemy that was shown goes back to its last firm place.
+One that sleeps here is left alone, and only walks again once the game has woken it. `enemy_astray` in the log: an awake one in such a place, or another game telling one.
 
-**To find out**: whether these states cover every kind, Petanks too, and two real PCs.
-**Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side, with `-Joining 1` one on the joining side. Not seen between two real PCs yet.
+**To find out**: Petanks. The joining player's side of a session, and whether all enemies are there with this rule.
+**Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side, where the stand-in also tells the zero point, with `-Joining 1` one on the joining side.
 
 ## D74 — A Mark is for the others (2027-01-01, Dan: "make it only an ally useable thing", "that mark has to come from somewhere else. coop baby")
 

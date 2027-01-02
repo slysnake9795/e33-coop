@@ -1,6 +1,7 @@
 # Enemies walking around are in the same place for both players, docs/DECISIONS.md D73. One launch, about 3 minutes, everything by itself. The game hosts, fakepeer.exe is the other player.
 #   1. The hero is put near the closest enemy. The other player's game takes that enemy and walks it in circles for 14 s: it has to walk the same circles here.
-#   2. The other game lets go of it: it has to be awake here again. The hero walks up to it, and a fight has to come of it.
+#   2. The other game tells it at the level's zero point, where the game parks sleeping enemies (this took the Bourgeon away on 2027-01-01), then lets go of it: here it
+#      has to stay in its place and be awake again. The hero walks up to it, and a fight has to come of it.
 #   3. After the fight this game runs its enemies again.
 # With -Joining 1 the game is the joining player's (Lune), the stand-in hosts and leads. About 3 minutes too:
 #   1. as above, with the leader's game walking the enemy.
@@ -73,7 +74,7 @@ $scenario = [ordered]@{
 $other = [ordered]@{
     player_name = "FakeClient"; game_build = 23765773; mod_version = "current"; gameplay_mods = @(); join = $true; session = $true
     actions = @($attack); defense_turns = @(, @("parry"))
-    enemy_walk = @{ near = 1500; s = 14; radius = 250; speed = 250 }
+    enemy_walk = @{ near = 1500; s = 14; radius = 250; speed = 250; parks = 1.5 }
 }
 if ($Joining) {
     $scenario = [ordered]@{
@@ -143,6 +144,8 @@ try {
             Look (@(& $ev "coop_battle_request").Count -ge 1) "it caught her$(if ($caught) { ' ' + [Math]::Round($caught.s, 1) + ' s after she stood in front of it' + $(if ($caught.s -gt 12) { ', but only when she walked up to it' } else { ', by itself' }) })"
             Look (@(& $ev "fight_requested_again" (Join-Path $dir "stand-in.jsonl")).Count -ge 1) "the leader's game was asked for the fight"
         } else {
+            $zero = @(& $ev "enemy_astray" | Where-Object { $_.player -eq 1 -and $_.x -eq 0 -and $_.y -eq 0 }).Count; $gone = @($seen | Where-Object { $_.off_me -gt 5000 }).Count
+            Look ($zero -ge 1 -and $gone -eq 0) "the other game put it to sleep outside the level, and it stayed in its place here"
             Look (@(& $ev "fl_enemy_back").Count -eq 1) "the other game let go of it, and it was given back here"
             $fought = @(& $ev "fl_enemy_fought"); $left = @(& $ev "enemy_state") | Select-Object -Last 1
             $stuck = @(& $ev "fl_enemy_stuck").Count

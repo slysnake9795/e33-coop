@@ -6,6 +6,7 @@
 //  - It goes on watching and can still be touched on those PCs. Once it sees the hero there, and isn't after another one, that game takes it over, and it
 //    hunts by itself from where it stands. So nothing has to be made up for an enemy to notice either player.
 //  - Its mind keeps running meanwhile. It only can't walk, so nothing has to be woken up when this game takes it.
+//  - An enemy far from a hero sleeps in that game, parked at the level's zero point. It is left alone there, and nobody is told that place.
 //  - In a fight, a scene, a loading or a pause this game runs none and moves none.
 #include "explore_internal.hpp"
 
@@ -20,8 +21,6 @@ namespace hold = enemy_hold;
 constexpr double kSee = 7000;            // units, 70 m: closer enemies are looked at 10 times a second and shown in every frame, others now and then
 constexpr int kHunts = 2;                // CurrentAiState of an enemy that is after the hero. Also seen: 4 at its post, 6 notices somebody, 9 after its fight
 constexpr double kScan = 3.0;            // s between two searches for enemies that were loaded meanwhile (about 1 ms each)
-constexpr double kFalls = 1000;          // units a second downwards: no enemy walks like that, the ground under it isn't loaded there
-constexpr double kDeep = 3000;           // units below where it was first seen: the same
 constexpr size_t kBytes = 1000;          // a message has to fit into one packet
 
 struct Enemy {
@@ -33,8 +32,9 @@ struct Enemy {
     hold::Pose is;                       // as last looked at
     double off_me = 1e9;
     hold::Pose safe;                     // where it last stood or walked, not falling
-    double first_z = 0;
-    bool seen = false, falls = false;    // falls: through ground that isn't loaded; nobody else may follow it there
+    double post[3]{};                    // where it was first seen awake
+    bool seen = false;                   // post is known
+    bool lost = false;                   // asleep, parked or falling here: this game can't run it, and nobody else may follow it there
     bool after_me = false, gone = false; // gone: beaten or hidden
     int ai = -1;
     std::string montage;
@@ -56,6 +56,9 @@ struct Enemy {
 std::map<uint32_t, Enemy> known;
 std::map<uint8_t, hold::Clock> clocks;
 std::string level_is;
+struct Sleeper { ue::Kept kept; bool ticked; };
+std::vector<Sleeper> sleepers;           // given back asleep: their movement goes on again once the game has woken them
+double next_wake_look = 0;
 double next_scan = 0, fight_at = -100, state_at = 0;
 bool paused = false, was_able = false;
 double next_pause_look = 0;
@@ -86,6 +89,25 @@ void set_velocity(UObject* cmc, const double v[3])
     }
 }
 
+// The mind says it at once, the looks at it are up to a second apart.
+bool asleep(UObject* o) { return static_cast<int>(ue::get_int(o, STR("CurrentAiState"), -1)) == hold::kAsleep; }
+
+// The game itself switches the movement of far enemies off, and on again when the hero comes near. That may have happened meanwhile.
+void walks_again(bool ticked, UObject* o) { set_ticks(ue::get_object(o, STR("CharacterMovement")), ticked || !ue::get_bool(o, STR("LODOptimizationActive"))); }
+
+// Also while nobody else is there any more.
+void wake_sleepers()
+{
+    if (sleepers.empty() || s.now < next_wake_look) return;
+    next_wake_look = s.now + 0.25;
+    std::erase_if(sleepers, [](const Sleeper& w) {
+        UObject* o = w.kept.get();
+        if (o && asleep(o)) return false;
+        if (o) walks_again(w.ticked, o);
+        return true;
+    });
+}
+
 // The game has the enemy back: it walks by itself again.
 void give_back(Enemy& e, const char* why)
 {
@@ -99,8 +121,8 @@ void give_back(Enemy& e, const char* why)
     UObject* cmc = ue::get_object(o, STR("CharacterMovement"));
     const double none[3]{};
     set_velocity(cmc, none);
-    // The game itself switches the movement of far enemies off, and on again when the hero comes near. That may have happened meanwhile.
-    set_ticks(cmc, e.ticked || !ue::get_bool(o, STR("LODOptimizationActive")));
+    if (asleep(o)) sleepers.push_back({e.kept, e.ticked});   // no ground under it now: walking it would fall
+    else walks_again(e.ticked, o);
     log().write("enemy_back", JsonObj().add("enemy", e.name).add("why", why).add("off_me", std::round(e.off_me)).add("ticked", e.ticked));
 }
 
@@ -196,13 +218,16 @@ void scan()
     }
 }
 
-bool sinks(const Enemy& e, double z, double vz) { return vz < -kFalls || (e.seen && z < e.first_z - kDeep); }
+const double* post_of(const Enemy& e) { return e.seen ? e.post : nullptr; }
+bool astray(const Enemy& e, const double pos[3], double vz) { return hold::parked(pos, post_of(e)) || hold::falling(pos[2], vz, post_of(e)); }
 
-void told_fall(const Enemy& e, int player, double z, double vz)
+// player: whose game has it there. Every enemy sleeps when its hero is far, so only what shouldn't happen is written.
+void told_astray(const Enemy& e, int player, const double pos[3], double vz)
 {
     static int written = 0;
-    bump("enemies_falling");
-    if (++written <= 100) log().write("enemy_falls", JsonObj().add("enemy", e.name).add("player", player).add("z", std::round(z)).add("first_z", std::round(e.first_z)).add("vz", std::round(vz)).add("off_me", std::round(e.off_me)));
+    bump("enemies_astray");
+    if (++written <= 200)
+        log().write("enemy_astray", JsonObj().add("enemy", e.name).add("player", player).add("x", std::round(pos[0])).add("y", std::round(pos[1])).add("z", std::round(pos[2])).add("vz", std::round(vz)).add("ai", e.ai).add("seen", e.seen).add("post_z", std::round(e.post[2])).add("off_me", std::round(e.off_me)));
 }
 
 // Where it is, and whether it is after this player's hero.
@@ -214,17 +239,19 @@ void look(Enemy& e, UObject* o, const double me[3])
     std::copy(ps.vel, ps.vel + 3, e.is.vel);
     e.is.yaw = ps.yaw;
     e.off_me = dist(ps.pos, me);
-    if (!e.seen) { e.seen = true; e.first_z = ps.pos[2]; e.safe = e.is; }
-    const bool falls = sinks(e, ps.pos[2], ps.vel[2]);
-    if (falls && !e.falls) told_fall(e, static_cast<int>(s.me), ps.pos[2], ps.vel[2]);
-    e.falls = falls;
-    if (!falls && std::fabs(ps.vel[2]) < 300) e.safe = e.is;
     e.gone = ue::get_bool(o, STR("bHidden")) || ue::get_bool(o, STR("IsInBattle"));
     const bool chases = ue::get_bool(o, STR("IsChasingPlayer")), sees = ue::get_bool(o, STR("HasCharacterInVisionCones")) && ue::get_double(o, STR("DetectionProgress")) > 0;
     const bool stunned = ue::get_bool(o, STR("IsStunned")) || ue::get_bool(o, STR("IsStun"));
     const int ai = static_cast<int>(ue::get_int(o, STR("CurrentAiState"), -1));
+    const bool sleeps = ai == hold::kAsleep, strays = !sleeps && astray(e, ps.pos, ps.vel[2]);
+    if (strays && !e.lost) told_astray(e, static_cast<int>(s.me), ps.pos, ps.vel[2]);
+    e.lost = sleeps || strays;
+    if (!e.lost) {
+        if (!e.seen) { e.seen = true; std::copy(ps.pos, ps.pos + 3, e.post); }
+        if (std::fabs(ps.vel[2]) < 300) e.safe = e.is;
+    }
     // While it runs at the hero the game says neither "chases" nor always "sees", only its state does (test of build 262).
-    e.after_me = !e.gone && (chases || sees || stunned || ai == kHunts);
+    e.after_me = !e.gone && !e.lost && (chases || sees || stunned || ai == kHunts);
     if (ai != e.ai) {
         static int written = 0;
         if (e.ai >= 0 && ++written <= 400)
@@ -259,6 +286,7 @@ void show(Enemy& e, UObject* o)
         jump = !e.blend.begin(e.is, want, s.now);
         e.shown = true;
         e.ticked = ticks(cmc);
+        std::erase_if(sleepers, [&](const Sleeper& w) { if (!w.kept.is(o)) return false; e.ticked = w.ticked; return true; });
         set_ticks(cmc, false);
         e.hold_at = s.now + 1;
         e.put = e.is;
@@ -310,12 +338,13 @@ void received(const proto::EnemyStates& m)
         Enemy& e = it->second;
         if (w.flags & proto::kEnemyLetGo) { e.claim.let_go(m.player, w.number); e.track.clear(); continue; }
         const uint8_t before = e.claim.holder();
-        if (sinks(e, w.z, w.vz)) {   // not down there with it: back to where it last stood, and this game runs it
+        if (const double at[3]{w.x, w.y, w.z}; astray(e, at, w.vz)) {   // not there with it: back to where it last stood, and this game runs it
             if (before != m.player) continue;
-            told_fall(e, static_cast<int>(m.player), w.z, w.vz);
+            told_astray(e, static_cast<int>(m.player), at, w.vz);
             if (UObject* o = e.shown ? e.kept.get() : nullptr) {
-                give_back(e, "falls there");
-                game::teleport_pawn(o, e.safe.pos, e.safe.yaw, true);
+                const bool sleeps = asleep(o);
+                give_back(e, "astray there");
+                if (!sleeps && e.seen) game::teleport_pawn(o, e.safe.pos, e.safe.yaw, true);
             }
             e.claim.drop();
             e.track.clear();
@@ -368,6 +397,7 @@ void release_all(const char* why)
 
 void tick()
 {
+    wake_sleepers();
     if (!sharing()) { if (!known.empty()) release_all("alone"); return; }
     UObject* pawn = game::explore_pawn();
     const bool world = pawn && !game::in_battle() && !game::map_change_in_progress();
@@ -415,8 +445,8 @@ void tick()
                 tally.off_max = std::max(tally.off_max, off);
             }
             hold::Seen seen;
-            seen.may = may && !e.gone && !e.falls;
-            if (e.falls && e.claim.holder() == s.me) { lost.push_back(words(id, e, proto::kEnemyLetGo)); lost.back().montage.clear(); lost.back().vz = 0; }
+            seen.may = may && !e.gone && !e.lost;
+            if (e.lost && e.claim.holder() == s.me) { lost.push_back(words(id, e, proto::kEnemyLetGo)); lost.back().montage.clear(); lost.back().vz = 0; }
             seen.after_me = e.after_me;
             seen.mine = e.off_me;
             double at[3];
@@ -442,6 +472,7 @@ void tick()
         if (!e.claim.heard(s.now) || e.gone) { give_back(e, e.gone ? "gone" : "nobody has it"); continue; }
         if (e.shown && e.off_me >= kSee && s.now < e.show_at) continue;
         e.show_at = s.now + 0.3;
+        if (e.lost || asleep(o)) { give_back(e, "asleep here"); continue; }   // this game wakes it where it was
         show(e, o);
     }
     if (!lost.empty()) send(lost, true);

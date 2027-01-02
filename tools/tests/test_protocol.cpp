@@ -604,6 +604,12 @@ static void test_enemy_hold()
         CHECK(none < 1.0);
         CHECK(changes <= 6);
     }
+    {   // the Bourgeon of Flying Waters, 2027-01-01: asleep at the zero point, then falling from there
+        const double post[3]{-143431, 3002, 8036}, zero[3]{0, 0, 0}, near[3]{-143000, 3100, 7900}, low[3]{0, 0, -90}, home[3]{0, 50, 20};
+        CHECK(h::parked(zero, post) && h::parked(zero, nullptr) && h::parked(low, post));
+        CHECK(!h::parked(near, post) && !h::parked(near, nullptr) && !h::parked(zero, home));
+        CHECK(h::falling(4000, -200, post) && h::falling(8000, -1500, nullptr) && !h::falling(7900, -400, post) && !h::falling(0, 0, nullptr));
+    }
     {   // the other game goes without a word
         h::Claim c(0);
         CHECK(c.hear(1, 9, true, 1.0, 0));
