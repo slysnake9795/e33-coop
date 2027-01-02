@@ -794,7 +794,7 @@ bool handle_battle_common(Peer& p, proto::Message& m)
 
 uint8_t free_player_id()
 {
-    for (uint8_t id = 1; id <= kMaxClients; ++id) {
+    for (uint8_t id = 1; id <= s.max_clients; ++id) {
         bool used = false;
         for (auto& p : s.peers) if (p.accepted && p.drop.empty() && p.player_id == id) used = true;
         if (!used) return id;
@@ -852,7 +852,7 @@ void handle(Peer& p, proto::Message& m)
                 for (auto& x : s.gameplay_mods) if (std::find(h->gameplay_mods.begin(), h->gameplay_mods.end(), x) == h->gameplay_mods.end()) diff += " hôte seul=" + x;
                 for (auto& x : h->gameplay_mods) if (std::find(s.gameplay_mods.begin(), s.gameplay_mods.end(), x) == s.gameplay_mods.end()) diff += " client seul=" + x;
             }
-            if (diff.empty() && free_player_id() == 0xFF) { reason = proto::RejectReason::SessionFull; diff = "partie complète (3 joueurs)"; }
+            if (diff.empty() && free_player_id() == 0xFF) { reason = proto::RejectReason::SessionFull; diff = "partie complète (" + std::to_string(s.max_clients + 1) + " joueurs)"; }
             if (!diff.empty()) {
                 reject(p, reason, diff);
                 // Écart de version du mod : le côté le plus ancien est invité à mettre à jour (native/sync/update).
@@ -1332,6 +1332,7 @@ void read_settings()
     if (const std::wstring t = arg(L"e33turntimer"); !t.empty()) s.turn_timer_s = static_cast<uint16_t>(std::wcstoul(t.c_str(), nullptr, 10));
     s.duo_parry = arg(L"e33duoparry") != L"0";
     if (const std::wstring v = arg(L"e33readyidle"); !v.empty()) s.ready_idle_s = std::wcstod(v.c_str(), nullptr);
+    if (cmdline::test_mode() && arg(L"e33maxplayers") == L"4") s.max_clients = 3;   // tools/dev/players-test.ps1: a fourth player, in tests only
     if (const std::wstring v = arg(L"e33stuckturn"); !v.empty()) s.stuck_turn_s = std::wcstod(v.c_str(), nullptr);
     s.turn_align = arg(L"e33turnalign") != L"0";   // démarrage synchronisé des tours ennemis, par défaut depuis le 2026-10-24 (D28)
     s.enemy_done = arg(L"e33enemydone") != L"0";   // fin d'action ennemie publiée et utilisée, par défaut depuis le 2026-10-25 (D36)

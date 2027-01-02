@@ -346,6 +346,7 @@ struct State {
     bool imposing = false;                                 // une défense imposée est en cours (pas une entrée parasite)
     bool repairing = false;                                // réparation d'état en cours : ses tirages (ActivateBuff…) ne prennent pas de rang du tour
     bool turn_dep = false;                                 // -e33turndep=1 : attente du TurnStart par dépendance de début de tour (essai)
+    uint8_t max_clients = kMaxClients;                     // host: -e33maxplayers=4 in a test launch makes it 3
     double ready_idle_s = kReadyIdleTimeout;               // hôte : -e33readyidle=N
     double stuck_turn_s = kStuckTurnTimeout;               // hôte : -e33stuckturn=N
     bool turn_align = true;                                // hôte : démarrage synchronisé des tours ennemis (-e33turnalign=0 : coupé, D28)
