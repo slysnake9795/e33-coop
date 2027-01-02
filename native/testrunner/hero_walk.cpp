@@ -22,6 +22,7 @@
 #include "../hooks/game.hpp"
 #include "../hooks/log.hpp"
 #include "../hooks/ue.hpp"
+#include "../sync/coop.hpp"
 #include "../sync/explore.hpp"
 
 using namespace RC;
@@ -372,11 +373,19 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
     static bool seen = false;
     static P3 at{}, stood{};
     static double stood_at = 0;
-    static int turn = 0;
+    static int turn = 0, asked = 0;
+    static double waits = -1, still = -1, caught = -1;
+    const bool catches = st["catches"].as_bool(false);
+    if (catches && !first && waits >= 0) {   // first of all: the hero may be gone into the fight already
+        if (caught < 0 && coop::counter("battle_requests_sent") > asked) { caught = t; log().write("fl_enemy_caught", JsonObj().add("s", t - waits).add("noticed", back_at >= 0)); ++s.counts["enemy_caught"]; }
+        if (caught >= 0 && t - caught > 2) return true;
+    }
     UObject* me = game::explore_pawn();
     P3 p{};
     if (!where(me, p)) return false;
     if (first) {
+        waits = still = caught = -1;
+        asked = coop::counter("battle_requests_sent");
         UObject* e = game::find_world_enemy("");
         if (!e || !where(e, at)) { err = "enemy: none in this level"; return false; }
         name = ue::short_name(e);
@@ -399,6 +408,20 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
         if (!is.empty()) {
             if (!seen) { seen = true; ++s.counts["enemy_seen"]; }
             log().write("fl_enemy", JsonObj().raw("is", is));
+            if (catches && waits < 0) {   // its walk is over, the other game lets it stand there: in front of it now, where it can see this hero
+                json::Value v;
+                std::string bad;
+                if (!json::parse(is, v, bad) || v["speed"].as_number(0) > 10 || t < 5) still = -1;
+                else if (still < 0) still = t;
+                else if (t - still > 1.5) {
+                    waits = t;
+                    double to[3];
+                    UObject* e = game::find_world_enemy(name);
+                    const bool open = e && where(e, at) && beside(at, p, 700, turn = 0, to);
+                    if (open) game::teleport_pawn(me, to, std::atan2(at[1] - to[1], at[0] - to[0]) * 180 / kPi);
+                    log().write("fl_enemy_waits", JsonObj().add("t", t).add("open", open));
+                }
+            }
         } else if (seen && back_at < 0) { back_at = t; ++s.counts["enemy_given_back"]; log().write("fl_enemy_back", JsonObj().add("t", t)); }
     }
     if (t >= look) {
@@ -410,7 +433,8 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
         }
     }
     look_at(p, at);
-    if (back_at >= 0 && t - back_at > 3) {
+    // "catches": the hero stands still for 12 s, the enemy has to come. Else the hero walks up to it.
+    if (catches ? waits >= 0 && caught < 0 && t - waits > 12 : back_at >= 0 && t - back_at > 3) {
         const double d = std::max(1.0, flat(p, at));
         game::move_pawn(me, (at[0] - p[0]) / d, (at[1] - p[1]) / d, 1.0);
         if (stood_at == 0 || flat(p, stood) > 60) { stood = p; stood_at = t; }
@@ -422,7 +446,7 @@ bool enemy(const json::Value& st, bool first, double t, bool gap, std::string& e
             stood_at = t;
         }
     }
-    if (t > st["max_s"].as_number(70) || (back_at >= 0 && t - back_at > 25)) { log().write("fl_enemy_none", JsonObj().add("seen", seen).add("given_back", back_at >= 0)); return true; }
+    if (t > st["max_s"].as_number(70) || (back_at >= 0 && t - back_at > 25) || (waits >= 0 && t - waits > 35)) { log().write("fl_enemy_none", JsonObj().add("seen", seen).add("given_back", back_at >= 0)); return true; }
     return false;
 }
 

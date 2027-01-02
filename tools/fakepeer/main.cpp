@@ -499,6 +499,8 @@ struct Copycat {
 
 // Enemies walking around (D73). "enemy_walk": {"near":1500,"s":14,"radius":250,"speed":250}: once the host's hero stands closer than that to an enemy which the host runs,
 // the stand-in takes that enemy, walks it in circles for s seconds as one that is after its own hero, so that the host can't have it back, and lets go of it. Once.
+// With "keep":40 it then stands still for up to that long, looks at the other player's hero and is after nobody: once it sees that hero, the game there has to take it.
+// As the host (--serve, --script) the stand-in does the same to the joining game.
 struct EnemyWalk {
     json::Value cfg;
     proto::EnemyState e;
@@ -507,6 +509,7 @@ struct EnemyWalk {
     double hx = 0, hy = 0;
     bool over = false, done = false;
     int refused = 0;
+    double kept = -1;   // since when it stands still and is after nobody
 
     void look(const proto::Message& m, uint8_t me, const std::optional<proto::PilotState>& host, double now, JsonLog& log)
     {
@@ -515,6 +518,10 @@ struct EnemyWalk {
         if (began >= 0) {
             for (const auto& x : es->list) if (x.id == e.id) {
                 if (over && !done) { done = true; log.write("enemy_walk_back", JsonObj().add("s", now - began).add("n", x.number)); }
+                else if (kept >= 0 && !done && x.number > e.number) {
+                    over = done = true;
+                    log.write("enemy_walk_noticed", JsonObj().add("s", now - kept).add("n", x.number).add("after_them", (x.flags & proto::kEnemyAlert) != 0));
+                }
                 else if (!over && x.number > e.number) { ++refused; e.number = x.number + 1; log.write("enemy_walk_taken", JsonObj().add("n", x.number)); }
             }
             return;
@@ -537,20 +544,35 @@ struct EnemyWalk {
         log.write("enemy_walk", JsonObj().add("id", e.id).add("n", e.number).add("off", best).add("x", e.x).add("y", e.y).add("z", e.z));
     }
     template <class Send>
-    void tick(uint8_t me, double now, JsonLog& log, Send&& send)
+    void tick(uint8_t me, const std::optional<proto::PilotState>& other, double now, JsonLog& log, Send&& send)
     {
         if (began < 0 || over || now < next) return;
         next = now + 0.1;
         const double t = now - began, r = cfg["radius"].as_number(250), v = cfg["speed"].as_number(250), a = a0 + v / r * t;
-        over = t > cfg["s"].as_number(14);
+        const double s = cfg["s"].as_number(14), keep = cfg["keep"].as_number(0);
+        over = t > s + keep;
+        if (keep > 0 && t > s) {
+            if (kept < 0) { kept = now; log.write("enemy_walk_stands", JsonObj().add("s", t).add("refused", refused).add("x", e.x).add("y", e.y)); }
+            e.vx = e.vy = e.vz = 0;
+            if (other) e.yaw = static_cast<float>(std::atan2(other->y - e.y, other->x - e.x) * 57.29578);
+            e.flags = over ? proto::kEnemyLetGo : 0;
+            say(me, now, over, send);
+            if (over) log.write("enemy_walk_over", JsonObj().add("s", t).add("refused", refused).add("x", e.x).add("y", e.y));
+            return;
+        }
         e.x = static_cast<float>(cx + r * std::cos(a)); e.y = static_cast<float>(cy + r * std::sin(a));
         e.vx = static_cast<float>(-v * std::sin(a)); e.vy = static_cast<float>(v * std::cos(a)); e.vz = 0;
         e.yaw = static_cast<float>(std::remainder(a * 57.29578 + 90, 360.0));
         e.flags = over ? proto::kEnemyLetGo : proto::kEnemyAlert;
+        say(me, now, over, send);
+        if (over) log.write("enemy_walk_over", JsonObj().add("s", t).add("refused", refused).add("x", e.x).add("y", e.y));
+    }
+    template <class Send>
+    void say(uint8_t me, double now, bool reliable, Send&& send)
+    {
         proto::EnemyStates m;
         m.player = me; m.level = level; m.t_ms = 1 + static_cast<uint32_t>(std::fmod(now * 1000.0, 4.0e9)); m.list = {e};
-        send(m, over);
-        if (over) log.write("enemy_walk_over", JsonObj().add("s", t).add("refused", refused).add("x", e.x).add("y", e.y));
+        send(m, reliable);
     }
 };
 
@@ -1429,7 +1451,7 @@ int run_client(const Args& a, JsonLog& log, Recorder& rec)
                 ++counts["pilot_states_sent"];
             }
         }
-        if (joined_at >= 0) enemy_walk.tick(my_id, now_s(), log, [&](const proto::Message& x, bool reliable) { lp->send(x, reliable); });
+        if (joined_at >= 0) enemy_walk.tick(my_id, last_host_state, now_s(), log, [&](const proto::Message& x, bool reliable) { lp->send(x, reliable); });
         talk.tick(joined_at, my_id, last_host_state, now_s(), log, [&](const proto::Message& x, bool reliable) { lp->send(x, reliable); });
         lp->update(now_s());
         // L'hôte ne répond pas pendant ses chargements de niveau (30 à 60 s) : marge large en session.
@@ -1560,6 +1582,9 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
     std::deque<std::pair<double, proto::PilotState>> way;   // where the live client's hero was
     double along_at = 0;
     Copycat copy;   // --echo
+    EnemyWalk enemy_walk;
+    std::optional<proto::PilotState> client_state;
+    if (!a.script.empty()) { enemy_walk.cfg = load_json(a.script, err)["enemy_walk"]; if (!err.empty()) { log.write("error", JsonObj().add("what", err)); return 1; } }
     uint32_t state_seq = 0;
     double state_t0 = 0, state_at = 0;
     std::optional<proto::PilotState> stood;
@@ -1603,8 +1628,8 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
             if (!link) {
                 link = std::make_unique<net::Link>(*t, d.peer);
                 link->on_invalid = [&](const std::string& why) { ++invalid; log.write("invalid", JsonObj().add("why", why)); };
-                link->on_sent = [&](const proto::Message& m, bool) { rec.write("h2c", m); log.write("send", JsonObj().raw("msg", proto::to_json(m))); };
-                link->on_delivered = [&](const proto::Message& m) { rec.write("c2h", m); log.write("recv", JsonObj().raw("msg", proto::to_json(m))); };
+                link->on_sent = [&](const proto::Message& m, bool) { rec.write("h2c", m); if (!std::holds_alternative<proto::EnemyStates>(m)) log.write("send", JsonObj().raw("msg", proto::to_json(m))); };
+                link->on_delivered = [&](const proto::Message& m) { rec.write("c2h", m); if (!std::holds_alternative<proto::EnemyStates>(m)) log.write("recv", JsonObj().raw("msg", proto::to_json(m))); };
                 log.write("client", JsonObj().add("peer", d.peer));
                 pace_now = now_s();
                 pace_rec = cursor < lines.size() ? lines[cursor].t : 0;
@@ -1623,6 +1648,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                         log.write("desync", JsonObj().add("battle", sh->battle_id).add("turn", sh->turn));
                     }
                 }
+                if (std::holds_alternative<proto::EnemyStates>(m)) { enemy_walk.look(m, 0, client_state, now_s(), log); continue; }
                 if (auto* p = std::get_if<proto::Ping>(&m)) { link->send(proto::Pong{p->t_us}, false); continue; }
                 if (std::get_if<proto::Bye>(&m)) { client_left = true; log.write("client_bye", JsonObj()); continue; }
                 if (a.resync_snapshot && std::get_if<proto::ResyncRequest>(&m)) {
@@ -1671,6 +1697,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                     }
                 }
                 if (auto* ps = std::get_if<proto::PilotState>(&m)) {   // the game walks as its own hero: nothing waits for that
+                    client_state = *ps;
                     if (a.serve) {
                         const bool map = ps->flags & (proto::kPilotWorldMap | proto::kPilotMount);
                         if (map || !map_lead) off_map_at = now_s();
@@ -1871,6 +1898,7 @@ int run_host(const Args& a, JsonLog& log, Recorder& rec)
                 }
                 send_state(st);
             }
+            enemy_walk.tick(0, client_state, now_s(), log, [&](const proto::Message& x, bool reliable) { link->send(x, reliable); });
             if (a.walk_along && client_left && finished_at < 0) finished_at = now_s();
             if (!a.walk_along && holding && cursor >= ask_line && stood && now_s() - state_at > 0.1) {
                 proto::PilotState st = *stood;
