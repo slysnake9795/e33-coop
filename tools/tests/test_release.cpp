@@ -110,9 +110,9 @@ static void test_balance()
         auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
         CHECK(r.armor_on && sent.armor_on && sent.plates == r.plates && sent.armor_numbers == r.armor_numbers && !from_host("boss 1 1 1").armor_on && !from_host(text(parse("armor off", defaults()))).armor_on);
         bad.clear();
-        const Rules o = from_host(text(parse("plates SM_Boss_Eveque = 5\nplates boss 2\nplate = 8, 25, 4\npicto_armor = 80, 1, 50\nplates X 11\nplates X\nplate 1 2\nplate a b c", defaults(), &bad)));
-        CHECK(bad.size() == 4 && plates_for(o.plates, "SM_Boss_Eveque", true) == 5 && plates_for(o.plates, "MM_Gargant", true) == 2 && plates_for(o.plates, "SM_Lancelier", false) == 0 && o.by_name == defaults().by_name);
-        CHECK((o.armor_numbers == Numbers{8, 25, 4, 80, 1, 50}) && plates_for(r.plates, "SM_Boss_Eveque", true) == 3 && plates_for(r.plates, "GO_Bourgeon", true) == 3);
+        const Rules o = from_host(text(parse("plates SM_Boss_Eveque = 5\nplates boss 2\nplate = 8, 25, 4\npicto_armor = 30, 20, 9, 50\npicto HealingMark heavy\npicto Dodger = 40\npicto Dodger some\nplates X 11\nplates X\nplate 1 2\nplate a b c", defaults(), &bad)));
+        CHECK(bad.size() == 5 && plates_for(o.plates, "SM_Boss_Eveque", true) == 5 && plates_for(o.plates, "MM_Gargant", true) == 2 && plates_for(o.plates, "SM_Lancelier", false) == 0 && o.by_name == defaults().by_name);
+        CHECK((o.armor_numbers == Numbers{8, 25, 4, 30, 20, 9, 50}) && plates_for(r.plates, "SM_Boss_Eveque", true) == 3 && plates_for(r.plates, "GO_Bourgeon", true) == 3);
         CHECK(plates_for(r.plates, "SM_Portier", false) == 2 && plates_for(sent.plates, "SM_Portier", false) == 2 && plates_for(r.plates, "SM_First_Portier", false) == 0 && plates_for(r.plates, "SM_Lancelier_Alpha", true) == 3 && plates_for(r.plates, "SM_Abbest_Alpha", true) == 3);
         for (const auto& [e, n2] : std::map<std::string, int>{{"GO_Curator_JumpTutorial", 2}, {"GO_Curator_JumpTutorial_NoTuto", 2}, {"GO_Goblu", 3}, {"AS_PotatoBag_Boss", 3}, {"EN_Francois", 3}, {"SC_LampMaster", 4}}) CHECK(plates_for(sent.plates, e, true) == n2);
         for (const auto& [e, n2] : std::map<std::string, int>{{"GO_Bruler", 1}, {"GO_Cruler", 2}, {"AS_PotatoBag_Tank", 2}, {"SC_CultistDualSword", 1}, {"SC_CultistHeavy", 3}, {"SC_CultistMage", 2}, {"YF_Chevaliere_B", 1}, {"YF_Chevaliere_C", 3}, {"YF_Jar", 2}, {"YF_Jar_AlternativeB", 2}, {"YF_Glaise", 3},
@@ -125,20 +125,24 @@ static void test_balance()
         CHECK(plates_for(r.plates, "SM_Lancelier", false) == 0 && plates_for(r.plates, "SM_Abbest", false) == 0 && plates_for(r.plates, "SM_Volester", false) == 0 && plates_for(r.plates, "SM_Mime", false) == 0 && attack_limit(n, 2, 696) == 127);
         CHECK(near(plates_let_through(n, 0), 1) && near(plates_let_through(n, 3), 0.715) && near(plates_let_through(n, 10), 0.05) && near(plates_let_through(n, 99), 0.05));
         CHECK(attack_limit(n, 0, 6357) == -1 && attack_limit(n, 1, 1000) == 200 && attack_limit(n, 10, 1000) == 50 && attack_limit(n, 3, 6357) == 1059);
-        CHECK(picto_armor(n, 0) == 0 && picto_armor(n, 6) == 5 && picto_armor(n, 2361) == 1183);
-        CHECK(near(armor_lets_through(n, 16, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 16, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
+        const Pictos none;
+        CHECK(picto_armor(n, none, "CleansingTint", 1, 6) == 15 && picto_armor(n, none, "cleansingtint", 7, 0) == 142 && picto_armor(n, none, "RewardingMark", 3, 9) == 20 && picto_armor(n, none, "Dodger", 5, 0) == 22);
+        CHECK(picto_armor(n, none, "HealingMark", 1, 12) == 12 && picto_armor(n, none, "ManOfParry", 7, 30) == 0 && picto_armor(n, none, "SomethingLater", 99, 0) == picto_armor(n, none, "Dodger", 33, 0));
+        CHECK(o.pictos.size() == 2 && picto_armor(n, o.pictos, "HealingMark", 1, 12) == 15 && picto_armor(n, o.pictos, "dodger", 9, 0) == 40 && std::size(kPictos) == 51);
+        CHECK(picto_named("SOS Shell") == "SosShell" && picto_named("Aegis Revival").empty());
+        CHECK(near(armor_lets_through(n, 10, 40), 0.5) && armor_lets_through(n, 0, 40) == 1 && armor_lets_through(n, 10, 400) > 0.9 && armor_lets_through(n, 16, 0) == 1);
         CHECK(near(without_defense(110, 7) * 110 / 124, 1) && without_defense(0, 7) == 1 && without_defense(110, 0) == 1);
         CHECK(sent.breakers == r.breakers && sent.piercing == r.piercing && r.piercing.count("Percee") && text(r).size() < 3000 && from_host("boss 1 1 1").breakers.empty());
         CHECK(r.breakers.size() == 1 && (breaks(r.breakers, "UnleashCharge") == Breaks{0, 1}) && breaks(r.breakers, "Immolation") == Breaks{} && breaks(r.breakers, "counter:Maelle") == Breaks{});
         const Rules z = from_host(text(parse("breakers off\nbreak_plates = 2", defaults(), &bad)));
-        CHECK(bad.size() == 4 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
+        CHECK(bad.size() == 5 && r.breaker_list && r.break_plates == 1 && sent.breaker_list && sent.break_plates == 1 && !z.breaker_list && z.break_plates == 2);
         const Rules v = from_host(text(parse("plates SM_Boss_Eveque = 0\r\nhero_armor off\r\nbroken = 0, 25\r\n", defaults(), &bad)));   // the three switches
-        CHECK(bad.size() == 4 && v.armor_on && plates_for(v.plates, "SM_Boss_Eveque", true) == 0 && !v.hero_armor && v.armor_numbers.broken_bonus == 0 && sent.hero_armor && r.hero_armor);
-        CHECK(!from_host(text(parse("# armor on\r\narmor off\r\n", defaults(), &bad))).armor_on && bad.size() == 4);
+        CHECK(bad.size() == 5 && v.armor_on && plates_for(v.plates, "SM_Boss_Eveque", true) == 0 && !v.hero_armor && v.armor_numbers.broken_bonus == 0 && sent.hero_armor && r.hero_armor);
+        CHECK(!from_host(text(parse("# armor on\r\narmor off\r\n", defaults(), &bad))).armor_on && bad.size() == 5);
         const Numbers w = from_host(text(parse("broken = 50, 0", defaults(), &bad))).armor_numbers;
-        CHECK(bad.size() == 4 && w.broken_bonus == 50 && broken_attack_limit(w, 3, 1000) == -1 && broken_attack_limit(n, 3, 1000) == 250 && broken_attack_limit(n, 0, 1000) == -1);
+        CHECK(bad.size() == 5 && w.broken_bonus == 50 && broken_attack_limit(w, 3, 1000) == -1 && broken_attack_limit(n, 3, 1000) == 250 && broken_attack_limit(n, 0, 1000) == -1);
         const Rules q = from_host(text(parse("breaker immolation = 0, 1\nbreaker Spark = 1, 1\nbreaker UnleashCharge = 0, 0\npierce Percee off\npierce Spark on", defaults(), &bad)));
-        CHECK(bad.size() == 4 && breaks(q.breakers, "Immolation").more == 1 && breaks(q.breakers, "UnleashCharge") == Breaks{} && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
+        CHECK(bad.size() == 5 && breaks(q.breakers, "Immolation").more == 1 && breaks(q.breakers, "UnleashCharge") == Breaks{} && breaks(q.breakers, "Spark").plates == 1 && q.piercing == std::set<std::string>{"Spark"});
     }
     {   // Sciel in Twilight: half of the plates, and bleed
         using namespace e33::bleed;
@@ -551,8 +555,10 @@ void test_pictos()
 void test_plates_card()
 {
     const e33::armor::Numbers n;   // hits of the first test: a heavy one, a light one
-    CHECK(e33::armor::physical_hit(n, 12, 181.5, 121, 25) == 1 && e33::armor::physical_hit(n, 0, 50, 100, 10) == 1);
-    CHECK(e33::armor::physical_hit(n, 12, 60.5, 121, 25) < 0.95 && e33::armor::physical_hit(n, 12, 60.5, 121, 25) > 0.94);
+    for (double defense : {0.0, 25.0, 300.0})   // the same physical hit does the same damage whatever the Defense: the game's share times ours is armor alone
+        CHECK(std::abs(e33::armor::physical_hit(n, 40, 121, 121, defense) * 121 / (121 + 2 * defense) - e33::armor::armor_lets_through(n, 40, 121)) < 1e-9);
+    CHECK(e33::armor::physical_hit(n, 0, 50, 100, 10) == 1.2);
+    CHECK(e33::armor::physical_hit(n, 37, 121, 121, 25) < 0.64 && e33::armor::physical_hit(n, 37, 121, 121, 25) > 0.63);
     using e33::plates_card::new_playthrough;
     CHECK(!new_playthrough(0, 1) && !new_playthrough(5, 5) && !new_playthrough(5, 6) && new_playthrough(5, 1) && !new_playthrough(5, 0));
 }

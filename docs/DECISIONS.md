@@ -811,7 +811,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
   but only when it cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
   Of the starting skills only Overcharge can Break (the game's own texts), so with Gustave down a new team takes no plates off until someone learns a skill that can:
   Rockslide, Mayhem with four Stains, Fleuret Fury, Payback, Revenge, or Sciel's Shadow Drop, Doom and Final Path.
-- Heroes: a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
+- Heroes (**replaced by D76**): a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
   out of physical hits and counts for all the others.
 - Switches in the host's `balance.txt`, read when the game starts and sent with each fight: `plates SM_Boss_Eveque = 0` (no plates), `hero_armor off` (heroes as in the
   game), `broken = 0, 25` (no extra physical damage on a broken enemy), `armor off` (all three).
@@ -821,7 +821,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
 undone by numbers. Plates block every kind of hit, or Lune's elements would pass them by.
 
 **Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
-Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. The menus still say Defense and don't show armor.
+Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. Heroes' armor and the menus: changed by D76.
 
 **While it is broken** (Dan's idea): until the enemy recovers, its other plates are ignored and physical hits do 20% more; one attack can then take up to 25% of its health
 (`broken 20 25`; that limit is a proposal). The physical part counts for every enemy, also without plates; those have no limit. The game itself already
@@ -1289,3 +1289,25 @@ build time, for every hook UE4SS sets or takes off. The RE-UE4SS submodule stays
 unsafe one crashed, and with the pause 614 of 1551 copies first waited for a thread inside the bytes, with no crash and no wrong result.
 
 **To check**: an install (setup.ps1) brings `UE4SS.dll` along, but the one-PC test scripts swap only `main.dll`, so they still run with the installed one. Launches with the new one; the crash was rare, so only many launches show that it is gone.
+
+## D76 — Hero armor from pictos by kind, and the game's Defense as Magic Defense (2027-01-01, Dan: "I think it is a good starting place" and "make sure we change how defense works. can only work on everything that is not physical")
+
+**Rule**: a hero's armor is the sum of the three worn pictos, nothing else. A picto is heavy, medium, light or none (`kPictos` in `common/armor.hpp`, Act 1's 51 pictos; one that isn't listed goes by its own Defense and health). Its armor is 18, 10, 5 or 0%
+of the attack of a Regular enemy on Hard at the level where such a picto is found (three times its own level), and never less than the Defense it gives. A physical hit lets through 1 - armor / (armor + 25% of the hit before any protection).
+Defense, from points, pictos or weapon, does nothing against a physical hit, not even as a floor: the old "never worse than in the game" is gone. All other hits are the game's own, with Defense as Magic Defense.
+**What that changes in Act 1** (calculated): ordinary physical hits 8 to 31% smaller with three armor pictos, 18 to 23% bigger with none; the biggest slams up to 28% bigger for sets that had much Defense.
+**Why the old floor went**: with builds up to 250, armor never changed a single hit, because the game's Defense always held back more.
+**Shell** stays as in the game (Dan: "shell stays the same"). It takes a fifth off every hit by itself and doesn't go through Defense: in the data test the same hit on a hero with the same Defense went from 107 to 86, and enemies with 0 Defense took 20% less too.
+
+**Menus** (`ui/armor_menu.cpp`): Defense is called Magic Defense, a picto's card has an Armor line, the hero's numbers have Armor beside Magic Defense. Made from the game's own parts, filled only when the game fills them, so no steady work.
+**Logs**: `armor_hero` at the start of a fight (worn pictos with level, kind, armor and Defense), `armor_hit` for every hit on a hero of any element (power before protection, dealt, health, armor, Defense, critical, statuses on both sides).
+**balance.txt**: `picto_armor 18 10 5 25` (the three shares and the curve), `picto HealingMark heavy` (or medium, light, none, or a number).
+
+**Crashes in builds 260 and 266**, while the fight was being loaded: a label on a picto's card (`fill_picto`, by the list of functions below; most likely the number of a stat) is a plain text block, whose field `Text` is the text itself, while other labels are a part of the game's own with a text block called `Text` inside.
+`block_of` took the text's data for an object. The first fix (266) went by what the content looks like, but a text's data begins like an object and comes in more than one shape. Now `get_object` goes by the kind of the field (`ue_no_object_field` in the log names each refused one).
+Besides, a fault in `ui/armor_menu.cpp` is caught: its part switches itself off for the session and `armor_menu_fault` says where. Launch option `-e33armormenu=0` leaves the menus as in the game.
+Every build now lists its functions by place (step "Where each function lies in main.dll"), to read crash files with.
+
+**Seen in the game** (build 271, one PC, 42 turns against the Lampmaster, `magic-test.ps1`): all 97 hits on heroes came out as calculated. Physical: whole on Lune with 118 Defense and no armor, 21 to 29% on Gustave with 300 armor. Others: whole on Gustave, 77% on Lune.
+Shell took a fifth off both kinds; Defenseless takes Shell off. The hero's numbers show Magic Defense and Armor, and three pictos' cards got their Armor line (by the log).
+**Not seen yet**: a card of a picto that gives Defense, the page for attribute points, the joining side, two real PCs.
