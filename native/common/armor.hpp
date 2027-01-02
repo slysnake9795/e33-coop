@@ -1,5 +1,5 @@
 // Armor (Dan's design, December 2026): only the numbers. Heroes wear armor on their pictos, for physical hits; the game's Defense, shown as Magic Defense,
-// then counts for all other hits (D75). Enemies have plates: each one blocks a share of every hit, and while one is up a single attack can take only a part of their health.
+// then counts for all other hits (D76). Enemies have plates: each one blocks a share of every hit, and while one is up a single attack can take only a part of their health.
 #pragma once
 
 #include <algorithm>
@@ -54,7 +54,7 @@ inline double broken_attack_limit(const Numbers& n, double plates, double max_hp
 }
 
 // --- Armor of the heroes ---
-// Every picto has a kind; the list (Act 1, docs/DECISIONS.md D75) is Claude's suggestion ("a good starting place", Dan, 2027-01-01); each can be changed in balance.txt: "picto HealingMark heavy", or a fixed
+// Every picto has a kind; the list (Act 1, docs/DECISIONS.md D76) is Claude's suggestion ("a good starting place", Dan, 2027-01-01); each can be changed in balance.txt: "picto HealingMark heavy", or a fixed
 // number of armor, "picto HealingMark 40". Pictos that aren't in the list (later acts) count as light. Whatever the kind, a picto never has less armor than the Defense it gives, except for "none".
 
 constexpr char low(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }

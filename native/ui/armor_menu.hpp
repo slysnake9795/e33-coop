@@ -1,4 +1,4 @@
-// The heroes' armor in the game's own menus (D75): "Armor" on every picto and on the hero's page, and Defense under the name Magic Defense, since it no longer counts
+// The heroes' armor in the game's own menus (D76): "Armor" on every picto and on the hero's page, and Defense under the name Magic Defense, since it no longer counts
 // against physical hits.
 #pragma once
 

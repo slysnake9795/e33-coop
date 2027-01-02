@@ -811,7 +811,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
   but only when it cashes in its 10 parries (Virtuose, on a Marked enemy); else plates block it like any hit.
   Of the starting skills only Overcharge can Break (the game's own texts), so with Gustave down a new team takes no plates off until someone learns a skill that can:
   Rockslide, Mayhem with four Stains, Fleuret Fury, Payback, Revenge, or Sciel's Shadow Drop, Doom and Final Path.
-- Heroes (**replaced by D75**): a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
+- Heroes (**replaced by D76**): a picto that gives Defense also gives armor, half of its Defense plus 2. Against physical hits, armor / (armor + 40% of the hit); no cap, but never worse than the hit in the game (build 158 did a fifth more with early pictos). Defense is taken
   out of physical hits and counts for all the others.
 - Switches in the host's `balance.txt`, read when the game starts and sent with each fight: `plates SM_Boss_Eveque = 0` (no plates), `hero_armor off` (heroes as in the
   game), `broken = 0, 25` (no extra physical damage on a broken enemy), `armor off` (all three).
@@ -821,7 +821,7 @@ numbers in `native/common/armor.hpp` and `balance.txt`).
 undone by numbers. Plates block every kind of hit, or Lune's elements would pass them by.
 
 **Look again if**: `armor_hit` lines with `ok` false (the game changed the element, or ignored Defense by itself), or `armor_limit_missed` (the way through `ReduceHP` doesn't hold).
-Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. Heroes' armor and the menus: changed by D75.
+Not decided yet: enemies strong against physical or magic, attacks that break a hero's armor, piercing. Heroes' armor and the menus: changed by D76.
 
 **While it is broken** (Dan's idea): until the enemy recovers, its other plates are ignored and physical hits do 20% more; one attack can then take up to 25% of its health
 (`broken 20 25`; that limit is a proposal). The physical part counts for every enemy, also without plates; those have no limit. The game itself already
@@ -1238,7 +1238,25 @@ the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits 
 
 **To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
 
-## D75 — Hero armor from pictos by kind, and the game's Defense as Magic Defense (2027-01-01, Dan: "I think it is a good starting place" and "make sure we change how defense works. can only work on everything that is not physical")
+## D75 — No more crash in the first seconds: threads are paused while UE4SS changes the game's code (2027-01-01)
+
+**What happened**: now and then the game closed in its first seconds, before the main menu and before the mod's first log line: on 2026-12-31 (build 183) and 2027-01-01 (build 236).
+Both crash reports are the same: the game thread at `SandFall-Win64-Shipping.exe+119e425`, which is 5 bytes into `FName::FName` (`+119e420` in every UE4SS.log). The bytes there are
+already UE4SS's 6-byte jump (`ff 25 ...`), and the stack shows that the function's own first instruction (5 bytes) had run. So the thread stood between the first and second
+instruction, and went on with the last byte of the jump as if it were code.
+
+**Cause**: UE4SS hooks `FName::FName` about 3 s after the start, while the game runs. Its hook library, PolyHook, copies the jump over the function without stopping anyone.
+It is not E33Coop's own code, but it is in the `UE4SS.dll` that we build and install, and the plain game doesn't have it.
+
+**Now**: `native/common/live_patch.hpp` pauses the other threads for the copy and waits until none stands inside the bytes. `native/cmake/patch_polyhook.cmake` puts it into PolyHook at
+build time, for every hook UE4SS sets or takes off. The RE-UE4SS submodule stays as it is. The build stops if PolyHook's source ever changes.
+
+**Test**: `tools/tests/test_live_patch.cpp` does the same to a small function that starts with the same instructions, in every build. Without the pause ("unsafe") it is meant to crash. In build 252 the
+unsafe one crashed, and with the pause 614 of 1551 copies first waited for a thread inside the bytes, with no crash and no wrong result.
+
+**To check**: an install (setup.ps1) brings `UE4SS.dll` along, but the one-PC test scripts swap only `main.dll`, so they still run with the installed one. Launches with the new one; the crash was rare, so only many launches show that it is gone.
+
+## D76 — Hero armor from pictos by kind, and the game's Defense as Magic Defense (2027-01-01, Dan: "I think it is a good starting place" and "make sure we change how defense works. can only work on everything that is not physical")
 
 **Rule**: a hero's armor is the sum of the three worn pictos, nothing else. A picto is heavy, medium, light or none (`kPictos` in `common/armor.hpp`, Act 1's 51 pictos; one that isn't listed goes by its own Defense and health). Its armor is 18, 10, 5 or 0%
 of the attack of a Regular enemy on Hard at the level where such a picto is found (three times its own level), and never less than the Defense it gives. A physical hit lets through 1 - armor / (armor + 25% of the hit before any protection).

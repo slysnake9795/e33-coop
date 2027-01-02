@@ -1,4 +1,4 @@
-# Hero armor and Magic Defense, see docs/DECISIONS.md D75. One fight by itself, one launch: Gustave and Lune at level 20 against the Lampmaster, which hits with its sword (physical) and with light
+# Hero armor and Magic Defense, see docs/DECISIONS.md D76. One fight by itself, one launch: Gustave and Lune at level 20 against the Lampmaster, which hits with its sword (physical) and with light
 # and darkness. Both heroes take every hit and can't die.
 #   Gustave  armor from three pictos that give no Defense (Powerful Revive, Burning Shots, Staggering Attack), no points in Defense
 #   Lune     no pictos, so no armor, and half of the points in Defense
