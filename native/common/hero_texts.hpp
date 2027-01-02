@@ -17,7 +17,8 @@ struct Text { std::string_view asset, fr, en; };
 
 #define E33_PHYSICAL "<keyword id=\"Element_Physical\">Physical</>"
 #define E33_DARK "<keyword id=\"Element_Dark\">Dark</>"
-#define E33_MARKED "<keyword id=\"StatusEffect_Mark\">Marked</>"
+// Nobody can use a Mark of their own (sync/marks.cpp).
+#define E33_ALLYS_MARK "on an ally's <keyword id=\"StatusEffect_Mark\">Mark</>"
 #define E33_VIRTUOSE "<keyword id=\"Stance_Virtuose\">Virtuose</>"
 #define E33_DEFENCELESS "<keyword id=\"Buff_Defenseless\">Defenceless</>"
 #define E33_CHARGES "<keyword id=\"Gustave_Charges\">Charges</>"
@@ -62,9 +63,9 @@ struct Text { std::string_view asset, fr, en; };
 
 inline constexpr std::array kTexts = {
     Text{"DA_Skill_Lune_Immolation",
-         "Inflige de faibles dégâts de " E33_FIRE "Feu</> et 3 " E33_BURN "Brûlures</> à une cible, 5 si <keyword id=\"StatusEffect_Mark\">marquée</>. 1 coup.\n"
+         "Faibles dégâts de " E33_FIRE "Feu</> et 3 " E33_BURN "Brûlures</> à une cible, 5 sur la <keyword id=\"StatusEffect_Mark\">Marque</> d'un allié. 1 coup.\n"
          E33_USE_FR("Ice") E33_I E33_BACK_FR " : plus de dégâts, +25 % de critiques pour tous tant qu'elle brûle." E33_THAW_FR,
-         "Deals low single target " E33_FIRE "Fire</> damage and 3 " E33_BURN "Burn</>, 5 if <keyword id=\"StatusEffect_Mark\">Marked</>. 1 hit.\n"
+         "Deals low single target " E33_FIRE "Fire</> damage and 3 " E33_BURN "Burn</>, 5 on an ally's <keyword id=\"StatusEffect_Mark\">Mark</>. 1 hit.\n"
          E33_USE_EN("Ice") E33_I E33_BACK_EN " for increased damage and +25% Critical Chance for everyone while it Burns." E33_THAW_EN},
     Text{"DA_Skill_Lune_Wildfire",
          "Inflige des dégâts moyens de " E33_FIRE "Feu</> et 3 " E33_BURN "Brûlures</> à tous les ennemis. 1 coup.\n"
@@ -192,7 +193,7 @@ inline constexpr std::array kTexts = {
     Text{"DA_Skill_Maelle_NEW4_FireRise", "",
          "Deals low single target " E33_PHYSICAL " damage. 1 hit.\nIf target is " E33_BURNING ": " E33_VIRTUOSE ".\nRegains 0-2 " E33_AP_EN ", always 2 if an ally applied the " E33_BURN "Burn</>." E33_BRITTLE_EN},
     Text{"DA_Skill_Maelle_NEW14_Percee", "",
-         "Deals medium single target " E33_PHYSICAL " damage, more if " E33_MARKED ". 1 hit.\n" E33_VIRTUOSE ": costs 2 " E33_AP_EN ". With 10 Parries: 4x damage if " E33_MARKED "|?i , ignores plates|." E33_BRITTLE_EN},
+         "Deals medium single target " E33_PHYSICAL " damage, more " E33_ALLYS_MARK ". 1 hit.\n" E33_VIRTUOSE ": costs 2 " E33_AP_EN ". With 10 Parries: 4x damage " E33_ALLYS_MARK "|?i , ignores plates|." E33_BRITTLE_EN},
     Text{"DA_Skill_Maelle_FleuretFury", "",
          "Deals high single target " E33_PHYSICAL " damage. 3 hits. Keeps " E33_VIRTUOSE ".\n" E33_BREAK_EN "\n" E33_VIRTUOSE ", 5 Parries: gains 2 <keyword id=\"Shield\">Shields</>." E33_BRITTLE_EN},
     Text{"DA_Skill_Maelle_NEW13_Payback", "",
@@ -212,11 +213,11 @@ inline constexpr std::array kTexts = {
     Text{"DA_Skill_Maelle_Revenge", "",
          "Deals high single target " E33_FIRE "Fire</> damage. 1 hit.\nMore damage for each hit received since the previous turn.\n" E33_BREAK_EN E33_THAW_EN},
     Text{"DA_Skill_Maelle_GustaveSMemoire", "",
-         "Deals high single target " E33_LIGHTNING "Lightning</> damage. 8 hits.\nIncreased damage to " E33_MARKED " targets. Doesn't remove Mark.|?s \n" E33_CRITS_EN " apply " E33_LIGHTNING "Shock</>.|"},
+         "Deals high single target " E33_LIGHTNING "Lightning</> damage. 8 hits.\nIncreased damage " E33_ALLYS_MARK ". Doesn't remove Mark.|?s \n" E33_CRITS_EN " apply " E33_LIGHTNING "Shock</>.|"},
     Text{"DA_Skill_Sciel_new2_Foretelling2", "",
          "Deals medium single target " E33_PHYSICAL " damage. 1 hit.{bleed}\nApplies 2 " E33_FT ", or 5 if it has none.\nSun: allies' hits on it add 2 and heal." E33_BRITTLE_EN},
     Text{"DA_Skill_Sciel_new14_ShadowTargeting", "",
-         "Deals medium single target " E33_DARK " damage, applies <keyword id=\"StatusEffect_Mark\">Mark</> and 3 " E33_FT ". 2 hits.{bleed}" E33_SUN "\nThe hit that uses up the Mark adds 5."},
+         "Deals medium single target " E33_DARK " damage, applies <keyword id=\"StatusEffect_Mark\">Mark</> and 3 " E33_FT ". 2 hits.{bleed}" E33_SUN "\nOnly an ally can use the Mark, and adds 5."},
     Text{"DA_Skill_Sciel_SearingBond", "",
          "Deals medium single target " E33_DARK " damage. 1 hit.{bleed}\nApplies 5 " E33_FT ", also to every other " E33_BURNING " enemy, with damage." E33_SUN "\n" E33_FIRE "Fire</> hits add 2 to each."},
     Text{"DA_Skill_Sciel_SpectralSweep", "",
@@ -265,7 +266,7 @@ inline constexpr std::array kTexts = {
 
 #undef E33_PHYSICAL
 #undef E33_DARK
-#undef E33_MARKED
+#undef E33_ALLYS_MARK
 #undef E33_VIRTUOSE
 #undef E33_DEFENCELESS
 #undef E33_CHARGES

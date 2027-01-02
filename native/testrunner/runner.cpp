@@ -151,7 +151,7 @@ struct Scenario {
     std::string fill_break;               // hero: at the start of their turns the break bar of every enemy is full, so that a skill that can break does
     // What each of a hero's own turns begins with, for skills that need something to be there first: {"Maelle": [{…}, {…}]}, one entry per turn, no
     // counterattacks. "clear": ["Foretell"] off all enemies; "statuses": [{"unit": "E0" | "E*" | "H1" | "H*", "buff": "Burn", "stacks": 3, "turns": 3,
-    // "source": "H0"}]; "stance": 3 and "parries": 10 for Maelle; "cards": ["Sun", "Moon"] for Sciel; "hp": {"Lune": 30} % of the health;
+    // "source": "H0" or "Lune"}]; "stance": 3 and "parries": 10 for Maelle; "cards": ["Sun", "Moon"] for Sciel; "hp": {"Lune": 30} % of the health;
     // "freeze": ["E1", "H0"]: as much frost as it takes to freeze them; "shock": ["E1"]: one stack short of Overloaded; "down": "Sciel"; "raise": true: the fallen rise first; "break": 0: that enemy's bar is full, and it may break in spite of break_after;
     // "kill": 1: that enemy has 1 HP left and isn't healed. "then": what counts on every enemy turn until that hero's next turn: {"target": "Lune",
     // "defend": {"Maelle": ["parry", "fail"], "all": ["dodge"]} (one word per enemy turn), "stance": 1, "hp": {…}, "shields": {"Maelle": 0},
@@ -918,8 +918,9 @@ void tick_tutorial_card()
     log().write("tr_tutorial_card", JsonObj().add("key", key).add("try", tries).add("shown_s", g.t - since), g.turn);
 }
 
-UObject* unit_by_key(const std::string& key)   // "H2" : héros de l'emplacement 2, "E0" : ennemi
+UObject* unit_by_key(const std::string& key)   // "H2" : héros de l'emplacement 2, "E0" : ennemi ; "Lune": that hero, wherever they stand
 {
+    for (UObject* h : game::players()) if (key.size() > 2 && game::hardcoded_name(h) == key) return h;
     return key.size() < 2 ? nullptr : game::find_unit(key[0] == 'H', std::atoi(key.c_str() + 1));
 }
 

@@ -1238,20 +1238,38 @@ the turn, pays nothing more. Thunderfall's and Electrify's AP for critical hits 
 
 **To check**: `hs_stain_ap` after each `hs_stains` line with something in `spent`, once per skill, `after` one above `before` unless the bar is full, alike in both PCs' logs. Not yet seen in the game.
 
-## D73 — Enemies walking around are in the same place on both PCs (2027-01-01, Dan: "I also want to sync up enemies now")
-**Before**: since players walk freely (D42) each PC ran all enemies by itself, so a patrol stood elsewhere on each, and a chase was seen only by the player who was chased.
-**Why not simply the host's**: the game's enemies only know the hero who is played on that PC (`BP_jRPG_Character_World_C`; the other player's hero is a follower's body), and only the part of the level around that hero is loaded.
-**Decision**: each enemy is run by one game at a time, and that one tells the others where it is (`EnemyStates`, 10 times a second while it moves, once a second while it stands). There its walking is switched off and it is put in place frame by frame, 0.2 s late, as with heroes (D44).
-Its eyes and its mind stay awake, so it notices and can touch either player without anything being made up. The rules (`common/enemy_hold.hpp`, unit tests with a slow and lossy way):
-1. An enemy that is after somebody belongs to that player's game. Who was first keeps it until it gives up.
-2. Otherwise the closest hero's, with 8 m of margin and at least 2 s between two changes.
-3. Who takes one counts its number up by one; the higher number wins, then the lower player id. Nothing heard for 2.5 s: free.
-4. A game in a pause, a scene, a fight or a loading lets go of its enemies, and the others have them at once.
-A new holder's enemy goes on from where it stands. Taken over somewhere else, it walks there within 0.3 to 3 s; more than 15 m off it is put there.
-**Not synced**: enemies that the game makes while running (their names differ between PCs; `only_here` in `enemies_known` counts them), which point of its round a patrol goes to next (a patrol may turn around when it changes sides), growls.
-**Fights**: as before, the first touch on either PC starts the fight for both (D34). Beaten enemies and rests already counted for both (D67). `enemy_only_there` in the log: alive on one PC, beaten on the other.
-**Cost**: one search by class every 3 s (about 1 ms), none by path; `enemies` in the profile. Enemies further than 70 m are looked at once a second.
-**First runs, leader's side, one PC with a stand-in** (builds 254 and 262): an enemy walked by the other game goes the same way here (34 m, never off its place), and after it was let go it noticed the hero, came and started the fight. `CurrentAiState`: 4 at its post, 6 notices somebody, 2 after the hero, 9 after its fight. `IsChasingPlayer` stayed false while it ran at the hero, so state 2 counts as well from the next build on. **Joining side** (build 267, stand-in as the host): an enemy that the host's game ran noticed the joining player after 0.2 s, was taken over there, ran over, caught that player after 6 s, and the host was asked for the fight.
 
-**To find out**: whether these states cover every kind, Petanks too, and two real PCs.
-**Test**: `tools/dev/enemies-test.ps1`, one launch on the host's side, with `-Joining 1` one on the joining side. Not seen between two real PCs yet.
+
+## D74 — A Mark is for the others (2027-01-01, Dan: "make it only an ally useable thing", "that mark has to come from somewhere else. coop baby")
+
+**Why**: in the two-PC run on build 228 Gustave's own hits, mostly parry counters, used up 3 of 4 Marks from Marking Shot, so the ally got its AP once.
+
+**Rule**: whoever places a Mark on an enemy hits as if it weren't there and leaves it on. That goes for basic attacks, skills, counterattacks, aimed shots and Burn, and for Marks from skills and pictos. Every other hero uses it as in the game. It goes by hero, not by player.
+No exception for Maelle: Percée, Momentum Strike, Gustave's Memory and Mezzo Forte want a Mark of somebody else's, so does Immolation's 5 Burn. One exception: with every other hero down, one's own Mark works. Marks on heroes are unchanged.
+**Marked twice**: whoever marked last is the one who placed it. Also where the game only makes the old Mark last longer.
+
+**How** (`sync/marks.cpp`): the game never asks who placed a Mark, but notes it on the status (`SourceCharacterStats`), and StateSync compares that already. So the Mark leaves the enemy's `ActiveBattleBuffs` while its own hero's skill effect
+(`ActivateActionEffect`, where the skills look for a Mark: logs of 2026-12-30) or hit (`ReceiveDamageFromObject`) runs, and returns to its place before the call is over. `IgnoreMarkedRemoval` is set for such a hit as well.
+Nothing is sent. Rewarding Mark and Healing Mark look at the hit, so they follow by themselves.
+
+**Texts**: the skills that want a Mark say "an ally's Mark"; Marking Shot, Marking Card, Mezzo Forte, Rewarding Mark and Healing Mark say who can use it. All still fit six lines by the measure of D65. Other pictos that speak of Marks keep the game's words.
+
+**Test**: `tools/dev/mark-test.ps1`, one fight of three heroes, two turns each. Not seen in the game yet, as are the joining side and two real PCs.
+
+## D75 — No more crash in the first seconds: threads are paused while UE4SS changes the game's code (2027-01-01)
+
+**What happened**: now and then the game closed in its first seconds, before the main menu and before the mod's first log line: on 2026-12-31 (build 183) and 2027-01-01 (build 236).
+Both crash reports are the same: the game thread at `SandFall-Win64-Shipping.exe+119e425`, which is 5 bytes into `FName::FName` (`+119e420` in every UE4SS.log). The bytes there are
+already UE4SS's 6-byte jump (`ff 25 ...`), and the stack shows that the function's own first instruction (5 bytes) had run. So the thread stood between the first and second
+instruction, and went on with the last byte of the jump as if it were code.
+
+**Cause**: UE4SS hooks `FName::FName` about 3 s after the start, while the game runs. Its hook library, PolyHook, copies the jump over the function without stopping anyone.
+It is not E33Coop's own code, but it is in the `UE4SS.dll` that we build and install, and the plain game doesn't have it.
+
+**Now**: `native/common/live_patch.hpp` pauses the other threads for the copy and waits until none stands inside the bytes. `native/cmake/patch_polyhook.cmake` puts it into PolyHook at
+build time, for every hook UE4SS sets or takes off. The RE-UE4SS submodule stays as it is. The build stops if PolyHook's source ever changes.
+
+**Test**: `tools/tests/test_live_patch.cpp` does the same to a small function that starts with the same instructions, in every build. Without the pause ("unsafe") it is meant to crash. In build 252 the
+unsafe one crashed, and with the pause 614 of 1551 copies first waited for a thread inside the bytes, with no crash and no wrong result.
+
+**To check**: an install (setup.ps1) brings `UE4SS.dll` along, but the one-PC test scripts swap only `main.dll`, so they still run with the installed one. Launches with the new one; the crash was rare, so only many launches show that it is gone.

@@ -21,6 +21,7 @@ inline const wchar_t* const BattleChar = L"/Game/jRPGTemplate/Blueprints/Basics/
 inline const wchar_t* const BattleMgr = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_BattleManager.AC_jRPG_BattleManager_C:";
 inline const wchar_t* const Stats = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_CharacterBattleStats.AC_jRPG_CharacterBattleStats_C:";
 inline const wchar_t* const CtrlWorld = L"/Game/jRPGTemplate/Blueprints/Basics/BP_jRPG_Controller_World.BP_jRPG_Controller_World_C:";
+inline const wchar_t* const Actions = L"/Game/jRPGTemplate/Blueprints/Components/AC_jRPG_ActionsManager.AC_jRPG_ActionsManager_C:";
 inline const wchar_t* const Timeline = L"/Game/Gameplay/Battle/SkillCombos/BP_BattleSequenceTimeline.BP_BattleSequenceTimeline_C:";
 inline const wchar_t* const Targeting = L"/Game/Gameplay/Battle/Targeting/FL_TargetingHelpers.FL_TargetingHelpers_C:";
 inline std::wstring fn(const wchar_t* cls, const wchar_t* name) { return std::wstring(cls) + name; }
@@ -144,6 +145,9 @@ struct Buff {
     int type = 0;            // E_BuffAndStatusEffectTypes (3 = agrégateur)
 };
 std::vector<Buff> buffs(UObject* stats);
+// Takes a status off the list that the game goes through, and puts it back in its old place. Only within one call of the game: nothing else holds it meanwhile. buffs() still names it.
+bool set_aside(UObject* stats, UObject* wrapper);
+bool put_back(UObject* stats, UObject* wrapper);
 bool is_helper_buff(const Buff& b);   // agrégateurs : exclus du hash et de la resynchro
 bool remove_buff(UObject* stats, UObject* instance);
 // source : stats du combattant qui l'a posé (nullptr : la cible elle-même) ; le jeu en tire les dégâts d'une brûlure.
