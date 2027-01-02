@@ -52,6 +52,7 @@ add_library(${TARGET} SHARED
     ../sync/fight_stats.cpp
     ../sync/skills.cpp
     ../sync/landed.cpp
+    ../sync/marks.cpp
     ../sync/hero_skills.cpp
     ../sync/pictos.cpp
     ../sync/update.cpp
