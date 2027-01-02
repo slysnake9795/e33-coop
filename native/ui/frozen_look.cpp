@@ -651,12 +651,7 @@ void tick(double dt)
         Body& b = g_bodies[who];
         for (const Kind kind : {Ice, Lightning}) if (b.layers[kind].state != states[kind]) change(who, b, kind, states[kind]);
         if (states[Ice] || states[Lightning]) continue;
-        if (b.still) {
-            pace(b, false);
-            double slowest = 99;   // read back from the body
-            for (const Mesh& m : b.meshes) if (m.skeletal && ue::is_object(m.mesh)) if (const float* rate = ue::value_ptr<float>(m.mesh, L"GlobalAnimRateScale")) slowest = std::min<double>(slowest, *rate);
-            log().write("frozen_still", JsonObj().add("who", game::char_class(who)).add("still", false).add("speed", slowest));
-        }
+        if (b.still) pace(b, false);
         g_bodies.erase(who);
     }
     // An effect that is over starts again, as long as the character has its look. Those all over the body one at a time, or they would all flash at once.

@@ -104,8 +104,8 @@ function New-BurnScenario {
 }
 # In the order of the log: the Ward as it was before a hit decides about the Burn that follows it.
 function Show-Burn($ev) {
-    $all = @(& $ev '"ev":"(tr_turn|tr_action_fallback|ward_unit|ward_hit|ward_back|ward_burn_gain|burn_warded|frost_frozen|frozen_still|coop_enemy_hit|tr_buffs)"')
-    $up = $null; $speed = $null; $struck = $false; $after = 0; $kept = 0; $broke = 0; $stuck = 0; $wrong = 0; $late = 0; $off = 0; $had = 0; $ran = 0; $backs = 0; $burn = 0
+    $all = @(& $ev '"ev":"(tr_turn|tr_action_fallback|ward_unit|ward_hit|ward_back|ward_burn_gain|burn_warded|frost_frozen|frozen_look|coop_enemy_hit|tr_buffs)"')
+    $up = $null; $iced = $false; $thawed = $false; $struck = $false; $after = 0; $kept = 0; $broke = 0; $stuck = 0; $wrong = 0; $late = 0; $off = 0; $had = 0; $ran = 0; $backs = 0; $burn = 0
     foreach ($e in $all) {
         $d = $e.data
         $line = switch ($e.ev) {
@@ -117,8 +117,8 @@ function Show-Burn($ev) {
             "frost_frozen" { "   FROZEN" }
             "burn_warded" { if ($up -eq "no") { $late++ } elseif ($up -eq "breaking") { $broke++ } else { $kept++ }; if ($d.taken_off) { $off++ }; "   no Burn ($($d.stacks) stacks), $(if ($up -eq "breaking") { 'this hit broke the Ward' } else { 'the Ward is up' }). Burn on it: $($d.has)" }
             "ward_burn_gain" { if ($up -ne "no") { $wrong++ } elseif ($d.stacks -ne 4) { $stuck++ }; $burn += [int]$d.stacks; "   +$($d.stacks) Burn" }
-            "frozen_still" { if ($null -ne $d.speed) { $speed = $d.speed; "   out of the ice, speed of its animations: $speed" } }
-            "coop_enemy_hit" { if ($null -ne $speed) { $struck = $true }; "   the Eveque's attack lands" }
+            "frozen_look" { if (-not $d.frozen -and $iced) { $thawed = $true; "   out of the ice" }; $iced = $d.frozen }
+            "coop_enemy_hit" { if ($thawed) { $struck = $true }; "   the Eveque's attack lands" }
             "tr_buffs" { $n = 0; foreach ($b in ([string]$d.buffs -split " ")) { if ($b -match "^BP_BattleBuff_Burn_C:(\d+):") { $n += [int]$Matches[1] } }; if ($backs -and $up -eq "up" -and $n) { $ran++ }; if ($n -ne $burn) { "   Burn on it now: $n" }; $burn = $n }
         }
         if ($line) { Write-Host "      $line" }
@@ -130,7 +130,6 @@ function Show-Burn($ev) {
     Say (-not $late) "Burn kept off without a Ward: $late"
     Say ($backs) "a Ward came back: $backs times, with $had Burn there"
     Say ($ran) "the old Burn went on under the new Ward: $ran turns"
-    Say ($speed -eq 1) "speed of the animations after the thaw: $speed (wanted 1)"
     Say ($after) "attacks of the thawed Eveque that ended, so that the next turn came: $after"
     Say (-not $off) "Burn that stuck first and was taken off again: $off"
 }

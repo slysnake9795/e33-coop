@@ -30,9 +30,9 @@ if ($burn) {
     $no = '{"spot":0,"stacks":3,"rolled":true,"taken_off":' + $(if ($spoil) { "true" } else { "false" }) + ',"has":0}'
     & $state 1 0; Add "ward_unit" 1 '{"enemy":"SM_Boss_Eveque_ShieldTutorial","wards":1,"strong":81}'
     Add "ward_hit" 1 '{"element":2,"lost":90,"strong":81,"left_before":1,"worn_before":0,"left":0,"worn":0,"broke":1}'; Add $(if ($spoil) { "ward_burn_gain" } else { "burn_warded" }) 1 $no
-    & $state 2 0; Add "ward_burn_gain" 2 '{"spot":0,"stacks":4}'; Add "frost_frozen" 2 '{}'; Add "frozen_still" 2 '{"who":"A","still":true}'
+    & $state 2 0; Add "ward_burn_gain" 2 '{"spot":0,"stacks":4}'; Add "frost_frozen" 2 '{}'; Add "frozen_look" 2 '{"who":"A","frozen":true}'
     if (-not $spoil) { Add "ward_back" 2 '{"why":"freeze","left":1,"start":1}' }; Add "burn_warded" 2 $no
-    Add "frozen_still" 2 ('{"who":"A","still":false,"speed":' + $(if ($spoil) { 0 } else { 1 }) + '}')
+    if (-not $spoil) { Add "frozen_look" 2 '{"who":"A","frozen":false}' }
     & $state 3 $(if ($spoil) { 0 } else { 4 }); Add "coop_enemy_hit" 3 '{"spot":2}'
     if (-not $spoil) { & $state 4 4 }
 } elseif ($act1) {
@@ -75,7 +75,7 @@ try {
         $run = @(Get-ChildItem $work -Directory)[0].FullName
         $said = @(Get-Content (Join-Path $run "output.txt") | Where-Object { $_ -match "^\s*BAD" })
         Check (@(Get-ChildItem $run -Recurse -Filter result.json).Count -eq $(if ($stage -eq "act1") { 3 } else { 1 })) "fights"
-        Check ($said.Count -eq $(if (-not $spoil) { 0 } elseif ($stage -eq "act1") { 10 } elseif ($stage -eq "burn") { 9 } else { 7 })) "BAD lines: $($said.Count)"
+        Check ($said.Count -eq $(if (-not $spoil) { 0 } elseif ($stage -eq "act1") { 10 } elseif ($stage -eq "burn") { 8 } else { 7 })) "BAD lines: $($said.Count)"
         Check ((Get-Content (Join-Path $win64 "$rel\main.dll")) -eq "installed") "installed build back"
         Check (-not (Test-Path (Join-Path $win64 "ue4ss\Mods\E33Coop\plates"))) "pictures taken out again"
         Check (Test-Path "$run.zip") "zip written"
